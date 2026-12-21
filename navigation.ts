@@ -187,6 +187,7 @@ export function related(graph: Graph, file: Source, at: number) {
   const header = source.text.slice(fn.at, fn.body);
   for (const m of header.matchAll(/\b(\w+)(?:\.([\w-]+))?/g)) {
     if (!source.inProof(fn.at + m.index) || seen.has(m[0])) continue;
+    if (!m[2] && source.binding({ at: fn.at + m.index, name: m[1] })) continue;
     const imported = source.imports.get(m[1]);
     const module = m[2] ? source.modules.get(m[1]) : imported?.path;
     if (!module) continue;
@@ -222,6 +223,17 @@ export function transitive(graph: Graph, file: Source, at: number): Destination[
   );
   const root = nodes.findIndex((n) => n.f === file && n.at === at);
   if (root < 0) return [];
+  const byPath = new Map<string, number[]>();
+  const owners = new Map(
+    graph.functions.map((owner) => [
+      owner.file.doc.uri + ':' + owner.file.doc.offsetAt(owner.fn.selectionRange.start),
+      owner.path,
+    ]),
+  );
+  nodes.forEach((node, i) => {
+    const path = owners.get(node.f.doc.uri + ':' + node.at);
+    if (path) byPath.set(path, [...(byPath.get(path) ?? []), i]);
+  });
   const edges = nodes.map(() => new Set<number>());
   const names = new Map<string, number[]>();
   nodes.forEach((n, i) => {
@@ -241,8 +253,16 @@ export function transitive(graph: Graph, file: Source, at: number): Destination[
       const imp = proof && !qualifier ? f.imports.get(t.name) : undefined;
       const path = qualifier ? f.modules.get(qualifier) : imp?.path;
       if (qualifier && !path) continue;
-      if (!proof && f.locals.some((s) => s.name === t.name && s.from <= t.at && t.at <= s.until))
-        continue;
+      if (f.binding(t)) continue;
+      if (!proof) {
+        const prefix = f.text.slice(Math.max(0, t.at - 256), t.at).match(/((?:\w+::)+)$/)?.[1];
+        const full = prefix ? prefix.replace(/^crate::/, '') + t.name : f.uses.get(t.name);
+        if (full !== undefined) {
+          const ids = full ? byPath.get(full) : undefined;
+          if (ids?.length === 1 && ids[0] !== i) edges[ids[0]].add(i);
+          continue;
+        }
+      }
       const candidates = (names.get(imp?.name ?? t.name) ?? []).filter((j) => {
         const other = nodes[j].f;
         return other.rt !== proof && (path ? other.doc.uri.endsWith(path) : other === f);

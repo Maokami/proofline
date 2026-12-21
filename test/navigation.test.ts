@@ -71,3 +71,29 @@ test('spec dependency to contract to proof with a recursive spec', () => {
   const paths = transitive(index([rt, proof, spec]), spec, 4).map((d) => d.label);
   assert.ok(paths.includes('total → sum → check → returns'), paths.join(', '));
 });
+
+test('cross-file impact follows explicit Rattle imports, aliases and qualified calls', () => {
+  const helper = file('src/helper.rt', 'pub fn helper() {}');
+  const unrelated = file('src/unused.rt', 'pub fn helper() {}');
+  for (const [use, call] of [
+    ['use crate::helper::helper;', 'helper'],
+    ['use helper::{helper as h};', 'h'],
+    ['', 'crate::helper::helper'],
+  ]) {
+    const caller = file('src/lib.rt', use + '\nfn caller() { ' + call + '(); }');
+    const graph = index([helper, unrelated, caller]);
+    assert.equal(transitive(graph, helper, 7)[0]?.label, 'helper → caller');
+    assert.deepEqual(transitive(graph, unrelated, 7), []);
+  }
+});
+
+test('a parameter shadows an imported spec inside a contract', () => {
+  const spec = file('specs/Lib.antt', 'pub limit : ℕ');
+  const rt = file(
+    'src/lib.rt',
+    'ghost { from Rattle.demo.specs use limit }\nfn check(limit: u64) requires { limit > 0 } {}',
+  );
+  const graph = index([rt, spec]);
+  assert.deepEqual(transitive(graph, spec, 4), []);
+  assert.ok(!related(graph, rt, rt.text.indexOf('check')).some((i) => i.kind === 'spec'));
+});

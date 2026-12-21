@@ -249,6 +249,18 @@ export function scan(doc: TextDocument) {
       }
     }
   }
+  const uses = new Map<string, string | null>();
+  if (rt)
+    for (const m of text.matchAll(/(?:^|\n)\s*(?:pub\s+)?use\s+((?:\w+::)+)([^;]+);/g)) {
+      if (inProof(m.index + m[0].indexOf('use'))) continue;
+      for (const entry of m[2].replace(/[{}]/g, '').split(',')) {
+        const item = entry.trim().match(/^(\w+)(?:\s+as\s+(\w+))?$/);
+        if (!item) continue;
+        const alias = item[2] ?? item[1];
+        const path = m[1].replace(/^crate::/, '') + item[1];
+        uses.set(alias, uses.has(alias) ? null : path);
+      }
+    }
   const imports = new Map<string, { name: string; path: string }>(),
     modules = new Map([['specs', '/specs/Lib.antt']]);
   for (const m of text.matchAll(
@@ -272,13 +284,14 @@ export function scan(doc: TextDocument) {
     tokens,
     hidden,
     locals,
-    binding(t: Token) {
+    binding(t: Pick<Token, 'at' | 'name'>) {
       if (text[t.at - 1] === '.' || text.slice(t.at - 2, t.at) === '::') return;
       return locals.findLast(
         (s) => s.name === t.name && (t.at === s.from || (s.visible <= t.at && t.at <= s.until)),
       );
     },
     imports,
+    uses,
     modules,
     functions,
     pairs,
