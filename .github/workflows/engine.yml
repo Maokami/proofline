@@ -1,9 +1,9 @@
 name: Proofline engine
 on:
   push:
-    paths: ['engine/**', 'tools/build-engine.sh', 'tools/parity.ts', '.github/workflows/engine.yml']
+    paths: ['driver/**', 'tools/*driver*', 'engine/**', 'tools/build-engine.sh', 'tools/parity.ts', '.github/workflows/engine.yml']
   pull_request:
-    paths: ["engine/**", "tools/build-engine.sh", "tools/parity.ts", ".github/workflows/engine.yml"]
+    paths: ["driver/**", "tools/*driver*", "engine/**", "tools/build-engine.sh", "tools/parity.ts", ".github/workflows/engine.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,3 +26,4 @@ jobs:
           path: ${{ runner.temp }}/build/proofline.wasm
           if-no-files-found: error
       - run: cmp "$RUNNER_TEMP/build/proofline.wasm" engine/proofline.wasm
+      - run: bash tools/build-driver.sh "$RUNNER_TEMP/build"

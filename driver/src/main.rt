@@ -1,0 +1,70 @@
+#![targets("x86_64-linux")]
+
+use driver::Session;
+use engine::Mode;
+use files::Memory;
+use limits::{CompilationConfig, EffortConfig};
+use pool::Pool;
+use std::io;
+use syntax::ItemKind;
+
+fn inspect(session: &mut Session, files: &Memory, pool: &Pool, root: &str) {
+    if session.load(files, root, pool).is_err() {
+        println!("load-error");
+        return;
+    }
+    if let Err(errors) = session.check(pool) {
+        for error in &errors {
+            for module in session.modules() {
+                if module.id() == error.module() {
+                    println!("error\t{}\t{}\t{}\t{:?}", module.path(), error.span().start(), error.span().len(), error.error());
+                }
+            }
+        }
+        println!("failed");
+        return;
+    }
+    for module in session.modules() {
+        for (id, written) in session.items_in(module.id()) {
+            if let ItemKind::Function(f) = written.item().kind() {
+                let name = f.name();
+                let span = name.span();
+                println!("fn\t{}\t{}\t{}\t{}", module.path(), span.start(), span.len(), name.as_str());
+                if let Ok(Some((_, Some(expansion)))) = session.try_typed_bodies(id) {
+                    println!("body\t{}\t{}\t{:?}", module.path(), span.start(), expansion.file.source().as_str());
+                }
+            }
+        }
+        for expansion in session.expansions() {
+            if expansion.parent == module.id() {
+                println!("expand\t{}\t{}\t{}\t{:?}", module.path(), expansion.span.start(), expansion.span.len(), expansion.file.source().as_str());
+            }
+        }
+    }
+    println!("ok");
+}
+
+fn main() {
+    let pool = Pool::new(1);
+    let mut session = Session::new(Mode::Incremental, "app", CompilationConfig::default(),
+        EffortConfig::default(), Vec::new(), &[]);
+    let mut files = Memory::new();
+    let mut lines = io::stdin().lines();
+    while let Some(Ok(line)) = lines.next() {
+        let Some((key, path)) = line.split_once('\t') else { return; };
+        if key == "check" {
+            inspect(&mut session, &files, &pool, path);
+        } else if key == "remove" {
+            files.remove(path);
+        } else {
+            let Ok(count) = key.parse::<usize>() else { return; };
+            let mut text = String::new();
+            for _ in 0..count {
+                let Some(Ok(part)) = lines.next() else { return; };
+                text.push_str(&part);
+                text.push('\n');
+            }
+            files.insert(path, text.into_bytes());
+        }
+    }
+}
