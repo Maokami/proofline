@@ -1,0 +1,87 @@
+local function check()
+  local tmp = vim.fn.tempname() .. ' language tools'
+  local function write(file, lines)
+    local path = tmp .. '/' .. file
+    vim.fn.mkdir(vim.fs.dirname(path), 'p')
+    vim.fn.writefile(lines, path)
+    return path
+  end
+  local function edit(path, name)
+    vim.cmd.edit(vim.fn.fnameescape(path))
+    local b = vim.api.nvim_get_current_buf()
+    local client
+    assert(vim.wait(10000, function()
+      client = vim.lsp.get_clients({ bufnr = b, name = name })[1]
+      return client and client.initialized
+    end), 'missing client ' .. name)
+    return function(method, line, col)
+      local params = { textDocument = { uri = vim.uri_from_bufnr(b) },
+        position = { line = line or 0, character = col or 0 },
+        context = { includeDeclaration = true }, options = { tabSize = 2, insertSpaces = true } }
+      local response, err = client:request_sync('textDocument/' .. method, params, 15000, b)
+      assert(response, err)
+      assert(not response.err, vim.inspect(response.err))
+      return response.result
+    end, b
+  end
+  local function has(items, label)
+    for _, item in ipairs(items) do if item.label == label then return true end end
+  end
+  local function diagnostic(buf, yes)
+    assert(vim.wait(10000, function()
+      return (#vim.diagnostic.get(buf) > 0) == yes
+    end), vim.inspect(vim.diagnostic.get(buf)))
+  end
+  vim.o.hidden = true
+  write('BUILD.bazel', {})
+  local spec = write('specs/Lib.antt', { 'abbrev pub same : ℕ → ℕ', 'same x = x' })
+  local src = write('src/lib.rt', { 'pub fn id(x: u8) -> u8', '    ensures { result ≡ specs.same x }', '{ x }' })
+  local rt, rb = edit(src, 'rattle_lsp')
+  assert(vim.bo.filetype == 'rattle')
+  assert(rt('documentSymbol')[1].name == 'id')
+  assert(vim.uri_to_fname(rt('definition', 1, 30)[1].uri) == vim.uv.fs_realpath(spec))
+  assert(rt('hover', 1, 30).contents.value:find('ℕ'))
+  assert(has(rt('completion', 1, 29), 'same'))
+  assert(#rt('references', 1, 30) == 3)
+  local proof, pb = edit(spec, 'rattle_lsp')
+  assert(vim.bo.filetype == 'antt')
+  assert(proof('definition', 1, 1)[1].range.start.line == 0)
+  assert(has(proof('completion', 1, 9), 'omega'))
+  vim.api.nvim_buf_set_lines(pb, 0, 0, false, { '-- 😀' })
+  assert(vim.wait(3000, function() return rt('definition', 1, 30)[1].range.start.line == 1 end))
+  vim.api.nvim_buf_set_lines(rb, 2, 3, false, { '{ x ' })
+  diagnostic(rb, true)
+  vim.api.nvim_buf_set_lines(rb, 2, 3, false, { '{ x }' })
+  diagnostic(rb, false)
+  print('Rattle and embedded AnTT passed')
+  if vim.env.TEST_ANTT == '1' then
+    write('demo/antt-project.json', { '{"name":"demo"}' })
+    local lib = write('demo/src/Lib.antt', { 'data Bit : Type 0 where', '  off : Bit', '  on : Bit', '', 'flip : Bit → Bit', 'flip off = on', 'flip on = off' })
+    local native, nb = edit(lib, 'antt')
+    local extra = edit(lib, 'antt_symbols')
+    assert(has(extra('completion', 4, 1), 'flip'))
+    assert(native('hover', 4, 8).contents)
+    local target = native('definition', 4, 8)
+    assert((target[1] or target).range.start.line == 0)
+    assert(#native('semanticTokens/full').data > 0)
+    assert(type(native('formatting')) == 'table')
+    diagnostic(nb, false)
+    vim.api.nvim_buf_set_lines(nb, 6, 7, false, { 'flip on = ?goal' })
+    diagnostic(nb, true)
+    assert(vim.diagnostic.get(nb)[1].message:find('⊢ Bit', 1, true))
+    vim.api.nvim_buf_set_lines(nb, 6, 7, false, { 'flip on = off' })
+    diagnostic(nb, false)
+    vim.api.nvim_buf_set_lines(nb, 6, 7, false, { 'flip on = Bit' })
+    diagnostic(nb, true)
+    local failure = vim.diagnostic.get(nb)[1]
+    print(failure.code, failure.message:sub(1,120))
+    assert(failure.code == 'TypeMismatch' and failure.severity == vim.diagnostic.severity.ERROR)
+    vim.api.nvim_buf_set_lines(nb, 6, 7, false, { 'flip on = off' })
+    diagnostic(nb, false)
+    print('Native AnTT passed')
+  end
+  vim.fn.delete(tmp, 'rf')
+end
+local ok, err = xpcall(check, debug.traceback)
+if not ok then print(err); vim.cmd('cquit!') end
+vim.cmd('qa!')
