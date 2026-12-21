@@ -1,10 +1,14 @@
 #![targets("x86_64-linux")]
 
-use body::Callee;
+use body::{Callee, Point, Statement};
 use driver::Session;
 use engine::Mode;
 use files::{Disk, Memory};
 use limits::{CompilationConfig, EffortConfig};
+use link_versions::Versions;
+use mir_library::{Layouts, StoredUnit};
+use resolve::Interface;
+use std::sync::Arc;
 use pool::Pool;
 use std::io;
 use syntax::ItemKind;
@@ -30,24 +34,49 @@ fn inspect(session: &mut Session, files: &Memory, pool: &Pool, root: &str) {
             if let ItemKind::Function(f) = written.item().kind() {
                 let name = f.name();
                 let span = name.span();
+                if let Some(item) = session.items().find(id) {
+                    println!("decl\t{}\t{}\t{}\t{}", module.path(), span.start(), span.len(), item.path().as_str());
+                }
                 println!("fn\t{}\t{}\t{}\t{}", module.path(), span.start(), span.len(), name.as_str());
                 let Ok(Some((typed, expanded))) = session.try_typed_bodies(id) else { continue; };
-                if let Some(expansion) = expanded {
+                if let Some(expansion) = &expanded {
                     println!("body\t{}\t{}\t{:?}", module.path(), span.start(), expansion.file.source().as_str());
                 }
                 for (_, body) in typed.bodies() {
-                    for callee in body.ranged().callees() {
-                        let (dispatch, target) = match *callee {
+                    let view = body.ranged();
+                    for index in view.body().start().index()..view.body().end().index() {
+                        let point = Point::from_index(index);
+                        let Statement::Call(_, call, _) = view.statement(point) else { continue; };
+                        let callee = view.callee(*call);
+                        let (dispatch, target) = match callee {
                             Callee::Function(target, _) => ("function", target),
                             Callee::Method { trait_id, index, .. } | Callee::DynMethod { trait_id, index, .. } => {
                                 let Some(item) = session.items().find(trait_id) else { continue; };
                                 let types::ItemKind::Trait(def) = item.kind() else { continue; };
                                 let Some(method) = def.methods().get(index as usize) else { continue; };
-                                ("trait", *method)
+                                let mut selected = ("trait", *method);
+                                if let Callee::Method { witness, .. } = callee
+                                    && let types::Head::Impl(owner) = view.table().head_at(witness)
+                                    && let Some(implementation) = session.items().find(owner)
+                                    && let types::ItemKind::Impl(definition) = implementation.kind()
+                                    && let Some(declared) = session.items().find(*method)
+                                {
+                                    let member = owner.child(declared.name());
+                                    if definition.members().contains(&member) {
+                                        selected = ("impl", member);
+                                    }
+                                }
+                                selected
                             }
                             Callee::Indirect(_) => continue,
                         };
                         if let Some(item) = session.items().find(target) {
+                            let raw = view.site(point).span();
+                            let site = match &expanded {
+                                Some(expansion) => expansion.place(raw),
+                                None => raw,
+                            };
+                            println!("site\t{}\t{}\t{}\t{}", module.path(), site.start(), site.len(), item.path().as_str());
                             println!("call\t{}\t{}\t{}\t{} {}", module.path(), span.start(), span.len(), dispatch, item.path().as_str());
                         }
                     }
@@ -63,37 +92,84 @@ fn inspect(session: &mut Session, files: &Memory, pool: &Pool, root: &str) {
     println!("ok");
 }
 
-fn open(pool: &Pool) -> Option<Session> {
+fn header(bytes: &[u8], kind: &[u8]) -> Option<(Versions, usize)> {
+    let (header, rest) = file_header::Header::split(bytes)?;
+    if header.compiler != b"178810e5606b0129" || header.kind != kind { return None; }
+    let (encoded, tail) = file_header::split_versions(rest)?;
+    Some((Versions::from_bytes(encoded)?, bytes.len().saturating_sub(tail.len())))
+}
+
+fn standard(directory: &str, name: &str) -> Option<(Interface, Layouts)> {
+    let file = std::fs::read(format!("{directory}/{name}.rti")).ok()?;
+    let (_, start) = header(&file, b"interface")?;
+    let types = Interface::from_bytes_at(file, start).ok()?;
+    let file = std::fs::read(format!("{directory}/{name}.rtc")).ok()?;
+    let (versions, start) = header(&file, b"codegen-interface")?;
+    let unit = StoredUnit::from_vec(file, start, &versions.checksums())?;
+    Some((types, Layouts::Stored(Arc::new(unit))))
+}
+
+fn open(pool: &Pool, files: &Memory, declarations: &mut Vec<String>) -> Option<Session> {
     let mut interfaces = Vec::new();
-    let mut units = Vec::new();
+    let mut layouts = Vec::new();
+    if let Ok(directory) = std::env::var("PROOFLINE_STDLIB") {
+        for name in ["core", "access", "alloc", "os", "std"] {
+            let (interface, layout) = standard(&directory, name)?;
+            interfaces.push(interface);
+            layouts.push(layout);
+        }
+    }
     for argument in std::env::args().skip(1) {
         let (name, root) = argument.split_once('=')?;
         let mut dep = Session::new(Mode::OneShot, name, CompilationConfig::default(),
-            EffortConfig::default(), interfaces.clone(), &units);
+            EffortConfig::default(), interfaces.clone(), &[]);
+        dep.set_layouts(&layouts);
         dep.set_may_be_library(false);
-        dep.load(&Disk, root, pool).ok()?;
-        dep.load_asked(&Disk, root, pool).ok()?;
+        if root.starts_with("deps/") {
+            dep.load(files, root, pool).ok()?;
+            dep.load_asked(files, root, pool).ok()?;
+        } else {
+            dep.load(&Disk, root, pool).ok()?;
+            dep.load_asked(&Disk, root, pool).ok()?;
+        }
         interfaces.push(dep.interface(pool).ok()?);
-        units.push(dep.codegen_interface(pool).ok()?);
+        if root.starts_with("deps/") {
+            for module in dep.modules() {
+                for (id, written) in dep.items_in(module.id()) {
+                    if let ItemKind::Function(f) = written.item().kind()
+                        && let Some(item) = dep.items().find(id)
+                    {
+                        let name = f.name().span();
+                        declarations.push(format!("decl\t{}\t{}\t{}\t{}", module.path(), name.start(), name.len(), item.path().as_str()));
+                    }
+                }
+            }
+        }
+        layouts.push(Layouts::Made(dep.codegen_interface(pool).ok()?));
     }
     let mut session = Session::new(Mode::Incremental, "app", CompilationConfig::default(),
-        EffortConfig::default(), interfaces, &units);
+        EffortConfig::default(), interfaces, &[]);
+    session.set_layouts(&layouts);
     session.set_may_be_library(false);
     Some(session)
 }
 
 fn main() {
     let pool = Pool::new(1);
-    let Some(mut session) = open(&pool) else {
-        println!("dependency-error");
-        return;
-    };
+    let mut session = None;
+    let mut declarations = Vec::new();
     let mut files = Memory::new();
     let mut lines = io::stdin().lines();
     while let Some(Ok(line)) = lines.next() {
         let Some((key, path)) = line.split_once('\t') else { return; };
         if key == "check" {
-            inspect(&mut session, &files, &pool, path);
+            if session.is_none() { session = open(&pool, &files, &mut declarations); }
+            let Some(active) = session.as_mut() else {
+                println!("dependency-error");
+                return;
+            };
+            for row in &declarations { println!("{row}"); }
+            inspect(active, &files, &pool, path);
         } else if key == "remove" {
             files.remove(path);
         } else {

@@ -40,7 +40,9 @@ On Linux x86-64, run the engine build above, then run the following with Cargo i
 
 ```sh
 bash tools/build-driver.sh "$work"
-PROOFLINE_DRIVER="$work/proofline-driver" nvim src/lib.rt
+export PROOFLINE_STDLIB="$work/stdlib"
+export PROOFLINE_DRIVER="$work/proofline-driver"
+nvim src/lib.rt
 ```
 
 The build reads the pinned compiler's Bazel library lists and generates the assembly table with AnTT. The driver uses `--unproved`. It holds an incremental upstream `Session` over a memory filesystem. The host serializes checks, sends changed files and removals under `src/`, normalizes CRLF and rejects stale replies. The source index's size and nesting limits apply. Compiler diagnostics use byte spans, translated to UTF-16 for Neovim. A check does not verify AnTT obligations.
@@ -52,7 +54,9 @@ For a small source dependency, use an executable wrapper such as the following. 
 exec /absolute/path/proofline-driver helper=/absolute/path/helper/src/lib.rt
 ```
 
-The active crate is named `app`. All listed dependencies are visible to it. Calls through a trait identify the trait method, without selecting a concrete implementation. Indirect calls, nested expansion mapping, build features, generated sources and automatic standard library imports remain outside this adapter.
+The active crate is named `app`. All listed dependencies are visible to it. A concrete implementation witness selects the explicitly implemented method when available. Generic and dynamic calls retain the trait declaration. Indirect calls, full nested expansion mapping, build features and generated sources remain outside this adapter.
+
+Set `PROOFLINE_WORKSPACE` to a trusted absolute Bazel workspace root to load dependencies from disk. For the vec demo use `export PROOFLINE_WORKSPACE="$HOME/projects/rattle/rattle"`. The host recognizes simple literal double-quoted local labels in one active rattle_library, rattle_binary or program_test rule. It never evaluates Starlark. Dependencies are loaded in build order with a 64-crate, 500-file and 8 MiB budget. Dependency edits take effect on disk at the next explicit check. In-tree source symlinks are allowed. The server sends only selected sources and the open crate snapshot to the driver. The runtime standard interfaces must match compiler ID `178810e5606b0129` from the pinned release.
 
 ### Mac with Docker
 
@@ -65,7 +69,7 @@ chmod +x "$PROOFLINE_LINUX_BINARY"
 export PROOFLINE_DRIVER="$PWD/tools/driver-docker.sh"
 ```
 
-The wrapper mounts only the executable, read-only, and disables networking. Each client starts its container on the first explicit compiler request. No workspace directory is mounted. This wrapper supports the active crate alone.
+Keep the extracted `stdlib/` directory beside the driver. The wrapper mounts the executable and its optional standard interfaces read-only and disables networking. Each client starts its container on the first explicit compiler request. Workspace dependency sources travel over stdin without a workspace mount.
 
 ## Impact proof boundary
 

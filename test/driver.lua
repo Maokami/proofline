@@ -35,6 +35,16 @@ local function check()
   replace({ '#[macro_export] macro_rules! yes { () => { true }; }',
     'pub fn run() -> bool { crate::yes!() }' })
   expect('RattleExpandMacro', 'true')
+  vim.fn.writefile({ 'pub fn value() -> bool { true }' }, root .. '/src/helper.rt')
+  replace({ 'mod helper;', 'use crate::helper::value as renamed;', 'pub fn run() -> bool { renamed() }' })
+  expect('RattleCheck', 'passed')
+  local client = vim.lsp.get_clients({ bufnr = 0, name = 'rattle_lsp' })[1]
+  vim.api.nvim_win_set_cursor(0, { 3, 24 })
+  local params = vim.lsp.util.make_position_params(0, client.offset_encoding)
+  local targets = client:request_sync('textDocument/definition', params, 5000, 0).result
+  assert(#targets == 1 and targets[1].uri:find('src/helper.rt', 1, true), vim.inspect(targets))
+  local hover = client:request_sync('textDocument/hover', params, 5000, 0).result
+  assert(hover.contents.value:find('app::helper::value', 1, true))
 end
 local ok, err = xpcall(check, debug.traceback)
 vim.fn.delete(root, 'rf')

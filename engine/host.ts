@@ -117,3 +117,10 @@ export function dependents(root: number, edges: Set<number>[]) {
   if (!parents.has(root)) throw Error('Missing impact root');
   return parents;
 }
+
+export function guide(operation: string, fields: string[]) {
+  if (!fields.length) return { focus: -1, hints: [] };
+  const [position, ...hints] = batch([['@guide', operation, ...fields]])[0].split('\t');
+  if (hints.length !== fields.length) throw Error('Incomplete proof guide');
+  return { focus: Number(position) - 1, hints };
+}

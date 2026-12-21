@@ -12,6 +12,7 @@ if antt == '' then
 end
 
 local function commands(buf, id)
+  require('proofline.info').attach(buf)
   local function register(name, filter)
     vim.api.nvim_buf_create_user_command(buf, name, function(opts)
       local client = vim.lsp.get_client_by_id(id)
@@ -87,6 +88,7 @@ vim.api.nvim_create_autocmd('FileType', {
         on_attach = function(client, buffer)
           if ok and config.on_attach then config.on_attach(client, buffer) end
           if name == 'rattle_lsp' then commands(buffer, client.id) end
+          if name == 'antt' then require('proofline.info').attach(buffer) end
         end,
       }, { bufnr = buf })
     end

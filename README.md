@@ -3,7 +3,7 @@
 [![CI](https://github.com/Maokami/proofline/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Maokami/proofline/actions/workflows/ci.yml)
 [![Proofline engine](https://github.com/Maokami/proofline/actions/workflows/engine.yml/badge.svg?branch=main)](https://github.com/Maokami/proofline/actions/workflows/engine.yml)
 
-**v0.2.1 preview** · [Install](#install) · [Try it](#try-it) · [Design and proofs](docs/design.md) · [Limits](#limits)
+**Development preview** · [한국어 실습](docs/neovim.ko.md) · [Install](#install) · [Try it](#try-it) · [Design and proofs](docs/design.md) · [Limits](#limits)
 
 ![Proofline. Jump from overflow_add-total in the AnTT proof to the addition in Rattle.](docs/social-preview.png)
 
@@ -17,6 +17,8 @@ Open [vec/app/src/main.rt](https://github.com/anthropics/rattle/blob/3237c1496bb
 
 | Action | Result |
 | --- | --- |
+| `:RattleInfo` / `:RattlePeek` | Follow the cursor in a side panel or inspect once in a floating preview. Press Enter on a link, `p` to pin, or `q` to close the panel. |
+| `:RattlePin` | Freeze the current view or resume live updates. Standalone AnTT buffers show native checker diagnostics. |
 | `:RattleRelated` | Browse the function, contracts, referenced specs, loops and associated proofs. |
 | `:RattleProof` | Choose a proof field such as `overflow_add-total` in [Nodes.antt](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/programs/vec/app/proofs/Nodes.antt#L70). |
 | Go to definition on that field | Return to the addition on line 47. The next field leads to the increment on line 48. |
@@ -90,7 +92,7 @@ Run `:RattleStatus` to see which mode is configured. The default runs locally on
 - `:RattleCalls` on a function name shows the compiler's direct call targets and trait methods.
 - `:RattleExpandMacro` on a function name shows its expanded body. For item macros, place the cursor on the invocation.
 
-This adapter needs one root, `src/lib.rt` or `src/main.rt`. Standard library loading and automatic dependency discovery are pending. Normal navigation still uses the portable index.
+This adapter needs one root, `src/lib.rt` or `src/main.rt`. The driver can load matching standard interfaces and literal workspace dependencies. After a successful check, hover and definition on supported calls use typed targets until the source changes. Other navigation uses the portable index.
 
 ### Optional AnTT checker
 

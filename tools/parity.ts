@@ -2,9 +2,15 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { load } from '../engine/host';
 const cases = new Map([
+  [
+    '@guide\toverflow_add-total\treturns\toverflow_add-total',
+    '2\tEstablish the postcondition on normal return.\tShow that the sum fits the result type.',
+  ],
+  ['@guide\tx\tx\tx', '0\t\t'],
+  ['@guide\t\tloop-i-init', '0\tEstablish the invariant before entering the loop.'],
   ['@impact\t0\t1,2\t2\t0,3\t', '0:0,1:0,2:0,3:2,'],
   ['@impact\t1\t1\t1,8\t', '1:1,'],
-  ['add_scaled-asm-by_hand\tadd_scaled','5\tadd_scaled'],
+  ['add_scaled-asm-by_hand\tadd_scaled', '5\tadd_scaled'],
   ['impl-Node-sum-at-sum-requires\timpl-Node-sum', '12\timpl-Node-sum'],
   ['@step\toverflow_add-total', '+\ttotal'],
   ['@step\toverflow_sub-i', '-\ti'],
