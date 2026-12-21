@@ -37,7 +37,10 @@ export class Compiler {
   private process?: ChildProcessWithoutNullStreams;
   private previous = new Map<string, string>();
   private serial = Promise.resolve();
-  constructor(private readonly executable: string) {}
+  constructor(
+    private readonly executable: string,
+    private readonly args: string[] = [],
+  ) {}
   stop() {
     this.process?.kill();
     this.process = undefined;
@@ -57,7 +60,7 @@ export class Compiler {
     const roots = ['src/lib.rt', 'src/main.rt'].filter((r) => files.has(r));
     if (roots.length !== 1) throw Error('Expected one crate root in src/');
     if (!this.process) {
-      const child = (this.process = spawn(this.executable, [], { stdio: 'pipe' }));
+      const child = (this.process = spawn(this.executable, this.args, { stdio: 'pipe' }));
       child.once('exit', () => {
         if (this.process === child) this.stop();
       });
@@ -82,6 +85,7 @@ export class Compiler {
       child.once('exit', closed);
       lines.on('line', (line) => {
         result.push(line);
+        if (line === 'dependency-error') return finish(Error('Could not load dependencies'));
         if (['ok', 'failed', 'load-error'].includes(line)) {
           this.previous = files;
           finish();
@@ -90,4 +94,37 @@ export class Compiler {
       child.stdin.write(delta(this.previous, files, roots[0]));
     });
   }
+}
+
+export function compilerDiagnostics(rows: string[], name: string, source: string) {
+  const bytes = Buffer.from(source);
+  function position(offset: number) {
+    const before = bytes.toString('utf8', 0, offset);
+    return {
+      line: before.split('\n').length - 1,
+      character: before.length - before.lastIndexOf('\n') - 1,
+    };
+  }
+  return rows.flatMap((row) => {
+    const [kind, path, start, length, ...detail] = row.split('\t');
+    const end = Number(start) + Number(length);
+    if (
+      kind !== 'error' ||
+      path !== name ||
+      !Number.isSafeInteger(end) ||
+      !Number.isSafeInteger(Number(start)) ||
+      Number(start) < 0 ||
+      end < Number(start) ||
+      end > bytes.length
+    )
+      return [];
+    return [
+      {
+        source: 'rattle',
+        severity: 1 as const,
+        range: { start: position(Number(start)), end: position(end) },
+        message: detail.join('\t'),
+      },
+    ];
+  });
 }

@@ -46,7 +46,7 @@ local function commands(buf, id)
   register('RattleProof', { proof = true, helper = true })
   register('RattleInvariant', { invariant = true })
   register('RattleImpact')
-  for command, action in pairs({ RattleStatus = 'status', RattleCheck = 'check', RattleExpandMacro = 'expand' }) do
+  for command, action in pairs({ RattleStatus = 'status', RattleCheck = 'check', RattleExpandMacro = 'expand', RattleCalls = 'calls' }) do
     vim.api.nvim_buf_create_user_command(buf, command, function()
       local client = vim.lsp.get_client_by_id(id)
       if not client then return end

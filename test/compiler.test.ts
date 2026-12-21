@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { scan } from '../language';
-import { Compiler, delta, snapshot } from '../compiler';
+import { Compiler, compilerDiagnostics, delta, snapshot } from '../compiler';
 
 test('send only in-crate source buffers, preserving tabs and blank lines', () => {
   const files = ['src/lib.rt', 'src/foo.rt', '../src/foo.rt', 'specs/Lib.antt', 'src/x\t.rt'].map(
@@ -39,4 +39,19 @@ test('reject ambiguous roots before starting the driver and recover from spawn e
   source.delete('src/main.rt');
   await assert.rejects(driver.check(source), /ENOENT/);
   await assert.rejects(driver.check(source), /ENOENT/);
+});
+
+test('map normalized UTF-8 diagnostic spans to UTF-16 columns in the matching module', () => {
+  const text = '가\n𝓁 → bad';
+  const rows = [
+    'error\tsrc/lib.rt\t13\t3\ttype mismatch',
+    'error\tsrc/lib.rt\t60\t0\tinvalid',
+    'error\tother.rt\t0\t0\twrong module',
+  ];
+  const result = compilerDiagnostics(rows, 'src/lib.rt', text);
+  assert.equal(result.length, 1);
+  assert.deepEqual(result[0].range, {
+    start: { line: 1, character: 5 },
+    end: { line: 1, character: 8 },
+  });
 });

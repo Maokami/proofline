@@ -1,15 +1,16 @@
 #![targets("x86_64-linux")]
 
+use body::Callee;
 use driver::Session;
 use engine::Mode;
-use files::Memory;
+use files::{Disk, Memory};
 use limits::{CompilationConfig, EffortConfig};
 use pool::Pool;
 use std::io;
 use syntax::ItemKind;
 
 fn inspect(session: &mut Session, files: &Memory, pool: &Pool, root: &str) {
-    if session.load(files, root, pool).is_err() {
+    if session.load(files, root, pool).is_err() || session.load_asked(files, root, pool).is_err() {
         println!("load-error");
         return;
     }
@@ -30,8 +31,26 @@ fn inspect(session: &mut Session, files: &Memory, pool: &Pool, root: &str) {
                 let name = f.name();
                 let span = name.span();
                 println!("fn\t{}\t{}\t{}\t{}", module.path(), span.start(), span.len(), name.as_str());
-                if let Ok(Some((_, Some(expansion)))) = session.try_typed_bodies(id) {
+                let Ok(Some((typed, expanded))) = session.try_typed_bodies(id) else { continue; };
+                if let Some(expansion) = expanded {
                     println!("body\t{}\t{}\t{:?}", module.path(), span.start(), expansion.file.source().as_str());
+                }
+                for (_, body) in typed.bodies() {
+                    for callee in body.ranged().callees() {
+                        let (dispatch, target) = match *callee {
+                            Callee::Function(target, _) => ("function", target),
+                            Callee::Method { trait_id, index, .. } | Callee::DynMethod { trait_id, index, .. } => {
+                                let Some(item) = session.items().find(trait_id) else { continue; };
+                                let types::ItemKind::Trait(def) = item.kind() else { continue; };
+                                let Some(method) = def.methods().get(index as usize) else { continue; };
+                                ("trait", *method)
+                            }
+                            Callee::Indirect(_) => continue,
+                        };
+                        if let Some(item) = session.items().find(target) {
+                            println!("call\t{}\t{}\t{}\t{} {}", module.path(), span.start(), span.len(), dispatch, item.path().as_str());
+                        }
+                    }
                 }
             }
         }
@@ -44,10 +63,31 @@ fn inspect(session: &mut Session, files: &Memory, pool: &Pool, root: &str) {
     println!("ok");
 }
 
+fn open(pool: &Pool) -> Option<Session> {
+    let mut interfaces = Vec::new();
+    let mut units = Vec::new();
+    for argument in std::env::args().skip(1) {
+        let (name, root) = argument.split_once('=')?;
+        let mut dep = Session::new(Mode::OneShot, name, CompilationConfig::default(),
+            EffortConfig::default(), interfaces.clone(), &units);
+        dep.set_may_be_library(false);
+        dep.load(&Disk, root, pool).ok()?;
+        dep.load_asked(&Disk, root, pool).ok()?;
+        interfaces.push(dep.interface(pool).ok()?);
+        units.push(dep.codegen_interface(pool).ok()?);
+    }
+    let mut session = Session::new(Mode::Incremental, "app", CompilationConfig::default(),
+        EffortConfig::default(), interfaces, &units);
+    session.set_may_be_library(false);
+    Some(session)
+}
+
 fn main() {
     let pool = Pool::new(1);
-    let mut session = Session::new(Mode::Incremental, "app", CompilationConfig::default(),
-        EffortConfig::default(), Vec::new(), &[]);
+    let Some(mut session) = open(&pool) else {
+        println!("dependency-error");
+        return;
+    };
     let mut files = Memory::new();
     let mut lines = io::stdin().lines();
     while let Some(Ok(line)) = lines.next() {

@@ -11,7 +11,7 @@ import path from 'node:path';
 import { URI } from 'vscode-uri';
 import { createConnection, TextDocuments, TextDocumentSyncKind } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
-import { Compiler, snapshot } from './compiler';
+import { Compiler, compilerDiagnostics, snapshot } from './compiler';
 import * as navigation from './navigation';
 import { scan, complete, docs } from './language';
 
@@ -39,7 +39,21 @@ connection.onInitialize((params) => {
   };
 });
 
+const checked = new Set<string>();
+function clearChecks() {
+  for (const uri of checked) {
+    const source = opened.get(uri);
+    if (source)
+      connection.sendDiagnostics({
+        uri,
+        version: source.doc.version,
+        diagnostics: source.diagnostics,
+      });
+  }
+  checked.clear();
+}
 documents.onDidChangeContent(({ document }) => {
+  clearChecks();
   const file = scan(document);
   opened.set(document.uri, file);
   if (!companion)
@@ -51,6 +65,7 @@ documents.onDidChangeContent(({ document }) => {
 });
 documents.onDidClose(({ document }) => {
   opened.delete(document.uri);
+  clearChecks();
   if (!companion) connection.sendDiagnostics({ uri: document.uri, diagnostics: [] });
 });
 
@@ -159,6 +174,22 @@ connection.onRequest(
       if (opened.get(file.doc.uri) !== file || graph(file) !== before)
         return 'Source changed · retry';
       const outcome = rows.pop();
+      clearChecks();
+      if (outcome === 'failed') {
+        for (const [uri, current] of opened) {
+          const pathName = path.relative(root, URI.parse(uri).fsPath);
+          const text = input.get(pathName);
+          if (text === undefined) continue;
+          const messages = compilerDiagnostics(rows, pathName, text);
+          if (!messages.length) continue;
+          checked.add(uri);
+          connection.sendDiagnostics({
+            uri,
+            version: current.doc.version,
+            diagnostics: [...current.diagnostics, ...messages],
+          });
+        }
+      }
       if (outcome !== 'ok') return [outcome, ...rows].join('\n');
       if (p.action === 'check')
         return (
@@ -169,6 +200,23 @@ connection.onRequest(
       const byte = Buffer.byteLength(
         file.doc.getText().slice(0, file.doc.offsetAt(p.position)).replaceAll('\r\n', '\n'),
       );
+      if (p.action === 'calls') {
+        const targets = new Set<string>();
+        for (const row of rows) {
+          const [kind, path, start, len, value] = row.split('\t');
+          if (
+            kind === 'call' &&
+            path === name &&
+            byte >= Number(start) &&
+            byte < Number(start) + Number(len)
+          )
+            targets.add(value);
+        }
+        return (
+          [...targets].join('\n') ||
+          'No direct or trait calls · place the cursor on a function name'
+        );
+      }
       const bodies = rows
         .filter((r) => r.startsWith('body\t' + name + '\t'))
         .map((r) => r.split('\t'));

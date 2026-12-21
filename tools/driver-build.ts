@@ -38,10 +38,16 @@ function visit(label: string): string {
   const deps = rule?.match(/deps\s*=\s*\[([^\]]*)\]/)?.[1];
   if (!deps) throw Error('No dependencies for ' + label);
   const inputs = [...deps.matchAll(/"\/\/([^"]+)"/g)].map((m) => visit(m[1]));
-  args.push(name + '=' + [join(tree, folder, 'src/lib.rt'), ...new Set([...depsForStd,...inputs])].join(','));
+  args.push(
+    name +
+      '=' +
+      [join(tree, folder, 'src/lib.rt'), ...new Set([...depsForStd, ...inputs])].join(','),
+  );
   return name;
 }
 const imports = [
+  'compiler/body',
+  'compiler/types',
   'compiler/driver',
   'compiler/engine',
   'compiler/driver/files',
