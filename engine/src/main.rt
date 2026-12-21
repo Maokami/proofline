@@ -51,7 +51,7 @@ fn relation(query: &str, owner: &str) -> u8 {
     if rest == "-needs" { return 2; }
     if rest == "-given" { return 3; }
     if rest == "-size" { return 4; }
-    if rest == "-by_hand" { return 5; }
+    if rest == "-asm-by_hand" || rest == "-by_hand" { return 5; }
     if rest == "-measure" { return 6; }
     if rest == "-init" { return 7; }
     if rest == "-preserved" { return 8; }
@@ -68,12 +68,56 @@ fn relation(query: &str, owner: &str) -> u8 {
     0
 }
 
+#[total]
+pub fn contains(start: usize, end: usize, position: usize) -> bool
+    ensures { result ≡ true ↔ (start ≤ position) × (position < end) }
+{
+    start <= position && position < end
+}
+
+// Row i lists the dependents of symbol i. Emit a shortest-path tree.
+#[unconfined]
+fn impact(input: &str) {
+    let mut fields = input.split('\t');
+    let Some(root) = fields.next() else { return; };
+    let Ok(start) = root.parse::<usize>() else { return; };
+    let rows: Vec<&str> = fields.collect();
+    if start >= rows.len() {
+        println!("invalid");
+        return;
+    }
+    let mut parent = vec![rows.len(); rows.len()];
+    let mut queue = vec![start];
+    parent[start] = start;
+    let mut cursor = 0;
+    while cursor < queue.len() {
+        let current = queue[cursor];
+        for edge in rows[current].split(',') {
+            if let Ok(next) = edge.parse::<usize>() {
+                if contains(0, rows.len(), next) && parent[next] == rows.len() {
+                    parent[next] = current;
+                    queue.push(next);
+                }
+            }
+        }
+        cursor += 1;
+    }
+    for node in queue {
+        print!("{}:{},", node, parent[node]);
+    }
+    println!();
+}
+
 #[unconfined]
 fn answer(line: &str) {
     let Some((query, candidates)) = line.split_once('\t') else {
         println!("0");
         return;
     };
+    if query == "@impact" {
+        impact(candidates);
+        return;
+    }
     if query == "@step" {
         if let Some(place) = candidates.strip_prefix("overflow_add-") {
             println!("+\t{place}");
