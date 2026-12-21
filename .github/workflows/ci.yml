@@ -1,0 +1,38 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        node: [20, 24]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - name: Install Neovim 0.11.6
+        run: |
+          curl -fsSL --retry 3 https://github.com/neovim/neovim/releases/download/v0.11.6/nvim-linux-x86_64.tar.gz -o nvim.tar.gz
+          echo '2fc90b962327f73a78afbfb8203fd19db8db9cdf4ee5e2bef84704339add89cc  nvim.tar.gz' | sha256sum -c -
+          tar -xzf nvim.tar.gz
+          echo "$PWD/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
+      - name: Test Rattle and embedded AnTT in Neovim
+        run: nvim --headless -i NONE -u nvim.lua -c 'luafile test/nvim.lua'
+      - name: Check out lazy.nvim for the filetype test
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: folke/lazy.nvim
+          ref: 85c7ff3711b730b4030d03144f6db6375044ae82
+          path: .deps/lazy.nvim
+          persist-credentials: false
+      - name: Test lazy loading on first open
+        run: LAZY_PATH="$PWD/.deps/lazy.nvim" nvim --headless -i NONE -u test/lazy.lua -c 'luafile test/nvim.lua'

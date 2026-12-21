@@ -2,6 +2,8 @@
 
 Jump from a Rattle contract to its AnTT definition, search references across a crate, and see the expected type of a hole as you edit a standalone AnTT proof.
 
+[![CI](https://github.com/Maokami/rattle-lsp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Maokami/rattle-lsp/actions/workflows/ci.yml)
+
 **Unofficial · v0.1.0 preview** · [Install](#install) · [Try it](#try-it) · [Limits](#limits) · [Apache-2.0](LICENSE)
 
 ![Neovim jumps from specs.same in a Rattle contract to the AnTT definition. In a separate AnTT project, replacing off with ?goal shows ⊢ Bit. Restoring off clears the goal.](docs/neovim.gif)
@@ -20,7 +22,23 @@ The Node server supports incremental LSP sync, completion, document/workspace sy
 
 ## Install
 
-Use **Node.js 20+** and **Neovim 0.11+**. The source index works without a compiler.
+Use **Node.js 20+** and **Neovim 0.11+**. The source index works without a compiler. Choose one installation method.
+
+### lazy.nvim
+
+Add this plugin spec to your [lazy.nvim](https://github.com/folke/lazy.nvim) configuration and run `:Lazy sync`.
+
+```lua
+{
+  "Maokami/rattle-lsp",
+  ft = { "rattle", "antt" },
+  build = "npm ci --ignore-scripts",
+}
+```
+
+Filetype detection loads before the plugin, so opening a `.rt` or `.antt` file starts the server. No separate setup call is needed.
+
+### Manual installation
 
 ```sh
 git clone https://github.com/Maokami/rattle-lsp.git ~/projects/rattle-lsp
@@ -50,7 +68,7 @@ The last command uses the upstream dev profile and the fallback executable path 
 
 ## Try it
 
-The demo uses `gd` for definition and inline diagnostic text. If your config doesn't already provide these, add this optional block below the `dofile` line.
+The demo uses `gd` for definition and inline diagnostic text. If your config doesn't already provide these, add this optional block to your Neovim config.
 
 ```lua
 vim.api.nvim_create_autocmd("FileType", {
@@ -99,7 +117,8 @@ Tested against [anthropics/rattle at 3237c14](https://github.com/anthropics/ratt
 
 ```sh
 npm test
-nvim --headless -i NONE -c 'luafile test/nvim.lua'
+nvim --headless -i NONE -u nvim.lua -c 'luafile test/nvim.lua'
+LAZY_PATH="$HOME/.local/share/nvim/lazy/lazy.nvim" nvim --headless -i NONE -u test/lazy.lua -c 'luafile test/nvim.lua'
 TEST_ANTT=1 nvim --headless -i NONE -c 'luafile test/nvim.lua'
 RATTLE_ROOT="$HOME/projects/rattle" nvim --headless -i NONE -c 'luafile test/upstream.lua'
 ```

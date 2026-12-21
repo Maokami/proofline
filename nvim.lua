@@ -1,6 +1,10 @@
 local dir = vim.fs.dirname(debug.getinfo(1, 'S').source:sub(2))
-vim.opt.runtimepath:append(dir)
-vim.filetype.add({ extension = { rt = 'rattle', antt = 'antt' } })
+if vim.g.loaded_rattle_lsp then return end
+vim.g.loaded_rattle_lsp = true
+if not vim.tbl_contains(vim.opt.runtimepath:get(), dir) then
+  vim.opt.runtimepath:append(dir)
+end
+dofile(dir .. '/ftdetect/rattle-lsp.lua')
 
 local antt = vim.env.ANTT_BIN or vim.fn.exepath('antt')
 if antt == '' then
