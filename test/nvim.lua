@@ -36,6 +36,18 @@ local function check()
   write('BUILD.bazel', {})
   local spec = write('specs/Lib.antt', { 'abbrev pub same : ℕ → ℕ', 'same x = x' })
   local src = write('src/lib.rt', { 'pub fn id(x: u8) -> u8', '    ensures { result ≡ specs.same x }', '{ x }' })
+  local answers = write('proofs/Lib.antt', { 'pub id : id-needs', 'id = record {', '  returns = λ known. refl', '}' })
+  local function picker(command, expected)
+    local old, found = vim.ui.select
+    vim.ui.select = function(items, opts, cb)
+      found = has(items, expected) and opts.format_item(items[1]) ~= ''
+      cb(nil)
+    end
+    vim.cmd(command)
+    vim.wait(3000, function() return found ~= nil end)
+    vim.ui.select = old
+    assert(found, command .. ' missing ' .. expected)
+  end
   local rt, rb = edit(src, 'rattle_lsp')
   assert(vim.bo.filetype == 'rattle')
   assert(rt('documentSymbol')[1].name == 'id')
@@ -43,8 +55,15 @@ local function check()
   assert(rt('hover', 1, 30).contents.value:find('ℕ'))
   assert(has(rt('completion', 1, 29), 'same'))
   assert(#rt('references', 1, 30) == 3)
+  picker('RattleRelated', 'specs.same')
+  picker('RattleProof', 'returns')
+  local answer = edit(answers, 'rattle_lsp')
+  assert(answer('definition', 0, 10)[1].range.start.line == 0)
+  assert(answer('hover', 0, 10).contents.value:find('fn id'))
   local proof, pb = edit(spec, 'rattle_lsp')
   assert(vim.bo.filetype == 'antt')
+  vim.api.nvim_win_set_cursor(0, {1, 12})
+  picker('RattleImpact', 'returns')
   assert(proof('definition', 1, 1)[1].range.start.line == 0)
   assert(has(proof('completion', 1, 9), 'omega'))
   vim.api.nvim_buf_set_lines(pb, 0, 0, false, { '-- 😀' })
@@ -53,6 +72,52 @@ local function check()
   diagnostic(rb, true)
   vim.api.nvim_buf_set_lines(rb, 2, 3, false, { '{ x }' })
   diagnostic(rb, false)
+  write('labels/BUILD.bazel', {})
+  local labeled = write('labels/src/lib.rt', {
+    'fn walk(flag: bool) {',
+    "    'outer: while flag { break; }",
+    "    'inner: while flag { break; }",
+    '}',
+    'fn missing() {}',
+  })
+  local obligations = edit(write('labels/proofs/Lib.antt', {
+    'pub walk : walk-needs',
+    'walk = record {',
+    '  outer-init = λ known. refl;',
+    '  outer-preserved = λ known. refl;',
+    '  outer-smaller = λ known. refl;',
+    '}',
+    'pub invariants : walk-given',
+    'invariants = record {',
+    '  outer-measure = λ now. 0;',
+    '  missing-measure = λ now. 0;',
+    '}',
+  }), 'rattle_lsp')
+  for _, line in ipairs({ 2, 3, 4, 8 }) do
+    local hits = obligations('definition', line, 3)
+    assert(#hits == 1 and vim.uri_to_fname(hits[1].uri) == vim.uv.fs_realpath(labeled), vim.inspect(hits))
+    assert(hits[1].range.start.line == 1 and hits[1].range.start.character == 4)
+    assert(obligations('hover', line, 3).contents.value:find("'outer: while flag", 1, true))
+  end
+  assert(#obligations('definition', 9, 3) == 0)
+  write('aliases/BUILD.bazel', {})
+  write('aliases/specs/Lib.antt', { 'pub slot : ℕ' })
+  write('aliases/specs/Other.antt', { 'pub slot : ℕ' })
+  local aliases = write('aliases/src/lib.rt', {
+    'ghost { from Rattle.demo.specs.Lib use slot as word };',
+    'ghost { from Rattle.demo.specs.Other use slot };',
+    'fn check() ensures { word ≡ slot } {}',
+  })
+  local alias = edit(aliases, 'rattle_lsp')
+  local uses = alias('references', 2, 22)
+  local count = 0
+  for _, use in ipairs(uses) do
+    if use.range.start.line == 2 then
+      assert(use.range.start.character == 21, vim.inspect(use))
+      count = count + 1
+    end
+  end
+  assert(count == 1, vim.inspect(uses))
   print('Rattle and embedded AnTT passed')
   if vim.env.TEST_ANTT == '1' then
     write('demo/antt-project.json', { '{"name":"demo"}' })

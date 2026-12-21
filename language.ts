@@ -1,7 +1,22 @@
-'use strict';
-const { SymbolKind: S, CompletionItemKind: C } = require('vscode-languageserver/node');
+import { SymbolKind as S, CompletionItemKind as C } from 'vscode-languageserver/node';
+import type { TextDocument } from 'vscode-languageserver-textdocument';
+import type {
+  Diagnostic,
+  DocumentSymbol,
+  Range,
+  CompletionItem,
+  TextEdit,
+} from 'vscode-languageserver/node';
+export type Source = ReturnType<typeof scan>;
+export type Token = { at: number; name: string; range: Range };
+export type Declaration = DocumentSymbol & { detail: string };
+export type Hit = {
+  file: Source;
+  symbol: Pick<Declaration, 'name' | 'selectionRange' | 'detail' | 'kind'>;
+};
+type Span = [number, number];
 
-const docs = {
+export const docs: Record<string, string> = {
   requires: 'Precondition proved by every verified caller.',
   ensures: 'Postcondition on normal return. Use result for the returned value.',
   result: 'Returned value in an ensures clause.',
@@ -33,7 +48,7 @@ const rtDecl =
   /^[ \t]*(?:pub(?:\([^)]*\))?\s+)?(?:(?:async|unsafe|const|extern|asm)\s+)*(fn|struct|enum|trait|type|mod|const|static|ghost)\s+([\p{L}_][\p{L}\p{N}_]*)/gmu;
 const proofDecl =
   /^[ \t]*(?:(?:instance|abbrev|unfoldable|pub|private|axiom)[ \t]+)*(?:(data|record|mod|ruleset)[ \t]+)?([^\s{}():;,⦃⦄]+)(?=[ \t]*(?:\{[^}\n]*\}[ \t]*)?:|[ \t]+(?:where|=)|[ \t]*$|[ \t]+[({⦃])/gmu;
-const kinds = {
+const kinds: Record<string, S> = {
   fn: S.Function,
   struct: S.Struct,
   enum: S.Enum,
@@ -49,16 +64,16 @@ const kinds = {
 };
 
 // Keep UTF-16 offsets unchanged when hiding non-code from the index.
-function scan(doc) {
+export function scan(doc: TextDocument) {
   const raw = doc.getText(),
     rt = doc.languageId === 'rattle';
-  const range = (i, n = 1) => ({ start: doc.positionAt(i), end: doc.positionAt(i + n) });
-  const pairs = new Map();
-  const diagnostics = [],
-    stack = [],
-    contracts = [],
-    hidden = [];
-  const error = (i, message) =>
+  const range = (i: number, n = 1) => ({ start: doc.positionAt(i), end: doc.positionAt(i + n) });
+  const pairs = new Map<number, number>();
+  const diagnostics: Diagnostic[] = [],
+    stack: { at: number; end: string; contract: boolean }[] = [],
+    contracts: Span[] = [],
+    hidden: Span[] = [];
+  const error = (i: number, message: string) =>
     diagnostics.push({ range: range(i), message, severity: 1, source: 'rattle-lsp' });
   let proof = !rt,
     start = 0;
@@ -105,7 +120,7 @@ function scan(doc) {
     } else {
       if (close.has(c)) {
         const contract = !proof && c === '{' && clauses.test(raw.slice(Math.max(0, i - 150), i));
-        stack.push({ at, end: close.get(c), contract });
+        stack.push({ at, end: close.get(c)!, contract });
         if (contract) {
           proof = true;
           start = i + 1;
@@ -133,7 +148,7 @@ function scan(doc) {
     last = b;
   }
   text += raw.slice(last);
-  function inProof(i) {
+  function inProof(i: number) {
     if (!rt) return true;
     let lo = 0,
       hi = contracts.length;
@@ -144,8 +159,12 @@ function scan(doc) {
     }
     return lo < contracts.length && contracts[lo][0] <= i;
   }
-  const symbols = [],
-    locals = [];
+  const symbols: Declaration[] = [],
+    functions = [],
+    locals: (Pick<Declaration, 'name' | 'selectionRange' | 'detail' | 'kind'> & {
+      from: number;
+      until: number;
+    })[] = [];
   for (const match of text.matchAll(rt ? rtDecl : proofDecl)) {
     const [, type, name] = match;
     if (
@@ -168,8 +187,15 @@ function scan(doc) {
           body = (pairs.get(body) ?? body) + 1;
         }
         const until = pairs.get(body) ?? body;
-        const add = (m, base) => {
-          const pos = base + m.indices[1][0];
+        functions.push({
+          at: text.lastIndexOf('\n', at) + 1,
+          body,
+          until,
+          name,
+          selectionRange: range(at, name.length),
+        });
+        const add = (m: RegExpExecArray, base: number) => {
+          const pos = base + m.indices![1][0];
           locals.push({
             name: m[1],
             detail: m[0].trim().replace(/^, */, ''),
@@ -209,7 +235,7 @@ function scan(doc) {
       }
     }
   }
-  const imports = new Map(),
+  const imports = new Map<string, { name: string; path: string }>(),
     modules = new Map([['specs', '/specs/Lib.antt']]);
   for (const m of text.matchAll(
     /\b(from|use)\s+Rattle\.\w+\.(specs|proofs|lemmas)((?:\.\w+)*)(?:\s+as\s+(\w+)|\s+use\s+([^}\n;]+))?/g,
@@ -222,16 +248,31 @@ function scan(doc) {
         if (name) imports.set(alias || name, { name, path });
       }
   }
-  return { doc, text, rt, symbols, diagnostics, inProof, tokens, hidden, locals, imports, modules };
+  return {
+    doc,
+    text,
+    rt,
+    symbols,
+    diagnostics,
+    inProof,
+    tokens,
+    hidden,
+    locals,
+    imports,
+    modules,
+    functions,
+    pairs,
+    range,
+  };
 }
 
-function complete(file, at, symbols) {
+export function complete(file: Source, at: number, symbols: Iterable<Hit>) {
   if (file.hidden.some(([a, b]) => a < at && at < b)) return [];
   const proof = file.inProof(at);
   const before = file.text.slice(0, at);
   const qualifier = before.match(/(\w+)\.[^\s.(){}]*$/)?.[1];
-  const spec = proof && file.modules.get(qualifier);
-  const result = new Map();
+  const spec = proof && qualifier && file.modules.get(qualifier);
+  const result = new Map<string, CompletionItem & { textEdit?: TextEdit }>();
   if (!spec) {
     const words = proof ? proofWords + (file.rt ? ' result now old new specs types' : '') : rtWords;
     for (const label of words.split(' '))
@@ -279,4 +320,3 @@ function complete(file, at, symbols) {
   }
   return [...result.values()];
 }
-module.exports = { scan, complete, docs };

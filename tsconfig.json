@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "Node16",
+    "strict": true,
+    "noEmitOnError": true,
+    "outDir": "dist",
+    "rootDir": ".",
+    "types": ["node"],
+    "noUnusedLocals": true
+  },
+  "include": ["*.ts", "engine/*.ts", "tools/*.ts", "test/*.ts"]
+}

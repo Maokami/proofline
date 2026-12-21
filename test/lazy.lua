@@ -3,7 +3,7 @@ require('lazy').setup({
   {
     dir = vim.fn.getcwd(),
     ft = { 'rattle', 'antt' },
-    build = 'npm ci --ignore-scripts',
+    build = 'npm ci --ignore-scripts --include=dev && npm run build',
   },
 }, {
   checker = { enabled = false },

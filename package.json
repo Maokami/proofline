@@ -1,9 +1,10 @@
 {
-  "name": "rattle-lsp",
-  "version": "0.1.0",
-  "description": "Rattle and AnTT language tools",
+  "name": "proofline",
+  "version": "0.2.1",
+  "description": "Proofline • Navigate Rattle contracts and AnTT proofs in Neovim",
   "scripts": {
-    "test": "node --test"
+    "test": "npm run build && node --test dist/test/*.test.js && node dist/tools/parity.js engine/proofline.wasm",
+    "build": "tsc -p tsconfig.json"
   },
   "type": "commonjs",
   "dependencies": {
@@ -18,6 +19,10 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Maokami/rattle-lsp.git"
+    "url": "git+https://github.com/Maokami/proofline.git"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "typescript": "^5.9.3"
   }
 }

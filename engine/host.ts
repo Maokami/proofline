@@ -1,0 +1,103 @@
+import { join } from 'node:path';
+
+import fs from 'node:fs';
+
+// The guest sees a single in-memory request batch, never the workspace or host environment.
+export function load(path: string) {
+  const module = new WebAssembly.Module(fs.readFileSync(path));
+  return function run(input: string) {
+    let memory: WebAssembly.Memory,
+      offset = 0;
+    const output: Buffer[] = [];
+    const bytes = Buffer.from(input);
+    function view(pointer: bigint, length: bigint) {
+      return new Uint8Array(memory.buffer, Number(pointer & 0xffffffffn), Number(length));
+    }
+    function read(fd: bigint, ptr: bigint, size: bigint) {
+      if (fd !== 0n) return -9n;
+      const chunk = bytes.subarray(offset, offset + Number(size));
+      view(ptr, size).set(chunk);
+      offset += chunk.length;
+      return BigInt(chunk.length);
+    }
+    function write(fd: bigint, ptr: bigint, size: bigint) {
+      if (fd !== 1n) return -9n;
+      output.push(Buffer.from(view(ptr, size)));
+      return size;
+    }
+    const sys = {
+      read,
+      write,
+      report() {
+        throw new Error('Rattle reported an error');
+      },
+    };
+    const rattle = {
+      remainder(a: bigint, b: bigint) {
+        return a % b;
+      },
+      abort(kind: number) {
+        throw new Error('Rattle abort ' + kind);
+      },
+      trap() {
+        throw new Error('Unsupported WebAssembly operation');
+      },
+    };
+    const { exports } = new WebAssembly.Instance(module, { sys, rattle });
+    if (!(exports.memory instanceof WebAssembly.Memory) || typeof exports._start !== 'function')
+      throw new Error('Invalid resolver exports');
+    memory = exports.memory;
+    if (typeof exports.rattle_init === 'function') exports.rattle_init();
+    const status = exports._start();
+    if (status || offset !== bytes.length) throw new Error('Incomplete resolver batch');
+    return Buffer.concat(output).toString('utf8');
+  };
+}
+
+let runner: ReturnType<typeof load> | undefined;
+function batch(records: string[][]) {
+  const run = (runner ??= load(join(__dirname, '../../engine/proofline.wasm')));
+  if (!records.length) return [];
+  let buffer = '';
+  const lines: string[] = [];
+  function flush() {
+    const output = run(buffer);
+    if (!output.endsWith('\n')) throw new Error('Truncated Proofline response');
+    for (const line of output.slice(0, -1).split('\n')) lines.push(line);
+    buffer = '';
+  }
+  for (const record of records) {
+    if (record.some((field) => /[\t\r\n]/.test(field))) throw new Error('Invalid query');
+    const row = record.join('\t') + '\n';
+    if (buffer && buffer.length + row.length > 65536) flush();
+    buffer += row;
+  }
+  flush();
+  if (lines.length !== records.length) throw new Error('Incorrect Proofline response count');
+  return lines;
+}
+
+export const paths = (paths: string[]) => batch(paths.map((path) => ['@path', path]));
+export const match = (queries: string[], candidates: string[]) => {
+  const buckets = new Map<string, string[]>();
+  for (const name of candidates) {
+    const key = name.split(/[-.]/)[0];
+    const bucket = buckets.get(key);
+    if (bucket) bucket.push(name);
+    else buckets.set(key, [name]);
+  }
+  const rows = queries.map((q) => {
+    const bucket = buckets.get(q.split(/[-.]/)[0]) || [];
+    return [q, ...bucket.filter((name) => q.startsWith(name)), ''];
+  });
+  return batch(rows).map((line, i) => {
+    const [code, name] = line.split('\t');
+    const kind = Number(code);
+    if (kind === 0 || kind === 255) return { kind, name: undefined };
+    if (!Number.isInteger(kind) || kind < 1 || kind > 12 || !name || !rows[i].includes(name, 1))
+      throw new Error('Invalid Proofline match');
+    return { kind, name };
+  });
+};
+
+export const step = (name: string) => batch([['@step', name]])[0].split('\t');

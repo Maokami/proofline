@@ -1,0 +1,115 @@
+// Proofline's resolver. One query and a list of candidate paths per line.
+use std::io;
+
+#[total]
+pub fn decide(previous: u8, found: u8) -> u8
+    ensures { result ≡ specs.merge previous found }
+    ensures collision { previous ≢ 0 → found ≢ 0 → result ≡ 255 }
+    ensures absorb { previous ≡ 255 → result ≡ 255 }
+{
+    if found == 0 {
+        previous
+    } else if previous == 0 {
+        found
+    } else {
+        255
+    }
+}
+
+#[total]
+pub fn unique(state: u8) -> bool
+    ensures { result ≡ true ↔ (state ≢ 0) × (state ≢ 255) }
+{
+    state != 0 && state != 255
+}
+
+// Paths arrive as module::impl Type::method. Keep underscores within words.
+fn generated_name(path: &str) -> String {
+    let mut result_name = String::new();
+    let mut separator = false;
+    for c in path.chars() {
+        if c.is_ascii_alphanumeric() || c == '_' {
+            if separator && !result_name.is_empty() {
+                result_name.push('-');
+            }
+            result_name.push(c);
+            separator = false;
+        } else {
+            separator = true;
+        }
+    }
+    result_name
+}
+
+// Compare against the whole owner. Hyphens occur inside both impl and goal names.
+fn relation(query: &str, owner: &str) -> u8 {
+    if owner.is_empty() {
+        return 0;
+    }
+    let Some(rest) = query.strip_prefix(owner) else { return 0; };
+    if rest.is_empty() { return 1; }
+    if rest == "-needs" { return 2; }
+    if rest == "-given" { return 3; }
+    if rest == "-size" { return 4; }
+    if rest == "-by_hand" { return 5; }
+    if rest == "-measure" { return 6; }
+    if rest == "-init" { return 7; }
+    if rest == "-preserved" { return 8; }
+    if rest == "-smaller" { return 9; }
+    if rest == ".invariant" { return 11; }
+    if let Some(step) = rest.strip_prefix("-") {
+        if let Some(call) = step.strip_suffix("-requires") {
+            if !call.is_empty() { return 12; }
+        }
+        if let Some(label) = step.strip_suffix("-goal") {
+            if !label.is_empty() { return 10; }
+        }
+    }
+    0
+}
+
+#[unconfined]
+fn answer(line: &str) {
+    let Some((query, candidates)) = line.split_once('\t') else {
+        println!("0");
+        return;
+    };
+    if query == "@step" {
+        if let Some(place) = candidates.strip_prefix("overflow_add-") {
+            println!("+\t{place}");
+        } else if let Some(place) = candidates.strip_prefix("overflow_sub-") {
+            println!("-\t{place}");
+        } else if let Some(place) = candidates.strip_prefix("overflow_mul-") {
+            println!("*\t{place}");
+        } else {
+            println!("0");
+        }
+        return;
+    }
+    if query == "@path" {
+        println!("{}", generated_name(candidates));
+        return;
+    }
+    let mut state = 0;
+    let mut selected = "";
+    for owner in candidates.split('\t') {
+        let found = relation(query, owner);
+        state = decide(state, found);
+        if found != 0 {
+            selected = owner;
+        }
+    }
+    if !unique(state) {
+        println!("{state}");
+    } else {
+        println!("{state}\t{selected}");
+    }
+}
+
+#[unconfined]
+fn main() {
+    for line in io::stdin().lines() {
+        let Ok(text) = line else { return; };
+        answer(text.as_str());
+    }
+}

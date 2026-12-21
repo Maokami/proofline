@@ -11,6 +11,42 @@ if antt == '' then
   antt = vim.fn.stdpath('data') .. '/../rattle-lsp/target/debug/antt'
 end
 
+local function commands(buf, id)
+  local function register(name, filter)
+    vim.api.nvim_buf_create_user_command(buf, name, function()
+      local client = vim.lsp.get_client_by_id(id)
+      if not client then return end
+      local enc = client.offset_encoding
+      local params = vim.lsp.util.make_position_params(0, enc)
+      local method = name == 'RattleImpact' and 'proofline/impact' or 'proofline/related'
+      client:request(method, params, function(err, items)
+        if err then return vim.notify(err.message, vim.log.levels.ERROR) end
+        if vim.api.nvim_get_current_buf() ~= buf then return end
+        if filter then
+          items = vim.tbl_filter(function(item) return filter[item.kind] end, items)
+        end
+        local function jump(item)
+          if item then vim.lsp.util.show_document(item, enc, { focus = true }) end
+        end
+        if #items == 0 then return vim.notify('Proofline · no matching location') end
+        if #items == 1 then return jump(items[1]) end
+        vim.ui.select(items, {
+          prompt = 'Proofline · ' .. name,
+          format_item = function(item)
+            local path = vim.uri_to_fname(item.uri)
+            path = vim.fs.relpath(client.config.root_dir, path) or path
+            return ('%-10s %s  %s:%d'):format(item.kind, item.label, path, item.range.start.line + 1)
+          end,
+        }, jump)
+      end, buf)
+    end, { force = true })
+  end
+  register('RattleRelated')
+  register('RattleProof', { proof = true, helper = true })
+  register('RattleInvariant', { invariant = true })
+  register('RattleImpact')
+end
+
 local group = vim.api.nvim_create_augroup('RattleLanguageTools', { clear = true })
 vim.api.nvim_create_autocmd('FileType', {
   group = group,
@@ -27,7 +63,7 @@ vim.api.nvim_create_autocmd('FileType', {
     local ok, config = pcall(require, 'config.lsp')
     local has_cmp, cmp = pcall(require, 'config.completion')
     local function start(name, cmd, opts)
-      vim.lsp.start({
+      return vim.lsp.start({
         name = name,
         cmd = cmd,
         root_dir = root,
@@ -38,7 +74,8 @@ vim.api.nvim_create_autocmd('FileType', {
       }, { bufnr = buf })
     end
     if native then start('antt', { antt, 'lsp' }) end
-    start(native and 'antt_symbols' or 'rattle_lsp',
-      { 'node', dir .. '/server.js' }, { companion = native })
+    local id = start(native and 'antt_symbols' or 'rattle_lsp',
+      { 'node', dir .. '/dist/server.js' }, { companion = native })
+    if id and not native then commands(buf, id) end
   end,
 })

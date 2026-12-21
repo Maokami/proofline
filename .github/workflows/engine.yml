@@ -1,0 +1,28 @@
+name: Proofline engine
+on:
+  push:
+    paths: ['engine/**', 'tools/build-engine.sh', 'tools/parity.ts', '.github/workflows/engine.yml']
+  pull_request:
+    paths: ["engine/**", "tools/build-engine.sh", "tools/parity.ts", ".github/workflows/engine.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts && npm run build
+      - run: bash tools/build-engine.sh "$RUNNER_TEMP/build"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: proofline
+          path: ${{ runner.temp }}/build/proofline.wasm
+          if-no-files-found: error
+      - run: cmp "$RUNNER_TEMP/build/proofline.wasm" engine/proofline.wasm
