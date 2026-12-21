@@ -254,6 +254,11 @@ function origin(file: Source, t?: Token) {
   return navigation.origin(graph(file), file, t);
 }
 
+connection.onRequest('proofline/info', (p: TextDocumentPositionParams) => {
+  const file = active(p);
+  return companion ? [] : navigation.info(graph(file), file, file.doc.offsetAt(p.position));
+});
+
 connection.onRequest('proofline/related', (p: TextDocumentPositionParams) => {
   const file = active(p);
   if (!file || companion) return [];

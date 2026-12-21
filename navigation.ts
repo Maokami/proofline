@@ -356,3 +356,43 @@ export function transitive(graph: Graph, file: Source, at: number): Destination[
   }
   return result;
 }
+
+export function info(graph: Graph, file: Source, at: number) {
+  const owner = focus(graph, file, at);
+  if (!owner) return [];
+  const destinations = related(graph, file, at);
+  let operation = '';
+  if (file.rt) {
+    const line = file.doc.positionAt(at).line;
+    const begin = file.doc.offsetAt({ line, character: 0 });
+    const statement = file.text.slice(begin, file.doc.offsetAt({ line: line + 1, character: 0 }));
+    const hits = [...statement.matchAll(/\b(\w+)\s*([+*-])=/g)];
+    if (hits.length === 1) {
+      const [, place, op] = hits[0];
+      const key = op === '+' ? 'add' : op === '-' ? 'sub' : 'mul';
+      const candidate = 'overflow_' + key + '-' + place;
+      const body = file.text.slice(owner.fn.body, owner.fn.until);
+      const sites = [...body.matchAll(new RegExp('\\b' + place + '\\s*\\' + op + '=', 'g'))];
+      if (sites.length === 1 && owner.fn.body + sites[0].index === begin + hits[0].index)
+        operation = candidate;
+    }
+  } else {
+    operation =
+      destinations.find(
+        (d) => d.uri === file.doc.uri && d.range.start.line === file.doc.positionAt(at).line,
+      )?.label ?? '';
+  }
+  const { focus: selected, hints } = engine.guide(
+    operation,
+    destinations.map((d) => d.label),
+  );
+  return destinations.map((d, i) => {
+    const source = graph.files.find((f) => f.doc.uri === d.uri)!;
+    const line = d.range.start.line;
+    const snippet = source.doc
+      .getText({ start: { line, character: 0 }, end: { line: line + 1, character: 0 } })
+      .trim()
+      .slice(0, 200);
+    return { ...d, snippet, hint: hints[i], current: i === selected };
+  });
+}

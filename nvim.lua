@@ -12,6 +12,7 @@ if antt == '' then
 end
 
 local function commands(buf, id)
+  require('proofline.info').attach(buf)
   local function register(name, filter)
     vim.api.nvim_buf_create_user_command(buf, name, function(opts)
       local client = vim.lsp.get_client_by_id(id)

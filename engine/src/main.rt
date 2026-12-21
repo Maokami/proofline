@@ -111,12 +111,47 @@ fn impact(input: &str) {
     println!();
 }
 
+fn guidance(field: &str) -> &'static str {
+    if field.starts_with("overflow_add-") { return "Show that the sum fits the result type."; }
+    if field.starts_with("overflow_sub-") { return "Show that subtraction stays in range."; }
+    if field.starts_with("overflow_mul-") { return "Bound the product before multiplication."; }
+    if field.ends_with("-init") { return "Establish the invariant before entering the loop."; }
+    if field.ends_with("-preserved") { return "Re-establish the invariant after one iteration."; }
+    if field.ends_with("-smaller") { return "Show that the loop measure strictly decreases."; }
+    if field.ends_with("-measure") { return "Identify the measure used for termination."; }
+    if field.ends_with("-requires") { return "Establish the callee's precondition at the call."; }
+    if field == "returns" { return "Establish the postcondition on normal return."; }
+    if field.ends_with("-by_hand") { return "Inspect the manual proof of the assembly block."; }
+    ""
+}
+
+#[unconfined]
+fn guide(input: &str) {
+    let Some((operation, fields)) = input.split_once('\t') else { println!("0"); return; };
+    let mut state = 0;
+    let mut position = 0;
+    for (i, field) in fields.split('\t').enumerate() {
+        let found = if !operation.is_empty() && operation == field { 1 } else { 0 };
+        state = decide(state, found);
+        if found == 1 { position = i.saturating_add(1); }
+    }
+    if unique(state) { print!("{position}"); } else { print!("0"); }
+    for field in fields.split('\t') {
+        print!("\t{}", guidance(field));
+    }
+    println!();
+}
+
 #[unconfined]
 fn answer(line: &str) {
     let Some((query, candidates)) = line.split_once('\t') else {
         println!("0");
         return;
     };
+    if query == "@guide" {
+        guide(candidates);
+        return;
+    }
     if query == "@impact" {
         impact(candidates);
         return;
