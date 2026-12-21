@@ -22,6 +22,19 @@ async function smoke() {
   console.log(trait);
   assert.equal(trait.at(-1), 'ok');
   assert.ok(trait.some((row) => row.endsWith('Gives::give')));
+  const concrete = await check(
+    'pub trait Gives { fn give(&self) -> bool; } pub struct X {} impl Gives for X { fn give(&self) -> bool { true } } pub fn run(x: &X) -> bool { x.give() }',
+  );
+  assert.ok(
+    concrete.some(
+      (row) => row.startsWith('call\t') && row.endsWith('impl app::impl-Gives-for-X::give'),
+    ),
+  );
+  if (process.env.PROOFLINE_STDLIB) {
+    const standard = await check('pub fn xs() -> Vec<u8> { Vec::new() }');
+    assert.equal(standard.at(-1), 'ok');
+    assert.ok(standard.some((row) => row.includes('alloc::vec::')));
+  }
   const macro = await check(
     '#[macro_export] macro_rules! yes { () => { true }; } pub fn run() -> bool { crate::yes!() }',
   );

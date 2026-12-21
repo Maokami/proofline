@@ -18,4 +18,6 @@ cp listing.rt "$tree/compiler/backend/abi/tables/listings/src/lib.rt"
 node "$root/dist/tools/driver-build.js" "$PWD/release" "$tree" "$root/driver/src/main.rt" "$PWD/proofline-driver"
 chmod +x proofline-driver
 echo 'pub fn value() -> bool { true }' > helper.rt
-node "$root/dist/tools/session.js" "$PWD/proofline-driver" "helper=$PWD/helper.rt"
+mkdir -p stdlib
+cp -L release/lib/{core,access,alloc,os,std}.{rti,rtc} stdlib/
+PROOFLINE_STDLIB="$PWD/stdlib" node "$root/dist/tools/session.js" "$PWD/proofline-driver" "helper=$PWD/helper.rt"
