@@ -26,6 +26,13 @@ test('source dependencies follow literal local labels in build order within the 
     [...dependencies(app, base).keys()],
     ['deps/other/src/lib.rt', 'deps/lib/src/lib.rt'],
   );
+  mkdirSync(join(base, 'lib/specs'));
+  writeFileSync(join(base, 'lib/specs/Lib.antt'), 'spec');
+  const meta = { crate: '' };
+  const trial = dependencies(app, base, new Map(), meta);
+  assert.equal(meta.crate, 'app');
+  assert.equal(trial.get('deps/lib/specs/Lib.antt'), 'spec');
+  assert.equal(dependencies(app, base).size, 2);
   assert.equal(dependencies(app, join(base, 'lib')).size, 0);
   build('shared', []);
   writeFileSync(

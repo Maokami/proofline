@@ -16,6 +16,8 @@ import { dependencies, sameSnapshot } from './workspace';
 import * as navigation from './navigation';
 import { scan, complete, docs } from './language';
 
+import { ProofGoals } from './goals';
+
 const connection = createConnection(process.stdin, process.stdout);
 const documents = new TextDocuments(TextDocument);
 const opened = new Map<string, Source>(),
@@ -80,11 +82,12 @@ documents.onDidClose(({ document }) => {
 });
 
 // Bound disk reads to the current crate. Open buffers always win over disk.
-function* sources(dir: string, depth = 0): Generator<string> {
+function* sources(dir: string, depth = 0, strict = false): Generator<string> {
   let entries;
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
+  } catch (error) {
+    if (strict) throw error;
     return;
   }
   for (const entry of entries) {
@@ -99,24 +102,30 @@ function* sources(dir: string, depth = 0): Generator<string> {
         !fs.existsSync(path.join(name, 'BUILD.bazel')) &&
         !fs.existsSync(path.join(name, 'antt-project.json'))
       )
-        yield* sources(name, depth + 1);
+        yield* sources(name, depth + 1, strict);
     } else if (entry.isFile() && /\.(rt|antt)$/.test(name)) yield name;
   }
 }
 
-function* files(current?: Source) {
+function* files(current?: Source, strict = false) {
   if (current) yield current;
   for (const f of opened.values()) if (f !== current) yield f;
   if (!root || companion || root === path.parse(root).root) return;
   let budget = 4 * 1024 * 1024,
     count = 0;
-  for (const name of sources(root)) {
-    if (++count > 300) return;
+  for (const name of sources(root, 0, strict)) {
+    if (++count > 300) {
+      if (strict) throw Error('Crate exceeds the 300 file limit');
+      return;
+    }
     const uri = URI.file(name).toString();
     if (opened.has(uri)) continue;
     try {
       const { mtimeMs, size } = fs.statSync(name);
-      if (size > 512 * 1024 || size > budget) continue;
+      if (size > 512 * 1024 || size > budget) {
+        if (strict) throw Error('Trial snapshot exceeds the file or crate size limit');
+        continue;
+      }
       budget -= size;
       const stamp = mtimeMs + ':' + size;
       if (disk.get(uri)?.stamp !== stamp) {
@@ -125,7 +134,8 @@ function* files(current?: Source) {
         disk.set(uri, { stamp, file: scan(doc) });
       }
       yield disk.get(uri)!.file;
-    } catch {
+    } catch (error) {
+      if (strict) throw error;
       /* A file can disappear between listing and reading. */
     }
   }
@@ -149,8 +159,8 @@ function word(file: Source, position: Position) {
 }
 
 let cached: navigation.Graph | undefined;
-function graph(file: Source) {
-  const all = [...files(file)].sort((a, b) => a.doc.uri.localeCompare(b.doc.uri));
+function graph(file: Source, strict = false) {
+  const all = [...files(file, strict)].sort((a, b) => a.doc.uri.localeCompare(b.doc.uri));
   if (
     !cached ||
     cached.files.length !== all.length ||
@@ -270,6 +280,31 @@ function origin(file: Source, t?: Token) {
     return [];
   return navigation.origin(graph(file), file, t);
 }
+
+const trials = new ProofGoals();
+connection.onRequest(
+  'proofline/goals',
+  async (p: TextDocumentPositionParams & { remaining?: boolean }) => {
+    const file = active(p);
+    if (!root || companion || !file.rt) return { status: 'Open a Rattle crate', goals: [] };
+    const before = graph(file, true);
+    const owner = navigation.focus(before, file, file.doc.offsetAt(p.position));
+    if (!owner) return { status: 'Place the cursor inside a function', goals: [] };
+    const prefix = before.keys[before.functions.indexOf(owner)];
+    const name = path.relative(root, URI.parse(file.doc.uri).fsPath);
+    const result = await trials.query(
+      root,
+      before.files,
+      name,
+      prefix,
+      p.remaining === true,
+      p.position.line + 1,
+    );
+    if (opened.get(file.doc.uri) !== file || graph(file, true) !== before)
+      return { status: 'Sources changed, retry', goals: [] };
+    return result;
+  },
+);
 
 connection.onRequest('proofline/info', (p: TextDocumentPositionParams) => {
   const file = active(p);
