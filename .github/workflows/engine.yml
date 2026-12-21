@@ -1,9 +1,10 @@
 name: Proofline engine
 on:
   push:
-    paths: ['driver/**', 'tools/*driver*', 'engine/**', 'tools/build-engine.sh', 'tools/parity.ts', '.github/workflows/engine.yml']
+    branches: [main]
+    paths: ['driver/**', 'compiler.ts', 'tools/session.ts', 'tools/*driver*', 'engine/**', 'tools/build-engine.sh', 'tools/parity.ts', '.github/workflows/engine.yml']
   pull_request:
-    paths: ["driver/**", "tools/*driver*", "engine/**", "tools/build-engine.sh", "tools/parity.ts", ".github/workflows/engine.yml"]
+    paths: ["driver/**", "compiler.ts", "tools/session.ts", "tools/*driver*", "engine/**", "tools/build-engine.sh", "tools/parity.ts", ".github/workflows/engine.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,7 +34,16 @@ jobs:
           key: listing-3237c1496-v1
       - run: bash tools/build-driver.sh "$RUNNER_TEMP/build"
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
-        if: always() && hashFiles('tools/build-driver.sh') != '' && steps.listing.outputs.cache-hit != 'true'
+        if: always() && steps.listing.outcome == 'success' && steps.listing.outputs.cache-hit != 'true'
         with:
           path: ${{ runner.temp }}/build/listing.rt
           key: listing-3237c1496-v1
+
+      - run: |
+          mkdir driver-package
+          cp -R "$RUNNER_TEMP/build/proofline-driver" NOTICE LICENSE engine/licenses driver-package/
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: proofline-driver-linux-amd64
+          path: driver-package
+          if-no-files-found: error
