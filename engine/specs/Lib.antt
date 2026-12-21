@@ -1,7 +1,24 @@
 from Prim.Native.Nat use ℕ
 from native.Bool use eqb
 from std.Bool use cond
+from std.Path use ◌≡◌
+from std.Logic use ◌≢◌
 
 -- 0 is absence, 255 is ambiguity. Even duplicate paths may denote distinct sites.
 abbrev pub merge : ℕ → ℕ → ℕ
 merge previous found = cond (eqb found 0) previous (cond (eqb previous 0) found 255)
+
+pub empty-left : (n : ℕ) → merge 0 n ≡ n
+empty-left n = grind
+
+pub empty-right : (n : ℕ) → merge n 0 ≡ n
+empty-right n = grind
+
+pub ambiguous : (m n : ℕ) → m ≢ 0 → n ≢ 0 → merge m n ≡ 255
+ambiguous m n a b = grind
+
+pub sticky : (n : ℕ) → merge 255 n ≡ 255
+sticky n = grind
+
+pub associative : (a b c : ℕ) → merge (merge a b) c ≡ merge a (merge b c)
+associative a b c = grind

@@ -29,3 +29,5 @@ backend/scripts/mir.sh mir library
 backend/scripts/mir.sh mir proofline "$root/engine/src/main.rt"
 tool/rattle-wasm --crate-name proofline --output proofline.wasm mir/{core,os,access,global,alloc,heap,std,proofline}.rtm
 node -e 'const m=new WebAssembly.Module(require("fs").readFileSync("proofline.wasm")); console.log(WebAssembly.Module.imports(m),WebAssembly.Module.exports(m))'
+node "$root/tools/parity.js" proofline.wasm ./proofline
+sha256sum proofline.wasm

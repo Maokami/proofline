@@ -1,0 +1,27 @@
+'use strict';
+const assert = require('node:assert/strict');
+const {execFileSync} = require('node:child_process');
+const {load} = require('../engine/host');
+const cases = new Map([
+  ['@path\texpr::impl UnOp::eval', 'expr-impl-UnOp-eval'],
+  ['@path\timpl Ord for Point as ByX::cmp', 'impl-Ord-for-Point-as-ByX-cmp'],
+  ['a-b-returns-goal\ta\ta-b', '255'],
+  ['sum-needs\tassume\tsum2', '0'],
+  ['f--goal\tf', '0'],
+  ['foo-needs\tfoo\tfoo\tbar', '255'],
+  ['foo-needs\tfoo\tfoo\tfoo', '255'],
+  ['loop-i.invariant\tloop-i', '11\tloop-i'],
+]);
+for (const owner of ['x', 'impl-Node-sum', 'expr-impl-BinOp-eval', 'loop-index', '𝓁']) {
+  for (const [i, suffix] of ['', '-needs', '-given', '-size', '-by_hand', '-measure', '-init', '-preserved', '-smaller', '-returns-goal'].entries()) {
+    for (const paths of [[owner],['other',owner],[owner,'other'],[owner,owner]]) {
+      cases.set([owner+suffix, ...paths].join('\t'), paths[0] === paths[1] ? '255' : (i+1)+'\t'+owner);
+    }
+  }
+}
+const input = [...cases.keys()].join('\n')+'\n';
+const expected = [...cases.values()].join('\n')+'\n';
+const actual = load(process.argv[2])(input);
+assert.equal(actual,expected);
+if (process.argv[3]) assert.equal(execFileSync(process.argv[3],[],{input,encoding:'utf8'}),actual);
+console.log(cases.size, 'resolver cases passed', process.argv[3] ? '(native + Wasm)' : '(Wasm)');

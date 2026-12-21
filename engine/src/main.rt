@@ -16,6 +16,31 @@ pub fn decide(previous: u8, found: u8) -> u8
     }
 }
 
+#[total]
+pub fn unique(state: u8) -> bool
+    ensures { result ≡ true ↔ (state ≢ 0) × (state ≢ 255) }
+{
+    state != 0 && state != 255
+}
+
+// Paths arrive as module::impl Type::method. Keep underscores within words.
+fn generated_name(path: &str) -> String {
+    let mut result_name = String::new();
+    let mut separator = false;
+    for c in path.chars() {
+        if c.is_ascii_alphanumeric() || c == '_' {
+            if separator && !result_name.is_empty() {
+                result_name.push('-');
+            }
+            result_name.push(c);
+            separator = false;
+        } else {
+            separator = true;
+        }
+    }
+    result_name
+}
+
 // Compare against the whole owner. Hyphens occur inside both impl and goal names.
 fn relation(query: &str, owner: &str) -> u8 {
     if owner.is_empty() {
@@ -31,6 +56,7 @@ fn relation(query: &str, owner: &str) -> u8 {
     if rest == "-init" { return 7; }
     if rest == "-preserved" { return 8; }
     if rest == "-smaller" { return 9; }
+    if rest == ".invariant" { return 11; }
     if let Some(step) = rest.strip_prefix("-") {
         if let Some(label) = step.strip_suffix("-goal") {
             if !label.is_empty() { return 10; }
@@ -45,6 +71,10 @@ fn answer(line: &str) {
         println!("0");
         return;
     };
+    if query == "@path" {
+        println!("{}", generated_name(candidates));
+        return;
+    }
     let mut state = 0;
     let mut selected = "";
     for owner in candidates.split('\t') {
@@ -54,7 +84,7 @@ fn answer(line: &str) {
             selected = owner;
         }
     }
-    if state == 255 || state == 0 {
+    if !unique(state) {
         println!("{state}");
     } else {
         println!("{state}\t{selected}");
