@@ -43,26 +43,27 @@ local function draw(panel, rows, diagnostics, native)
   vim.bo[panel.buf].modifiable = true
   api.nvim_buf_set_lines(panel.buf, 0, -1, false, lines)
   vim.bo[panel.buf].modifiable = false
-  api.nvim_win_set_cursor(panel.win, { 1, 0 })
+  if api.nvim_get_current_win() ~= panel.win then api.nvim_win_set_cursor(panel.win, { 1, 0 }) end
 end
 
-local function ask(panel)
-  local source = api.nvim_get_current_buf()
+local function ask(panel, win)
+  win = win or api.nvim_get_current_win()
+  if not api.nvim_win_is_valid(win) or (panel and panel.win == win) then return end
+  local source = api.nvim_win_get_buf(win)
+  local cursor = api.nvim_win_get_cursor(win)
   local client = vim.lsp.get_clients({ bufnr = source, name = 'rattle_lsp' })[1]
   local native = vim.lsp.get_clients({ bufnr = source, name = 'antt' })[1]
   if native then
-    if panel then panel.source = api.nvim_get_current_win() end
-    draw(panel, {}, vim.diagnostic.get(source, { lnum = vim.fn.line('.') - 1 }), true)
+    if panel then panel.source = win end
+    draw(panel, {}, vim.diagnostic.get(source, { lnum = cursor[1] - 1 }), true)
     return
   end
   if not client then
     if panel then draw(panel, {}, {}) end
     return
   end
-  local win = api.nvim_get_current_win()
   local params = vim.lsp.util.make_position_params(win, client.offset_encoding)
   local tick = api.nvim_buf_get_changedtick(source)
-  local cursor = api.nvim_win_get_cursor(win)
   local serial
   if panel then
     panel.serial = panel.serial + 1
@@ -129,9 +130,11 @@ api.nvim_create_autocmd({ 'CursorMoved', 'BufEnter', 'DiagnosticChanged', 'TextC
     local panel = panels[api.nvim_get_current_tabpage()]
     if not panel or panel.pinned or event.buf == panel.buf or event.buf ~= api.nvim_get_current_buf() then return end
     panel.serial = panel.serial + 1
-    local serial = panel.serial
+    local serial, source = panel.serial, api.nvim_get_current_win()
     vim.defer_fn(function()
-      if panel.serial == serial and not panel.pinned and panels[api.nvim_get_current_tabpage()] == panel then ask(panel) end
+      if panel.serial ~= serial or panel.pinned or panels[api.nvim_get_current_tabpage()] ~= panel then return end
+      if not api.nvim_win_is_valid(source) or api.nvim_win_get_buf(source) ~= event.buf then return end
+      ask(panel, source)
     end, 120)
   end,
 })
