@@ -280,29 +280,42 @@ function references(p: ReferenceParams) {
   return results;
 }
 
-connection.onRequest('proofline/impact', (p: TextDocumentPositionParams) => {
-  const file = active(p);
-  if (!file || companion) return [];
-  const g = graph(file);
-  const results = new Map<string, navigation.Destination>();
-  function add(item: navigation.Destination) {
-    results.set(item.uri + JSON.stringify(item.range.start), item);
-  }
-  const seen = new Set();
-  for (const ref of references({ ...p, context: { includeDeclaration: false } })) {
-    add({ ...ref, kind: 'use', label: 'reference' });
-    const f = g.files.find((f) => f.doc.uri === ref.uri);
-    if (!f?.rt) continue;
-    const at = f.doc.offsetAt(ref.range.start);
-    if (!f.inProof(at)) continue;
-    const owner = navigation.focus(g, f, at);
-    if (!owner || seen.has(owner)) continue;
-    seen.add(owner);
-    for (const item of navigation.related(g, f, at)) {
-      if (['proof', 'helper', 'invariant'].includes(item.kind)) add(item);
+connection.onRequest(
+  'proofline/impact',
+  (p: TextDocumentPositionParams & { transitive?: boolean }) => {
+    const file = active(p);
+    if (!file || companion) return [];
+    const g = graph(file);
+    if (p.transitive) {
+      const defs = resolve(file, word(file, p.position));
+      if (defs.length !== 1) return [];
+      const hit = defs[0];
+      return navigation.transitive(
+        g,
+        hit.file,
+        hit.file.doc.offsetAt(hit.symbol.selectionRange.start),
+      );
     }
-  }
-  return [...results.values()];
-});
+    const results = new Map<string, navigation.Destination>();
+    function add(item: navigation.Destination) {
+      results.set(item.uri + JSON.stringify(item.range.start), item);
+    }
+    const seen = new Set();
+    for (const ref of references({ ...p, context: { includeDeclaration: false } })) {
+      add({ ...ref, kind: 'use', label: 'reference' });
+      const f = g.files.find((f) => f.doc.uri === ref.uri);
+      if (!f?.rt) continue;
+      const at = f.doc.offsetAt(ref.range.start);
+      if (!f.inProof(at)) continue;
+      const owner = navigation.focus(g, f, at);
+      if (!owner || seen.has(owner)) continue;
+      seen.add(owner);
+      for (const item of navigation.related(g, f, at)) {
+        if (['proof', 'helper', 'invariant'].includes(item.kind)) add(item);
+      }
+    }
+    return [...results.values()];
+  },
+);
 documents.listen(connection);
 connection.listen();

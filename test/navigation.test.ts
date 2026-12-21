@@ -45,3 +45,29 @@ test('related follows renamed imports in a contract', () => {
     ),
   );
 });
+
+import { transitive } from '../navigation';
+import { dependents } from '../engine/host';
+
+test('impact enumerates shortest paths, stops at cycles and skips disconnected declarations', () => {
+  const edges = [[1, 2], [0, 2, 3], [3], [], []].map((v) => new Set(v));
+  assert.deepEqual(
+    [...dependents(0, edges)],
+    [
+      [0, 0],
+      [1, 0],
+      [2, 0],
+      [3, 1],
+    ],
+  );
+});
+test('spec dependency to contract to proof with a recursive spec', () => {
+  const spec = file('specs/Lib.antt', 'pub total : ℕ\ntotal = total\npub sum : ℕ\nsum = total');
+  const rt = file('src/lib.rt', 'fn check() ensures { specs.sum } {}');
+  const proof = file(
+    'proofs/Lib.antt',
+    'pub check : check-needs\ncheck = record { returns = λ known. refl }',
+  );
+  const paths = transitive(index([rt, proof, spec]), spec, 4).map((d) => d.label);
+  assert.ok(paths.includes('total → sum → check → returns'), paths.join(', '));
+});

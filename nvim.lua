@@ -13,11 +13,12 @@ end
 
 local function commands(buf, id)
   local function register(name, filter)
-    vim.api.nvim_buf_create_user_command(buf, name, function()
+    vim.api.nvim_buf_create_user_command(buf, name, function(opts)
       local client = vim.lsp.get_client_by_id(id)
       if not client then return end
       local enc = client.offset_encoding
       local params = vim.lsp.util.make_position_params(0, enc)
+      if opts.bang then params.transitive = true end
       local method = name == 'RattleImpact' and 'proofline/impact' or 'proofline/related'
       client:request(method, params, function(err, items)
         if err then return vim.notify(err.message, vim.log.levels.ERROR) end
@@ -39,7 +40,7 @@ local function commands(buf, id)
           end,
         }, jump)
       end, buf)
-    end, { force = true })
+    end, { force = true, bang = name == 'RattleImpact' })
   end
   register('RattleRelated')
   register('RattleProof', { proof = true, helper = true })
