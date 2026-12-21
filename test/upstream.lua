@@ -24,6 +24,15 @@ local function check()
   jump('examples/exprc/src/expr.rt', 36, 'word', 'specs/Machine.antt', 'slot')
   jump('examples/exprc/src/expr.rt', 36, 'UnOp-eval', 'specs/Twins.antt', 'UnOp-eval')
   jump('tests/programs/separate/a/proofs/Lib.antt', 21, 'max-needs', 'a/src/lib.rt', 'fn max')
+  jump('tests/programs/separate/a/proofs/Lib.antt', 24, 'impl-Tally-new-needs', 'src/lib.rt', 'fn new')
+  jump('tests/programs/assembly/proofs/Lib.antt', 25, 'add_scaled-returns-goal', 'src/main.rt', 'fn add_scaled')
+  jump('examples/exprc/proofs/Expr.antt', 26, 'expr-impl-UnOp-eval-returns-goal', 'src/expr.rt', 'fn eval')
+  local nodes = 'tests/programs/vec/app/proofs/Nodes.antt'
+  jump(nodes, 58, 'impl-Node-sum-needs', 'src/main.rt', 'fn sum')
+  jump(nodes, 56, 'invariant', 'proofs/Invariants.antt', 'loop-index =')
+  jump(nodes, 70, 'overflow_add-total', 'src/main.rt', 'total +=')
+  jump(nodes, 71, 'overflow_add-index', 'src/main.rt', 'index +=')
+  jump(nodes, 72, 'loop-index-preserved', 'src/main.rt', 'while index')
 end
 local ok, err = xpcall(check, debug.traceback)
 if not ok then print(err); vim.cmd('cquit!') end

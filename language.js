@@ -145,6 +145,7 @@ function scan(doc) {
     return lo < contracts.length && contracts[lo][0] <= i;
   }
   const symbols = [],
+    functions = [],
     locals = [];
   for (const match of text.matchAll(rt ? rtDecl : proofDecl)) {
     const [, type, name] = match;
@@ -168,6 +169,13 @@ function scan(doc) {
           body = (pairs.get(body) ?? body) + 1;
         }
         const until = pairs.get(body) ?? body;
+        functions.push({
+          at: text.lastIndexOf('\n', at) + 1,
+          body,
+          until,
+          name,
+          selectionRange: range(at, name.length),
+        });
         const add = (m, base) => {
           const pos = base + m.indices[1][0];
           locals.push({
@@ -222,7 +230,22 @@ function scan(doc) {
         if (name) imports.set(alias || name, { name, path });
       }
   }
-  return { doc, text, rt, symbols, diagnostics, inProof, tokens, hidden, locals, imports, modules };
+  return {
+    doc,
+    text,
+    rt,
+    symbols,
+    diagnostics,
+    inProof,
+    tokens,
+    hidden,
+    locals,
+    imports,
+    modules,
+    functions,
+    pairs,
+    range,
+  };
 }
 
 function complete(file, at, symbols) {

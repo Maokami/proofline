@@ -8,6 +8,7 @@ const {
   TextDocumentSyncKind,
 } = require('vscode-languageserver/node');
 const { TextDocument } = require('vscode-languageserver-textdocument');
+const navigation = require('./navigation');
 const { scan, complete, docs } = require('./language');
 
 const connection = createConnection(process.stdin, process.stdout);
@@ -21,6 +22,7 @@ connection.onInitialize((params) => {
   companion = params.initializationOptions?.companion === true;
   return {
     capabilities: {
+      experimental: { prooflineRelated: !companion },
       textDocumentSync: TextDocumentSyncKind.Incremental,
       completionProvider: { triggerCharacters: ['.', '\\', ':'] },
       documentSymbolProvider: true,
@@ -112,6 +114,32 @@ function word(file, position) {
   }
 }
 
+let cached;
+function graph(file) {
+  const all = [...files(file)].sort((a, b) => a.doc.uri.localeCompare(b.doc.uri));
+  if (
+    !cached ||
+    cached.files.length !== all.length ||
+    !all.every((f, i) => cached.files[i] === f)
+  ) {
+    cached = navigation.index(all);
+  }
+  return cached;
+}
+
+function origin(file, t) {
+  if (!t || file.rt || !file.doc.uri.includes('/proofs/')) return [];
+  if (!/^(invariant|loop-|overflow_|[\w-]+-(needs|given|goal|requires|size|by_hand)$)/.test(t.name))
+    return [];
+  return navigation.origin(graph(file), file, t);
+}
+
+connection.onRequest('proofline/related', (p) => {
+  const file = active(p);
+  if (!file || companion) return [];
+  return navigation.related(graph(file), file, file.doc.offsetAt(p.position));
+});
+
 function resolve(file, t) {
   if (!t) return [];
   const qualifier = file.text.slice(0, t.at).match(/(\w+)\.$/)?.[1];
@@ -124,13 +152,12 @@ function resolve(file, t) {
   }
   const imported = proof && !qualifier && file.imports.get(t.name);
   const spec = proof && (file.modules.get(qualifier) || imported?.path);
-  const generated = !file.rt && !spec && /-(needs|given)$/.test(t.name);
-  const name = generated ? t.name.replace(/-(needs|given)$/, '') : imported?.name || t.name;
+  const name = imported?.name || t.name;
   const matches = [];
   for (const candidate of symbols(file)) {
     const other = candidate.file;
     if (spec && !other.doc.uri.endsWith(spec)) continue;
-    if (generated ? !other.rt : other.rt === proof) continue;
+    if (other.rt === proof) continue;
     if (candidate.symbol.name === name) matches.push(candidate);
   }
   const local = matches.filter((x) => x.file === file);
@@ -153,24 +180,64 @@ connection.onCompletion((p) => {
 });
 connection.onDefinition((p) => {
   const file = active(p);
-  return resolve(file, word(file, p.position)).map(location);
+  const t = word(file, p.position);
+  const targets = origin(file, t);
+  return targets.length ? targets : resolve(file, t).map(location);
 });
 connection.onHover((p) => {
   const file = active(p),
     t = word(file, p.position);
   if (!t) return null;
+  const targets = origin(file, t);
+  if (targets.length) {
+    const dest = targets[0];
+    const target = graph(file).files.find((f) => f.doc.uri === dest.uri);
+    const line = dest.range.start.line;
+    const source = target.doc
+      .getText({ start: { line, character: 0 }, end: { line: line + 1, character: 0 } })
+      .trim();
+    return {
+      contents: { kind: 'plaintext', value: 'Proofline · inferred from source names\n' + source },
+      range: t.range,
+    };
+  }
   const [hit] = resolve(file, t);
   const value = hit ? hit.symbol.detail : Object.hasOwn(docs, t.name) && docs[t.name];
   return value ? { contents: { kind: 'plaintext', value }, range: t.range } : null;
 });
-connection.onReferences((p) => {
+connection.onReferences(references);
+function references(p) {
   const file = active(p),
     t = word(file, p.position);
   if (!t) return [];
   const results = [];
   const local = file.locals.findLast((s) => s.name === t.name && s.from <= t.at && t.at <= s.until);
+  const definitions = local ? [] : resolve(file, t);
+  const target = definitions.length === 1 && !definitions[0].file.rt ? definitions[0] : null;
   for (const f of local ? [file] : files(file)) {
+    const names = new Set([t.name]);
+    if (target) {
+      names.clear();
+      if (target.file === f) names.add(target.symbol.name);
+      for (const [alias, imp] of f.imports) {
+        if (target.file.doc.uri.endsWith(imp.path) && imp.name === target.symbol.name)
+          names.add(alias);
+      }
+      if ([...f.modules.values()].some((path) => target.file.doc.uri.endsWith(path)))
+        names.add(target.symbol.name);
+      if (!names.size) continue;
+    }
     for (const token of f.tokens()) {
+      if (!names.has(token.name)) continue;
+      if (target) {
+        const qualifier = f.text.slice(0, token.at).match(/(\w+)\.$/)?.[1];
+        if (
+          qualifier &&
+          (!f.modules.has(qualifier) || !target.file.doc.uri.endsWith(f.modules.get(qualifier)))
+        )
+          continue;
+        if (!qualifier && target.file !== f && !f.imports.has(token.name)) continue;
+      }
       if (
         local &&
         (token.at < local.from ||
@@ -178,11 +245,7 @@ connection.onReferences((p) => {
           (!p.context.includeDeclaration && token.at === local.from))
       )
         continue;
-      if (
-        token.name !== t.name ||
-        (f.rt !== file.rt && !(f.rt ? f.inProof(token.at) : file.inProof(t.at)))
-      )
-        continue;
+      if (f.rt !== file.rt && !(f.rt ? f.inProof(token.at) : file.inProof(t.at))) continue;
       if (
         !p.context.includeDeclaration &&
         f.symbols.some((s) => f.doc.offsetAt(s.selectionRange.start) === token.at)
@@ -192,6 +255,31 @@ connection.onReferences((p) => {
     }
   }
   return results;
+}
+
+connection.onRequest('proofline/impact', (p) => {
+  const file = active(p);
+  if (!file || companion) return [];
+  const g = graph(file);
+  const results = new Map();
+  function add(item) {
+    results.set(item.uri + JSON.stringify(item.range.start), item);
+  }
+  const seen = new Set();
+  for (const ref of references({ ...p, context: { includeDeclaration: false } })) {
+    add({ ...ref, kind: 'use', label: 'reference' });
+    const f = g.files.find((f) => f.doc.uri === ref.uri);
+    if (!f?.rt) continue;
+    const at = f.doc.offsetAt(ref.range.start);
+    if (!f.inProof(at)) continue;
+    const owner = navigation.focus(g, f, at);
+    if (!owner || seen.has(owner)) continue;
+    seen.add(owner);
+    for (const item of navigation.related(g, f, at)) {
+      if (['proof', 'helper', 'invariant'].includes(item.kind)) add(item);
+    }
+  }
+  return [...results.values()];
 });
 documents.listen(connection);
 connection.listen();

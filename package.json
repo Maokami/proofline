@@ -1,9 +1,9 @@
 {
   "name": "rattle-lsp",
-  "version": "0.1.0",
-  "description": "Rattle and AnTT language tools",
+  "version": "0.2.0",
+  "description": "Proofline • Navigate Rattle contracts and AnTT proofs in Neovim",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test && node tools/parity.js engine/proofline.wasm"
   },
   "type": "commonjs",
   "dependencies": {
