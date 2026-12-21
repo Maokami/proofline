@@ -320,10 +320,14 @@ connection.onCompletion((p) => {
 });
 function typedCall(file: Source, token: Token) {
   if (!file.rt || !crate || !root || file.inProof(token.at)) return;
-  if (!/^\s*(?:\(|::\s*<)/.test(file.text.slice(token.at+token.name.length)))return;
+  if (!/^\s*(?:\(|::\s*<)/.test(file.text.slice(token.at + token.name.length))) return;
   const name = path.relative(root, URI.parse(file.doc.uri).fsPath);
   if (!crate.input.has(name) || graph(file) !== crate.graph) return;
   const offset = Buffer.byteLength(file.doc.getText().slice(0, token.at).replaceAll('\r\n', '\n'));
+  const spellings = new Set([token.name]);
+  for (const use of file.uses.get(token.name) ?? []) {
+    if (use.start <= token.at && token.at < use.end) spellings.add(use.path.split('::').at(-1)!);
+  }
   const sites = crate.rows
     .filter((row) => row.startsWith('site\t' + name + '\t'))
     .map((row) => row.split('\t'))
@@ -331,7 +335,7 @@ function typedCall(file: Source, token: Token) {
       ([, , start, length, target]) =>
         offset >= Number(start) &&
         offset < Number(start) + Number(length) &&
-        target.endsWith('::' + token.name),
+        spellings.has(target.split('::').at(-1)!),
     )
     .sort((a, b) => Number(a[3]) - Number(b[3]));
   if (!sites.length || sites[1]?.[3] === sites[0][3]) return;
