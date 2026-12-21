@@ -92,10 +92,12 @@ fn impact(input: &str) {
     let mut cursor = 0;
     while cursor < queue.len() {
         let current = queue[cursor];
-        for edge in rows[current].split(',') {
+        let Some(row) = rows.get(current) else { return; };
+        for edge in row.split(',') {
             if let Ok(next) = edge.parse::<usize>() {
-                if contains(0, rows.len(), next) && parent[next] == rows.len() {
-                    parent[next] = current;
+                let Some(slot) = parent.get_mut(next) else { continue; };
+                if contains(0, rows.len(), next) && *slot == rows.len() {
+                    *slot = current;
                     queue.push(next);
                 }
             }
@@ -103,7 +105,8 @@ fn impact(input: &str) {
         cursor += 1;
     }
     for node in queue {
-        print!("{}:{},", node, parent[node]);
+        let Some(previous) = parent.get(node) else { return; };
+        print!("{}:{},", node, previous);
     }
     println!();
 }
