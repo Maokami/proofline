@@ -227,12 +227,15 @@ export function transitive(graph: Graph, file: Source, at: number): Destination[
   const owners = new Map(
     graph.functions.map((owner) => [
       owner.file.doc.uri + ':' + owner.file.doc.offsetAt(owner.fn.selectionRange.start),
-      owner.path,
+      owner,
     ]),
   );
+  const ends = new Map<number, number>();
   nodes.forEach((node, i) => {
-    const path = owners.get(node.f.doc.uri + ':' + node.at);
-    if (path) byPath.set(path, [...(byPath.get(path) ?? []), i]);
+    const owner = owners.get(node.f.doc.uri + ':' + node.at);
+    if (!owner) return;
+    ends.set(i, owner.fn.until);
+    byPath.set(owner.path, [...(byPath.get(owner.path) ?? []), i]);
   });
   const edges = nodes.map(() => new Set<number>());
   const names = new Map<string, number[]>();
@@ -247,7 +250,7 @@ export function transitive(graph: Graph, file: Source, at: number): Destination[
     for (const t of f.tokens()) {
       if (i >= end || t.at < nodes[i].at) continue;
       while (i + 1 < end && nodes[i + 1].at <= t.at) i++;
-      if (t.at === nodes[i].at) continue;
+      if (t.at === nodes[i].at || t.at > (ends.get(i) ?? Infinity)) continue;
       const proof = f.inProof(t.at);
       const qualifier = f.text.slice(Math.max(0, t.at - 256), t.at).match(/(\w+)\.$/)?.[1];
       const imp = proof && !qualifier ? f.imports.get(t.name) : undefined;

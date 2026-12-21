@@ -97,3 +97,17 @@ test('a parameter shadows an imported spec inside a contract', () => {
   assert.deepEqual(transitive(graph, spec, 4), []);
   assert.ok(!related(graph, rt, rt.text.indexOf('check')).some((i) => i.kind === 'spec'));
 });
+
+test('a module import after a function does not connect that function or its proof', () => {
+  const helper = file('src/helper.rt', 'pub fn helper() {}');
+  const rt = file(
+    'src/lib.rt',
+    'fn unrelated() {}\nuse crate::helper::helper;\nfn caller() { helper(); }',
+  );
+  const proof = file(
+    'proofs/Lib.antt',
+    'pub unrelated : unrelated-needs\nunrelated = record { returns = λ known. refl }',
+  );
+  const graph = index([rt, proof, helper]);
+  assert.deepEqual(transitive(graph, helper, 7).map((item) => item.label), ['helper → caller']);
+});
