@@ -145,3 +145,38 @@ test('imported values and types use the module path, including nested modules', 
     ['LIMIT → caller'],
   );
 });
+
+test('imports and unqualified declarations stay in their own inline module', () => {
+  const one = file('src/one.rt', 'pub fn value() {}');
+  const two = file('src/two.rt', 'pub fn value() {}');
+  const rt = file(
+    'src/lib.rt',
+    [
+      'mod a {',
+      'use crate::one::value;',
+      'fn first() { value(); }',
+      '}',
+      'mod b {',
+      'fn value() {}',
+      'fn second() { value(); }',
+      '}',
+      'mod c {',
+      'use crate::two::value;',
+      'fn third() { value(); }',
+      '}',
+      'fn outside() {}',
+    ].join('\n'),
+  );
+  const graph = index([rt, one, two]);
+  for (const [source, expected] of [
+    [one, 'a::first'],
+    [rt, 'b::second'],
+    [two, 'c::third'],
+  ] as const) {
+    const start = source.text.indexOf('fn value') + 3;
+    assert.deepEqual(
+      transitive(graph, source, start).map((d) => d.label),
+      ['value → ' + expected],
+    );
+  }
+});

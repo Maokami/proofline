@@ -249,16 +249,28 @@ export function scan(doc: TextDocument) {
       }
     }
   }
-  const uses = new Map<string, string | null>();
+  const uses = new Map<string, { at: number; path: string; start: number; end: number }[]>();
+  const useRanges: Span[] = [];
   if (rt)
-    for (const m of text.matchAll(/(?:^|\n)\s*(?:pub\s+)?use\s+((?:\w+::)+)([^;]+);/g)) {
-      if (inProof(m.index + m[0].indexOf('use'))) continue;
+    for (const m of text.matchAll(/\buse\s+((?:\w+::)+)([^;]+);/g)) {
+      if (inProof(m.index)) continue;
+      useRanges.push([m.index, m.index + m[0].length]);
+      let start = 0,
+        end = text.length;
+      for (const [open, close] of pairs) {
+        if (open < m.index && m.index < close && text[open] === '{') {
+          start = open;
+          end = close;
+          break;
+        }
+      }
       for (const entry of m[2].replace(/[{}]/g, '').split(',')) {
         const item = entry.trim().match(/^(\w+)(?:\s+as\s+(\w+))?$/);
         if (!item) continue;
         const alias = item[2] ?? item[1];
-        const path = m[1].replace(/^crate::/, '') + item[1];
-        uses.set(alias, uses.has(alias) ? null : path);
+        const entries = uses.get(alias) ?? [];
+        entries.push({ at: m.index, path: m[1] + item[1], start, end });
+        uses.set(alias, entries);
       }
     }
   const imports = new Map<string, { name: string; path: string }>(),
@@ -292,6 +304,7 @@ export function scan(doc: TextDocument) {
     },
     imports,
     uses,
+    useRanges,
     modules,
     functions,
     pairs,

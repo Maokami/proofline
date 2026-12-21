@@ -43,7 +43,7 @@ function declarationPath(file: Source) {
     .replace(/\.rt$/, '')
     .split('/');
   if (['lib', 'main', 'mod'].includes(parts[parts.length - 1])) parts.pop();
-  const blocks: { begin: number; end: number; name: string }[] = [];
+  const blocks: { begin: number; end: number; name: string; module: boolean }[] = [];
   for (const m of file.text.matchAll(/\b(impl|mod|trait)\b\s*(?:<[^{};]*?>\s*)?([^{};]+?)\s*\{/g)) {
     const begin = m.index + m[0].length - 1;
     const end = file.pairs.get(begin);
@@ -52,10 +52,15 @@ function declarationPath(file: Source) {
       .split(/\bwhere\b/)[0]
       .trim()
       .replace(/\s+/g, ' ');
-    blocks.push({ begin, end, name: m[1] === 'impl' ? 'impl ' + header : header });
+    blocks.push({
+      begin,
+      end,
+      module: m[1] === 'mod',
+      name: m[1] === 'impl' ? 'impl ' + header : header,
+    });
   }
-  return (at: number, name: string) => {
-    const enclosing = blocks.filter((b) => b.begin < at && at < b.end);
+  return (at: number, name: string, moduleOnly = false) => {
+    const enclosing = blocks.filter((b) => b.begin < at && at < b.end && (!moduleOnly || b.module));
     return [...parts, ...enclosing.map((b) => b.name), name].join('::');
   };
 }
@@ -271,6 +276,20 @@ export function transitive(graph: Graph, file: Source, at: number): Destination[
   let i = 0;
   for (const f of graph.files) {
     const end = i + f.symbols.length;
+    const fullName = paths.get(f);
+    let useIndex = 0;
+    const expand = (at: number, path: string) => {
+      if (path.startsWith('crate::')) return path.slice(7);
+      const parts = fullName!(at, '', true).split('::').slice(0, -1);
+      if (path.startsWith('self::')) return [...parts, path.slice(6)].join('::');
+      if (!path.startsWith('super::')) return path;
+      while (path.startsWith('super::')) {
+        if (!parts.length) return null;
+        parts.pop();
+        path = path.slice(7);
+      }
+      return [...parts, path].join('::');
+    };
     for (const t of f.tokens()) {
       if (i >= end || t.at < nodes[i].at) continue;
       while (i + 1 < end && nodes[i + 1].at <= t.at) i++;
@@ -281,15 +300,31 @@ export function transitive(graph: Graph, file: Source, at: number): Destination[
       const path = qualifier ? f.modules.get(qualifier) : imp?.path;
       if (qualifier && !path) continue;
       if (f.binding(t)) continue;
-      if (!proof) {
-        if (f.text.startsWith('::', t.at + t.name.length)) continue;
-        const prefix = f.text.slice(Math.max(0, t.at - 256), t.at).match(/((?:\w+::)+)$/)?.[1];
-        const full = prefix ? prefix.replace(/^crate::/, '') + t.name : f.uses.get(t.name);
-        if (full !== undefined) {
-          const ids = full ? byPath.get(full) : undefined;
-          if (ids?.length === 1 && ids[0] !== i) edges[ids[0]].add(i);
+      if (!proof && fullName) {
+        while (useIndex < f.useRanges.length && f.useRanges[useIndex][1] <= t.at) useIndex++;
+        if (f.useRanges[useIndex]?.[0] <= t.at || f.text.startsWith('::', t.at + t.name.length))
           continue;
-        }
+        const prefix = f.text.slice(Math.max(0, t.at - 256), t.at).match(/((?:\w+::)+)$/)?.[1];
+        if (!names.has(t.name) && !f.uses.has(t.name)) continue;
+        const scope = fullName(t.at, '', true);
+        const imports =
+          f.uses
+            .get(t.name)
+            ?.filter(
+              (u) => u.start <= t.at && t.at < u.end && fullName(u.at, '', true) === scope,
+            ) ?? [];
+        const nearest = imports.reduce((n, u) => Math.max(n, u.start), -1);
+        const active = imports.filter((u) => u.start === nearest);
+        const path = prefix
+          ? expand(t.at, prefix + t.name)
+          : active.length === 0
+            ? scope + t.name
+            : active.length === 1
+              ? expand(active[0].at, active[0].path)
+              : null;
+        const ids = path ? byPath.get(path) : undefined;
+        if (ids?.length === 1 && ids[0] !== i) edges[ids[0]].add(i);
+        continue;
       }
       const candidates = (names.get(imp?.name ?? t.name) ?? []).filter((j) => {
         const other = nodes[j].f;
