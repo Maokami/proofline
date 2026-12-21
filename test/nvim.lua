@@ -145,8 +145,21 @@ local function check()
     vim.api.nvim_buf_set_lines(nb, 6, 7, false, { 'flip on = ?goal' })
     diagnostic(nb, true)
     assert(vim.diagnostic.get(nb)[1].message:find('⊢ Bit', 1, true))
+    vim.api.nvim_win_set_cursor(0, { 7, 11 })
+    vim.cmd.RattleInfo()
+    local function contains(text)
+      for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+        local buf = vim.api.nvim_win_get_buf(win)
+        if vim.bo[buf].filetype == 'proofline' then
+          return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), '\n'):find(text, 1, true)
+        end
+      end
+    end
+    assert(contains('⊢ Bit'))
     vim.api.nvim_buf_set_lines(nb, 6, 7, false, { 'flip on = off' })
     diagnostic(nb, false)
+    assert(vim.wait(3000, function() return contains('No checker diagnostic') ~= nil end))
+    vim.cmd.RattleInfo()
     vim.api.nvim_buf_set_lines(nb, 6, 7, false, { 'flip on = Bit' })
     diagnostic(nb, true)
     local failure = vim.diagnostic.get(nb)[1]

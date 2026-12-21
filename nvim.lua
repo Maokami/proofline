@@ -88,6 +88,7 @@ vim.api.nvim_create_autocmd('FileType', {
         on_attach = function(client, buffer)
           if ok and config.on_attach then config.on_attach(client, buffer) end
           if name == 'rattle_lsp' then commands(buffer, client.id) end
+          if name == 'antt' then require('proofline.info').attach(buffer) end
         end,
       }, { bufnr = buf })
     end

@@ -2,16 +2,19 @@ local api = vim.api
 local panels = {}
 local M = {}
 
-local function draw(panel, rows, diagnostics)
-  local lines, links = { 'Proofline  ·  inferred links' }, {}
+local function draw(panel, rows, diagnostics, native)
+  local lines, links = { native and 'AnTT  ·  checker diagnostics' or 'Proofline  ·  inferred links' }, {}
   local function add(text, item)
     lines[#lines + 1] = text
     links[#lines] = item
   end
   for _, d in ipairs(diagnostics) do
-    add(('! %s  %s'):format(d.source or 'Diagnostic', d.message:gsub('[\r\n]+', ' ')))
+    add('! ' .. (d.source or 'Diagnostic'))
+    for _, line in ipairs(vim.split(d.message, '\n', { plain = true })) do add('  ' .. line) end
   end
-  if #rows == 0 then add('No linked declaration here') end
+  if native then
+    if #diagnostics == 0 then add('No checker diagnostic on this line') end
+  elseif #rows == 0 then add('No linked declaration here') end
   local current
   for _, item in ipairs(rows) do
     if item.current then current = item end
@@ -46,7 +49,16 @@ end
 local function ask(panel)
   local source = api.nvim_get_current_buf()
   local client = vim.lsp.get_clients({ bufnr = source, name = 'rattle_lsp' })[1]
-  if not client then return end
+  local native = vim.lsp.get_clients({ bufnr = source, name = 'antt' })[1]
+  if native then
+    if panel then panel.source = api.nvim_get_current_win() end
+    draw(panel, {}, vim.diagnostic.get(source, { lnum = vim.fn.line('.') - 1 }), true)
+    return
+  end
+  if not client then
+    if panel then draw(panel, {}, {}) end
+    return
+  end
   local win = api.nvim_get_current_win()
   local params = vim.lsp.util.make_position_params(win, client.offset_encoding)
   local tick = api.nvim_buf_get_changedtick(source)
@@ -60,7 +72,7 @@ local function ask(panel)
     if panel and (not api.nvim_win_is_valid(panel.win) or panel.serial ~= serial or panel.pinned) then return end
     if not api.nvim_win_is_valid(win) or api.nvim_win_get_buf(win) ~= source
       or api.nvim_buf_get_changedtick(source) ~= tick or not vim.deep_equal(api.nvim_win_get_cursor(win), cursor) then return end
-    if not panel and api.nvim_get_current_win() ~= win then return end
+    if api.nvim_get_current_win() ~= win and (not panel or api.nvim_get_current_win() ~= panel.win) then return end
     if err then return vim.notify(err.message, vim.log.levels.ERROR) end
     if panel then panel.source, panel.encoding = win, client.offset_encoding end
     draw(panel, rows, vim.diagnostic.get(source, { lnum = params.position.line }))
@@ -68,7 +80,7 @@ local function ask(panel)
 end
 
 local function pin(panel)
-  if not panel then return end
+  if not panel then return vim.notify('Open :RattleInfo first') end
   panel.pinned = not panel.pinned
   vim.wo[panel.win].winbar = panel.pinned and ' Proofline · pinned   p resume' or ' Proofline · live   p pin   <CR> jump   q close'
   if not panel.pinned then
@@ -87,6 +99,7 @@ local function toggle()
   panels[tab] = panel
   vim.bo[buf].bufhidden = 'wipe'
   vim.bo[buf].filetype = 'proofline'
+  vim.bo[buf].swapfile = false
   vim.bo[buf].modifiable = false
   vim.wo[win].wrap = true
   vim.wo[win].number = false
