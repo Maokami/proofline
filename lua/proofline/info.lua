@@ -1,44 +1,83 @@
 local api = vim.api
 local panels = {}
 local M = {}
+local ns = api.nvim_create_namespace('ProoflineInfo')
 
 local function draw(panel, rows, diagnostics, native, result)
-  local lines, links = {}, {}
-  local function add(text, item)
+  local lines, links, marks, actions, headings = {}, {}, {}, {}, {}
+  local function add(text, item, hl, stop)
     lines[#lines + 1] = text
     links[#lines] = item
+    if hl then marks[#marks + 1] = { #lines - 1, hl, stop or #text } end
   end
   local current
   for _, item in ipairs(rows) do
     if item.current then current = item end
   end
   if result then
-    add('Rattle  ·  ' .. (panel.remaining and 'remaining goals' or 'generated goals'))
-    for _, line in ipairs(vim.split(result.status, '\n', { plain = true })) do add(line) end
-    local function goal(g)
-      add('')
-      add(('Goal %s  ·  line %d'):format(g.name, g.line))
-      add('⊢ ' .. g.claim)
-      if #g.given > 0 then
-        add('Given')
-        for _, value in ipairs(g.given) do add('  ' .. value) end
+    local mode = panel.remaining and 'remaining goals' or 'generated goals'
+    local count = #result.goals > 0 and (' (%d)'):format(#result.goals) or ''
+    add('Rattle  ·  ' .. mode .. count, nil, 'Title')
+    for _, line in ipairs(vim.split(result.status, '\n', { plain = true })) do add(line, nil, 'Comment') end
+    local goals = vim.list_slice(result.goals)
+    local preferred = result.preferred or (current and current.label)
+    for i, g in ipairs(goals) do
+      if g.name == preferred then
+        table.insert(goals, 1, table.remove(goals, i))
+        break
       end
-      add(('Assumptions (%d)'):format(#g.facts))
-      for _, fact in ipairs(g.facts) do add('  ' .. fact) end
     end
-    local focus
-    for _, g in ipairs(result.goals) do
-      if current and g.name == current.label then focus = g end
+    if panel.selected > #goals and #goals > 0 then panel.selected = 1 end
+    local width = math.max(20, api.nvim_win_get_width(panel.win) - 5)
+    local function toggle(key)
+      panel.expanded[key] = not panel.expanded[key]
     end
-    if focus then goal(focus) end
-    for _, g in ipairs(result.goals) do
-      if g ~= focus then goal(g) end
+    local function term(value)
+      local long = vim.fn.strdisplaywidth(value) > width
+      local expanded = panel.expanded[value]
+      local prefix = long and (expanded and '  ▾ ' or '  ▸ ') or '    '
+      local text = value
+      if long and not expanded then
+        text = vim.fn.strcharpart(value, 0, width - 1)
+        while vim.fn.strdisplaywidth(text) >= width do
+          text = vim.fn.strcharpart(text, 0, vim.fn.strchars(text) - 1)
+        end
+        text = text .. '…'
+      end
+      add(prefix .. text, nil, 'Type', #prefix + (text:find(' : ', 1, true) or 1) - 1)
+      if long then actions[#lines] = function() toggle(value) end end
+    end
+    local function goal(g)
+      add('  ⊢ ' .. g.claim, nil, 'Special')
+      for _, hint in ipairs(g.hints or {}) do add('  ! ' .. hint, nil, 'DiagnosticWarn') end
+      if #g.given > 0 then
+        add((panel.expanded.given and '▾ ' or '▸ ') .. ('Given (%d)'):format(#g.given), nil, 'Statement')
+        actions[#lines] = function() toggle('given') end
+        if panel.expanded.given then
+          for _, value in ipairs(g.given) do term(value) end
+        end
+      end
+      local all = panel.expanded.facts or #g.facts <= 3
+      local marker = #g.facts <= 3 and '  ' or (all and '▾ ' or '▸ ')
+      add(marker .. ('Assumptions (%d)'):format(#g.facts)
+        .. (all and '' or '  ·  preview'), nil, 'Statement')
+      if #g.facts > 3 then actions[#lines] = function() toggle('facts') end end
+      for i, fact in ipairs(g.facts) do
+        if all or i > #g.facts - 2 or fact:match('^requires :') then term(fact) end
+      end
+    end
+    for i, g in ipairs(goals) do
+      local selected = panel.selected == i
+      add((selected and '▾ ' or '▸ ') .. 'Goal ' .. g.name, nil, selected and 'Title' or 'Identifier')
+      headings[i] = #lines
+      actions[#lines] = function() panel.selected = selected and 0 or i end
+      if selected then goal(g) end
     end
     add('')
   end
-  add(native and 'AnTT  ·  checker diagnostics' or 'Proofline  ·  inferred links')
+  add(native and 'AnTT  ·  checker diagnostics' or 'Proofline  ·  inferred links', nil, 'Title')
   for _, d in ipairs(diagnostics) do
-    add('! ' .. (d.source or 'Diagnostic'))
+    add('! ' .. (d.source or 'Diagnostic'), nil, 'DiagnosticWarn')
     for _, line in ipairs(vim.split(d.message, '\n', { plain = true })) do add('  ' .. line) end
   end
   if native then
@@ -46,7 +85,7 @@ local function draw(panel, rows, diagnostics, native, result)
   elseif #rows == 0 then add('No linked declaration here') end
   if current then
     add('')
-    add('▶ ' .. current.label, current)
+    add('▶ ' .. current.label, current, 'Function')
     if current.hint ~= '' then add('  ' .. current.hint, current) end
   end
   local group
@@ -54,21 +93,33 @@ local function draw(panel, rows, diagnostics, native, result)
     if group ~= item.kind then
       group = item.kind
       add('')
-      add(group:upper())
+      add(group:upper(), nil, 'Statement')
     end
     local label = item.kind == 'contract' and item.snippet or item.label
-    add(('  %s  ·  %s:%d'):format(label, vim.fs.basename(vim.uri_to_fname(item.uri)), item.range.start.line + 1), item)
+    add(('  %s  ·  %s:%d'):format(label, vim.fs.basename(vim.uri_to_fname(item.uri)), item.range.start.line + 1), item, 'Identifier', #label + 2)
     if item.hint ~= '' and not item.current then add('    ' .. item.hint, item) end
   end
   if not panel then
     vim.lsp.util.open_floating_preview(lines, 'markdown', { border = 'rounded', max_width = 86, max_height = 24 })
     return
   end
-  panel.links = links
+  panel.links, panel.actions, panel.headings = links, actions, headings
+  panel.redraw = function() draw(panel, rows, diagnostics, native, result) end
   vim.bo[panel.buf].modifiable = true
   api.nvim_buf_set_lines(panel.buf, 0, -1, false, lines)
   vim.bo[panel.buf].modifiable = false
+  api.nvim_buf_clear_namespace(panel.buf, ns, 0, -1)
+  for _, m in ipairs(marks) do
+    api.nvim_buf_set_extmark(panel.buf, ns, m[1], 0, { hl_group = m[2], end_col = m[3] })
+  end
   if api.nvim_get_current_win() ~= panel.win then api.nvim_win_set_cursor(panel.win, { 1, 0 }) end
+end
+
+local function clear_progress(panel)
+  if panel and panel.progress_buf then
+    require('proofline.progress').clear(panel.progress_buf)
+    panel.progress_buf = nil
+  end
 end
 
 local function ask(panel, win)
@@ -78,6 +129,8 @@ local function ask(panel, win)
   local cursor = api.nvim_win_get_cursor(win)
   local client = vim.lsp.get_clients({ bufnr = source, name = 'rattle_lsp' })[1]
   local native = vim.lsp.get_clients({ bufnr = source, name = 'antt' })[1]
+  local trial = panel and panel.remaining ~= nil and vim.bo[source].filetype == 'rattle' and client
+  if panel and (not trial or panel.progress_buf ~= source) then clear_progress(panel) end
   if native then
     if panel then panel.source = win end
     draw(panel, {}, vim.diagnostic.get(source, { lnum = cursor[1] - 1 }), true)
@@ -108,12 +161,18 @@ local function ask(panel, win)
     rows = items
     render(rows, result)
   end, source)
-  if not panel or panel.remaining == nil or vim.bo[source].filetype ~= 'rattle' then return end
+  if not trial then return end
+  local key = table.concat({ client.id, source, tick, cursor[1], cursor[2], tostring(panel.remaining) }, ':')
+  if panel.key ~= key then
+    panel.key, panel.selected, panel.expanded = key, 1, {}
+  end
   result = { status = 'Checking line ' .. cursor[1] .. '…', goals = {} }
   render(rows, result)
-  local key = table.concat({ client.id, source, tick, cursor[1], tostring(panel.remaining) }, ':')
   local pending = panel.pending[key]
+  panel.progress_buf = source
+  local finish_progress = require('proofline.progress').start(source, cursor[1], panel.remaining, params)
   panel.pending[key] = function(err, reply)
+    finish_progress(err, reply)
     result = err and { status = err.message, goals = {} } or reply
     render(rows, result)
   end
@@ -132,7 +191,7 @@ end
 local function pin(panel)
   if not panel then return vim.notify('Open :RattleInfo first') end
   panel.pinned = not panel.pinned
-  vim.wo[panel.win].winbar = panel.pinned and ' Proofline · pinned   p resume' or ' Proofline · live   p pin   <CR> jump   q close'
+  vim.wo[panel.win].winbar = panel.pinned and ' Proofline · pinned   p resume   ? help' or ' Proofline · live   ? help'
   if not panel.pinned then
     if panel.source and api.nvim_win_is_valid(panel.source) then api.nvim_set_current_win(panel.source) end
     ask(panel)
@@ -144,6 +203,7 @@ local function open(remaining)
   local old = panels[tab]
   if old then
     if remaining == nil then return api.nvim_win_close(old.win, true) end
+    if old.remaining ~= remaining then clear_progress(old) end
     old.remaining = remaining
     if old.pinned then
       old.source = api.nvim_get_current_win()
@@ -162,14 +222,53 @@ local function open(remaining)
   vim.bo[buf].swapfile = false
   vim.bo[buf].modifiable = false
   vim.wo[win].wrap = true
+  vim.wo[win].linebreak = true
+  vim.wo[win].breakindent = true
+  vim.wo[win].signcolumn = 'no'
   vim.wo[win].number = false
   vim.wo[win].relativenumber = false
-  vim.wo[win].winbar = ' Proofline · live   p pin   <CR> jump   q close'
-  api.nvim_create_autocmd('WinClosed', { pattern = tostring(win), once = true, callback = function() panels[tab] = nil end })
+  vim.wo[win].winbar = ' Proofline · live   ? help'
+  api.nvim_create_autocmd('WinClosed', { pattern = tostring(win), once = true, callback = function()
+    clear_progress(panel)
+    panels[tab] = nil
+  end })
   vim.keymap.set('n', 'q', function() api.nvim_win_close(win, true) end, { buffer = buf })
   vim.keymap.set('n', 'p', function() pin(panel) end, { buffer = buf })
+  vim.keymap.set('n', '?', function()
+    vim.lsp.util.open_floating_preview({
+      'Proofline • Infoview', '',
+      '<CR>  Expand, collapse or jump',
+      ']g    Next goal',
+      '[g    Previous goal',
+      'p     Pin or resume',
+      'q     Close panel',
+    }, 'markdown', { border = 'rounded' })
+  end, { buffer = buf })
+  for key, delta in pairs({ [']g'] = 1, ['[g'] = -1 }) do
+    vim.keymap.set('n', key, function()
+      if not panel.headings or #panel.headings == 0 then return end
+      local line, index = api.nvim_win_get_cursor(win)[1], 0
+      for i, heading in ipairs(panel.headings) do
+        if heading <= line then index = i end
+      end
+      panel.selected = index == 0 and (delta > 0 and 1 or #panel.headings)
+        or (index + delta - 1) % #panel.headings + 1
+      panel.redraw()
+      api.nvim_win_set_cursor(win, { panel.headings[panel.selected], 0 })
+    end, { buffer = buf })
+  end
   vim.keymap.set('n', '<CR>', function()
-    local target = panel.links[api.nvim_win_get_cursor(win)[1]]
+    local line = api.nvim_win_get_cursor(win)[1]
+    local action = panel.actions and panel.actions[line]
+    if action then
+      local selected = panel.selected
+      action()
+      panel.redraw()
+      if selected ~= panel.selected and panel.selected ~= 0 then line = panel.headings[panel.selected] end
+      api.nvim_win_set_cursor(win, { line, 0 })
+      return
+    end
+    local target = panel.links[line]
     if not target or not api.nvim_win_is_valid(panel.source) then return end
     api.nvim_set_current_win(panel.source)
     vim.lsp.util.show_document(target, panel.encoding, { focus = true })

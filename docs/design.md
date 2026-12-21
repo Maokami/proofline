@@ -74,3 +74,12 @@ Keep the extracted `stdlib/` directory beside the driver. The wrapper mounts the
 ## Impact proof boundary
 
 The TypeScript index builds edges from source positions and import paths. The Rattle guest traverses them breadth first. The host accepts a parent only if it has already been reached and the edge exists. AnTT's `extend` proves that this step preserves reachability. It does not establish completeness of the index, correctness of macro expansion or equivalence of the implementation to the model.
+
+## Compiler evidence
+
+The Infoview keeps several kinds of evidence separate.
+
+- Source ranges come from the masked lexical index. During a trial the gutter shows the selected function's range while its request is outstanding. The compiler emits goal lines, without operation columns. Matching a unique call or compound assignment to a reported goal name affects presentation only. The user can inspect every goal on the line.
+- The [reader](../goal-reader/src/main.rt) reconstructs facts from the compiler's deltas. Its total withdrawal function implements an [AnTT stable filter](../goal-reader/specs/Lib.antt) with a [loop invariant](../goal-reader/proofs/Invariants.antt). The spec also proves idempotence for one name. Parsing, label extraction, multi-name splitting, counterexample interpretation and I/O remain outside that contract.
+- Trials run in a serialized queue with an eight-entry cache keyed by file, owner and mode for a single source snapshot. Snapshot changes invalidate queued and running trials. A cold request still builds the dependency interfaces and contracts. A trial may omit callees and never produces a success bar.
+- Verification runs the pinned theorem step without trial or function filters and requires a fresh nonempty theorem file. The output is temporary. The result is conditional on the supplied contracts, standard artifacts and compiler selection. It does not verify the dependencies, every source line or the final executable. Editor changes clear the bars. Changes outside Neovim are checked on the next request.

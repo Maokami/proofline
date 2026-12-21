@@ -2,9 +2,9 @@ name: Proofline engine
 on:
   push:
     branches: [main]
-    paths: ['goal-reader/**', 'goals.ts', 'tools/*trial.sh', 'tools/fetch-toolchain.sh', 'tools/install-goals.sh', 'test/goal-reader.sh', 'test/goals.lua', 'driver/**', 'compiler.ts', 'server.ts', 'workspace.ts', 'navigation.ts', 'nvim.lua', 'lua/**', 'test/info.lua', 'test/vec.lua', 'test/driver.lua', 'tools/session.ts', 'tools/*driver*', 'engine/**', 'tools/build-engine.sh', 'tools/parity.ts', 'tools/install-ci-nvim.sh', '.github/workflows/engine.yml']
+    paths: ['goal-reader/**', 'goals.ts', 'tools/*trial.sh', 'tools/fetch-toolchain.sh', 'tools/install-goals.sh', 'test/goal-reader.sh', 'test/goals.lua', 'test/feedback.lua', 'driver/**', 'compiler.ts', 'server.ts', 'workspace.ts', 'navigation.ts', 'nvim.lua', 'lua/**', 'test/info.lua', 'test/vec.lua', 'test/driver.lua', 'tools/session.ts', 'tools/*driver*', 'engine/**', 'tools/build-engine.sh', 'tools/parity.ts', 'tools/install-ci-nvim.sh', '.github/workflows/engine.yml']
   pull_request:
-    paths: ['goal-reader/**', 'goals.ts', 'tools/*trial.sh', 'tools/fetch-toolchain.sh', 'tools/install-goals.sh', 'test/goal-reader.sh', 'test/goals.lua', 'driver/**', 'compiler.ts', 'server.ts', 'workspace.ts', 'navigation.ts', 'nvim.lua', 'lua/**', 'test/info.lua', 'test/vec.lua', 'test/driver.lua', 'tools/session.ts', 'tools/*driver*', 'engine/**', 'tools/build-engine.sh', 'tools/parity.ts', 'tools/install-ci-nvim.sh', '.github/workflows/engine.yml']
+    paths: ['goal-reader/**', 'goals.ts', 'tools/*trial.sh', 'tools/fetch-toolchain.sh', 'tools/install-goals.sh', 'test/goal-reader.sh', 'test/goals.lua', 'test/feedback.lua', 'driver/**', 'compiler.ts', 'server.ts', 'workspace.ts', 'navigation.ts', 'nvim.lua', 'lua/**', 'test/info.lua', 'test/vec.lua', 'test/driver.lua', 'tools/session.ts', 'tools/*driver*', 'engine/**', 'tools/build-engine.sh', 'tools/parity.ts', 'tools/install-ci-nvim.sh', '.github/workflows/engine.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -49,7 +49,7 @@ jobs:
           export PROOFLINE_TOOLCHAIN="$RUNNER_TEMP/build/release"
           bash test/goal-reader.sh "$PROOFLINE_TOOLCHAIN/goal-reader"
           docker pull --platform linux/amd64 debian:bookworm-slim
-          for suite in driver info vec goals; do
+          for suite in driver info vec goals feedback; do
             nvim --headless -i NONE -u nvim.lua -c "luafile test/$suite.lua"
           done
       - run: |

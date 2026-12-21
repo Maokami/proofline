@@ -11,6 +11,20 @@ Which addition does this proof discharge? Where is the invariant used by this lo
 
 The [resolver is written in Rattle](engine/src/main.rt). Its [AnTT specification](engine/specs/Lib.antt) explains why two matching owners must stay ambiguous, even when a third candidate appears. The TypeScript language server uses Node.js to run the bundled WebAssembly module. You can use it without building Rattle.
 
+## Keyboard shortcuts
+
+In a Rattle buffer, press `\?` for the active shortcuts. The prefix follows `<LocalLeader>` (default `\`). Existing mappings take precedence. Use `vim.g.proofline_mappings = false` or `vim.g.proofline_progress = false` before loading Proofline to opt out.
+
+| Keys | Action |
+| --- | --- |
+| `\i` · `\p` · `\k` | Toggle Infoview, pin or resume, preview |
+| `\g` · `\G` · `\v` | Generated goals, remaining goals, fresh crate theorem check |
+| `\r` · `\f` · `\l` | Related code, proof, loop invariant |
+| `\a` · `\A` | Direct or transitive impact |
+| `\c` · `\t` · `\m` · `\s` | Compiler check, calls, macro expansion, status |
+
+Inside the panel, use `[g` and `]g` to select goals. Enter expands a term, opens a group or follows a link. Press `?` for help. The source gutter uses your theme's diagnostic colors. A warning bar marks a pending function or crate. Info marks generated obligations and Error marks remaining ones. Only `:RattleVerify` can produce an Ok bar, which records a successful crate theorem for the current snapshot. It makes no claim about individual lines. Higher priority signs can obscure the bars.
+
 ## Follow a proof
 
 Open [vec/app/src/main.rt](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/programs/vec/app/src/main.rt#L40-L49) in a local upstream checkout. Put the cursor inside `Node::sum`.
@@ -110,7 +124,9 @@ Run `:RattleGoals` on the addition. The panel shows four obligations on that lin
 
 - `:RattleGoals` runs a trial with specs and invariant definitions, omitting ordinary proof answers.
 - `:RattleGoals!` includes the project's answers. An empty line result says only that the trial reported no goals there. It cannot certify the function or its callees.
-- The first request can take tens of seconds. A read-only Docker container with networking disabled runs `theorem --trial --only … --no-callees` on a temporary copy. The server reuses the latest function result until inputs or mode change. Only saved dependency files and literal local BUILD labels under the trusted workspace are supported. Save external AnTT edits before requesting a new trial.
+- The first request can take tens of seconds. A read-only Docker container with networking disabled runs `theorem --trial --only … --no-callees` on a temporary copy. The server caches up to eight function and mode combinations for one input snapshot. Only saved dependency files and literal local BUILD labels under the trusted workspace are supported. Save external AnTT edits before requesting a new trial.
+
+Run `:RattleVerify` from `src/main.rt` or `src/lib.rt` to request a fresh theorem for compiler-selected obligations under dependency contracts. Save external edits first. This command requires successful completion and a nonempty theorem artifact. The pinned compiler can exclude functions without contracts. Use the upstream build for dependency proofs and a final executable verdict. See [evidence boundaries](docs/design.md#compiler-evidence).
 
 ### Optional AnTT checker
 
