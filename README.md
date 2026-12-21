@@ -18,6 +18,7 @@ Open [vec/app/src/main.rt](https://github.com/anthropics/rattle/blob/3237c1496bb
 | Action | Result |
 | --- | --- |
 | `:RattleInfo` / `:RattlePeek` | Follow the cursor in a side panel or inspect once in a floating preview. Press Enter on a link, `p` to pin, or `q` to close the panel. |
+| `:RattleGoals` / `:RattleGoals!` | Inspect [compiler goals](#compiler-goals) and assumptions on the current line, before or after loading proof answers. |
 | `:RattlePin` | Freeze the current view or resume live updates. Standalone AnTT buffers show native checker diagnostics. |
 | `:RattleRelated` | Browse the function, contracts, referenced specs, loops and associated proofs. |
 | `:RattleProof` | Choose a proof field such as `overflow_add-total` in [Nodes.antt](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/programs/vec/app/proofs/Nodes.antt#L70). |
@@ -93,6 +94,23 @@ Run `:RattleStatus` to see which mode is configured. The default runs locally on
 - `:RattleExpandMacro` on a function name shows its expanded body. For item macros, place the cursor on the invocation.
 
 This adapter needs one root, `src/lib.rt` or `src/main.rt`. The driver can load matching standard interfaces and literal workspace dependencies. After a successful check, hover and definition on supported calls use typed targets until the source changes. Other navigation uses the portable index.
+
+### Compiler goals
+
+For trusted projects, install the pinned Linux x86-64 toolchain and the [Rattle diagnostic reader](goal-reader/src/main.rt). This uses Docker, curl, zstd and several GB of disk. The installer verifies the [third-party release](https://github.com/mikamika06/rattleup/releases/tag/rattle-3237c1496) against the same SHA-256 as CI.
+
+```sh
+bash tools/install-goals.sh
+export PROOFLINE_TOOLCHAIN="${XDG_DATA_HOME:-$HOME/.local/share}/rattle-lsp/toolchains/3237c1496"
+export PROOFLINE_WORKSPACE="$HOME/projects/rattle/rattle"
+nvim "$PROOFLINE_WORKSPACE/tests/programs/vec/app/src/main.rt" +47
+```
+
+Run `:RattleGoals` on the addition. The panel shows four obligations on that line, including `(loop-index.total + sum.result) < (2 ^ 8)`. Move to line 48 for the index bound. At the return on line 50 the local fact about `sum` has left scope. The compiler reports lines, so the panel uses inferred source links to prioritize a matching operation and keeps other goals visible.
+
+- `:RattleGoals` runs a trial with specs and invariant definitions, omitting ordinary proof answers.
+- `:RattleGoals!` includes the project's answers. An empty line result says only that the trial reported no goals there. It cannot certify the function or its callees.
+- The first request can take tens of seconds. A read-only Docker container with networking disabled runs `theorem --trial --only … --no-callees` on a temporary copy. The server reuses the latest function result until inputs or mode change. Only saved dependency files and literal local BUILD labels under the trusted workspace are supported. Save external AnTT edits before requesting a new trial.
 
 ### Optional AnTT checker
 

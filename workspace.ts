@@ -6,6 +6,7 @@ export function dependencies(
   root: string,
   workspace = process.env.PROOFLINE_WORKSPACE,
   locations = new Map<string, string>(),
+  trial?: { crate: string },
 ) {
   const sources = new Map<string, string>();
   if (!workspace || !path.isAbsolute(workspace)) return sources;
@@ -23,19 +24,24 @@ export function dependencies(
       throw Error('Unsupported dependency file ' + file);
     return fs.readFileSync(name, 'utf8').replaceAll('\r\n', '\n');
   }
-  function walk(dir: string, name: string, sub = '') {
-    const source = path.join(dir, 'src', sub);
+  function walk(dir: string, name: string, sub = '', tree = 'src') {
+    const source = path.join(dir, tree, sub);
     if (!inside(fs.realpathSync(source)) || fs.lstatSync(source).isSymbolicLink())
       throw Error('Invalid dependency source');
     for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
       if (!/^[\w.-]+$/.test(entry.name) || entry.name.startsWith('.')) continue;
       const file = path.join(sub, entry.name);
-      if (entry.isDirectory() && file.split('/').length < 12) walk(dir, name, file);
-      if ((entry.isFile() || entry.isSymbolicLink()) && file.endsWith('.rt')) {
-        if (!fs.realpathSync(path.join(source, entry.name)).endsWith('.rt'))
+      if (entry.isDirectory() && file.split('/').length < 12) walk(dir, name, file, tree);
+      if (
+        (entry.isFile() || entry.isSymbolicLink()) &&
+        file.endsWith(tree === 'src' ? '.rt' : '.antt')
+      ) {
+        if (
+          !fs.realpathSync(path.join(source, entry.name)).endsWith(tree === 'src' ? '.rt' : '.antt')
+        )
           throw Error('Invalid source target');
         if (sources.size >= 500) throw Error('Dependency file limit');
-        const key = 'deps/' + name + '/src/' + file;
+        const key = 'deps/' + name + '/' + tree + '/' + file;
         const target = path.join(source, entry.name);
         locations.set(key, target);
         sources.set(key, read(target));
@@ -67,6 +73,8 @@ export function dependencies(
         ? rules[0]
         : undefined;
     if (!rule) throw Error('Ambiguous or unsupported BUILD rule in ' + dir);
+    if (trial && !requested)
+      trial.crate = rule.match(/\bname\s*=\s*"([\w-]+)"/)?.[1] ?? trial.crate;
     const list = rule.match(/\bdeps\s*=\s*\[([^\]]*)\]/)?.[1];
     if (list === undefined && /\bdeps\s*=/.test(rule)) throw Error('Expected literal dependencies');
     for (const label of (list ?? '')
@@ -85,6 +93,11 @@ export function dependencies(
       if (crates.has(requested)) throw Error('Duplicate crate name ' + requested);
       crates.add(requested);
       walk(dir, requested);
+      if (trial) {
+        for (const tree of ['specs', 'lemmas', 'proofs']) {
+          if (fs.existsSync(path.join(dir, tree))) walk(dir, requested, '', tree);
+        }
+      }
       if (!sources.has('deps/' + requested + '/src/lib.rt'))
         throw Error('Expected src/lib.rt for ' + requested);
     }

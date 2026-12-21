@@ -1,0 +1,17 @@
+name: Feature request
+description: Suggest an improvement to the Rattle or AnTT editing experience.
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: What are you trying to do?
+      description: Describe the editing task and where you get stuck today.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What should Proofline do?
+      description: A short example with the cursor position and desired output helps.
+    validations:
+      required: true

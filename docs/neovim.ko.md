@@ -11,6 +11,9 @@ flowchart TD
   host --> wasm["Rattle → Wasm · 이름 연결, 의존성 탐색, 증명 안내"]
   wasm --> links["소스에서 추정한 계약과 증명 위치"]
   host -->|명시적 검사| driver["Rattle · Linux 증분 컴파일러 세션"]
+  host -->|RattleGoals| trial["Docker · Rattle theorem --trial"]
+  trial --> reader["Rattle goal-reader · 목표별 가정 복원"]
+  reader --> view
   driver --> facts["타입 오류, 호출 대상, 매크로 확장"]
   editor -->|독립 antt-project.json| checker["upstream antt lsp"]
   checker --> goals["현재 줄의 목표와 진단"]
@@ -23,6 +26,8 @@ flowchart TD
 | --- | --- | --- |
 | 이 함수는 무엇을 요구하고 보장하나 | `:RattleInfo` | CONTRACT 아래의 실제 사전·사후조건을 읽는다. |
 | 이 줄의 증명 후보는 무엇인가 | `:RattlePeek` | 한 번만 팝업으로 본다. ▶는 해당 연산과 이름이 유일하게 연결된 후보다. |
+| 지금 어떤 식을 증명해야 하나 | `:RattleGoals` | 컴파일러가 이 줄에 생성한 목표와 각 목표에서 쓸 수 있는 가정을 본다. |
+| 작성한 증명을 적용하면 무엇이 남나 | `:RattleGoals!` | 기존 증명까지 넣고 다시 검사해 이 줄에서 보고된 목표를 본다. |
 | 증명이나 루프 조건으로 갈 수 있나 | `:RattleProof`, `:RattleInvariant` | 한 곳이면 바로 이동하고 여러 곳이면 선택한다. |
 | 명세를 바꾸면 어디까지 살펴봐야 하나 | `:RattleImpact`, `:RattleImpact!` | 직접 사용처와 여러 선언을 거치는 경로를 구분한다. |
 | 컴파일러는 어떻게 읽었나 | `:RattleStatus`, `:RattleCheck` | 설정 여부를 먼저 보고 실제 검사 결과를 확인한다. |
@@ -44,6 +49,41 @@ nvim +47 ~/projects/rattle/rattle/tests/programs/vec/app/src/main.rt
 5. `:RattleInvariant`로 `proofs/Invariants.antt`의 조건을 본다. 루프 시작의 `init`, 한 바퀴 뒤의 `preserved`, 종료를 위한 `smaller`를 나눠 읽는다.
 
 이름이 겹치거나 증명 파일이 없으면 연결이 비어 있을 수 있다. ▶ 표시와 설명은 소스 이름에 기반한 안내다. 검증 여부는 upstream 증명 빌드로 확인한다.
+
+### 선택 설치 · 컴파일러가 생성한 목표 보기
+
+위 실습에서 사용한 소스 탐색은 Docker 없이도 된다. 실제 증명 목표를 보려면 Docker를 시작하고 `docker info`가 동작하는지 확인한다. 첫 설치에는 `curl`, `zstd`, `tar`와 인터넷 연결이 필요하다. Node.js 20 이상과 Neovim 0.11 이상을 준비한 뒤 **Proofline 저장소 루트**에서 실행한다. 예제는 위 버전의 Rattle 저장소를 `~/projects/rattle`에 받아 둔 경우다.
+
+```sh
+npm ci --ignore-scripts --include=dev
+npm run build
+export PROOFLINE_TOOLCHAIN="$HOME/.local/share/rattle-lsp/toolchains/3237c1496"
+bash tools/install-goals.sh "$PROOFLINE_TOOLCHAIN"
+export PROOFLINE_WORKSPACE="$HOME/projects/rattle/rattle"
+nvim -u "$PWD/nvim.lua" +47 "$PROOFLINE_WORKSPACE/tests/programs/vec/app/src/main.rt"
+```
+
+설치 스크립트는 Linux x86-64용 도구 모음의 체크섬을 확인하고 Rattle로 작성한 `goal-reader`를 빌드한다. `PROOFLINE_WORKSPACE`는 외부 crate를 디스크에서 읽을 때 기준이 되는 신뢰할 수 있는 Bazel 작업 공간이다. 이 예제에서는 `app`의 의존성인 `vec`을 찾는 데 쓴다. 평소 Neovim 설정으로 사용할 때도 두 환경 변수를 설정한 셸에서 Neovim을 시작한다. 목표 조회에는 `PROOFLINE_DRIVER`가 필요 없다.
+
+### 실습 1 이어서 · 같은 줄에 있는 네 가지 목표 읽기
+
+1. 47행에서 `:RattleGoals`를 실행한다. `Checking line 47…`이 보이면 잠시 기다린다. `generated goals` 모드는 기존 풀이를 제외하고 루프 불변식 등 필요한 입력을 유지해 해당 함수의 목표를 생성한다.
+2. 첫 목표 `overflow_add-total`에서 `⊢` 오른쪽을 읽는다. 아래는 목표와 관련 가정만 추린 예다.
+
+   ```text
+   Goal overflow_add-total  ·  line 47
+   ⊢ (loop-index.total + sum.result) < (2 ^ 8)
+   …
+   requires : ⟦specs.sum self.now < 256⟧ where self = args.self
+   loop-index-test : { is : loop-index.index < len.result; }
+   ```
+
+   `loop-index.total`은 덧셈 직전의 누적값이고 `sum.result`는 이번 자식 노드의 합이다. 둘을 더해도 256보다 작아야 한다. `Given`에는 불변식과 종료 척도처럼 증명에 주어진 선언이, `Assumptions`에는 이 시점에 사용할 수 있는 사실이 나온다. 전체 합의 상한을 부분합에 적용하려면 `loop-index`의 불변식과 자식의 `sum`이 보장한 결과를 함께 살펴본다.
+3. 같은 줄의 나머지 목표도 읽는다. `at-requires`는 인덱스 범위, `sum-requires`는 재귀 호출의 사전조건, `sum-smaller`는 재귀 호출에서 크기가 감소하는 조건이다. 각 호출이 끝나야 그 결과를 쓸 수 있으므로 목표마다 가정이 다르다. 아래쪽 `inferred links`는 증명 파일로 이동할 때 쓰는 후보 목록이다.
+4. 48행으로 이동하면 `⊢ (loop-index.index + 1) < (address_space target)`이 보인다. 이번에는 인덱스가 대상 플랫폼의 주소 범위 안에 있어야 한다. 50행의 `returns`에서는 루프를 빠져나왔으므로 루프 본문에서 얻은 `sum` 결과는 가정에서 사라진다.
+5. 47행으로 돌아가 `:RattleGoals!`를 실행한다. `remaining goals` 모드에서는 작성한 증명을 포함한다. `No goals reported`는 이번 시험 실행에서 이 줄에 보고된 목표가 없다는 뜻이다. 전체 프로젝트의 증명 성공 여부는 별도로 확인한다.
+
+두 모드 모두 창을 닫을 때까지 커서를 따라간다. `:RattlePin`으로 잠시 고정하거나 `:RattleInfo`로 닫는다. 다시 `:RattleInfo`를 열면 소스 탐색만 켜진다. `Trial failed`가 뜨면 패널의 오류 내용과 Docker 상태를 확인하고 의존성을 수정했다면 저장한 뒤 다시 실행한다.
 
 ## 실습 2 · 명세 변경 전 영향 확인
 

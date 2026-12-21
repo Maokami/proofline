@@ -1,0 +1,28 @@
+name: Bug report
+description: Report a reproducible problem in Proofline.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [Report security issues privately](https://github.com/Maokami/proofline/security/advisories/new). Remove private code and sensitive paths from examples and logs.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Minimal example and steps
+      description: Include file names, relevant Rattle or AnTT snippets, cursor position and the command or key you used.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual behavior
+      description: Include any relevant diagnostic or Infoview output.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the Proofline version or commit, OS, Node.js and editor versions. Mention any enabled Rattle compiler or AnTT checker and its version.
+    validations:
+      required: true
