@@ -357,17 +357,43 @@ export function transitive(graph: Graph, file: Source, at: number): Destination[
   return result;
 }
 
+// Compiler trials identify lines. Only prioritize an unambiguous source operation.
+export function operationAt(owner: Owner, at: number, names: string[]) {
+  const { file, fn } = owner;
+  if (at < fn.body || at > fn.until) return;
+  const line = file.doc.positionAt(at).line;
+  const start = Math.max(fn.body, file.doc.offsetAt({ line, character: 0 }));
+  const end = Math.min(fn.until, file.doc.offsetAt({ line: line + 1, character: 0 }));
+  const text = file.text.slice(start, end);
+  const candidates: { begin: number; end: number; name: string }[] = [];
+  for (const m of text.matchAll(/\b([a-zA-Z_]\w*)\s*(?:([+*-])=|\()/g)) {
+    const [, id, op] = m;
+    const key = op === '+' ? 'add' : op === '-' ? 'sub' : 'mul';
+    const choices = op ? ['overflow_' + key + '-' + id] : [id + '-requires', id + '-smaller'];
+    const name = choices.find((n) => names.filter((v) => v === n).length === 1);
+    if (name) candidates.push({ begin: start + m.index, end: start + m.index + m[0].length, name });
+  }
+  const hit = candidates.find((c) => at >= c.begin && at < c.end);
+  if (hit && candidates.filter((c) => c.name === hit.name).length === 1) return hit.name;
+}
+
 export function info(graph: Graph, file: Source, at: number) {
   const owner = focus(graph, file, at);
   if (!owner) return [];
   const destinations = related(graph, file, at);
   let operation = '';
   if (file.rt) {
+    const selected = operationAt(
+      owner,
+      at,
+      destinations.map((d) => d.label),
+    );
     const line = file.doc.positionAt(at).line;
     const begin = file.doc.offsetAt({ line, character: 0 });
     const statement = file.text.slice(begin, file.doc.offsetAt({ line: line + 1, character: 0 }));
     const hits = [...statement.matchAll(/\b(\w+)\s*([+*-])=/g)];
-    if (hits.length === 1) {
+    if (selected && !selected.startsWith('overflow_')) operation = selected;
+    else if (hits.length === 1) {
       const [, place, op] = hits[0];
       const key = op === '+' ? 'add' : op === '-' ? 'sub' : 'mul';
       const candidate = 'overflow_' + key + '-' + place;

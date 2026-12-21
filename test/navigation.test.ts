@@ -180,3 +180,19 @@ test('imports and unqualified declarations stay in their own inline module', () 
     );
   }
 });
+
+import { focus, operationAt } from '../navigation';
+test('cursor selects one of several reported operations without guessing repeated calls', () => {
+  const source = file(
+    'src/main.rt',
+    'fn f() { total += xs.at(i).sum(); // .sum()\n xs.at(i); xs.at(j); }',
+  );
+  const owner = focus(index([source]), source, source.text.indexOf('total'))!;
+  const names = ['overflow_add-total', 'at-requires', 'sum-requires', 'sum-smaller'];
+  const pick = (token: string) => operationAt(owner, source.text.indexOf(token), names);
+  assert.equal(pick('+='), 'overflow_add-total');
+  assert.equal(pick('at('), 'at-requires');
+  assert.equal(pick('sum('), 'sum-requires');
+  assert.equal(pick('at(j)'), undefined);
+  assert.equal(pick('xs'), undefined);
+});

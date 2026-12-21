@@ -19,6 +19,7 @@ import { scan, complete, docs } from './language';
 import { ProofGoals } from './goals';
 
 const connection = createConnection(process.stdin, process.stdout);
+const trials = new ProofGoals();
 const documents = new TextDocuments(TextDocument);
 const opened = new Map<string, Source>(),
   disk = new Map<string, { file: Source; stamp: string }>();
@@ -65,6 +66,7 @@ function clearChecks() {
   checked.clear();
 }
 documents.onDidChangeContent(({ document }) => {
+  if (opened.has(document.uri)) trials.invalidate();
   clearChecks();
   const file = scan(document);
   opened.set(document.uri, file);
@@ -76,6 +78,7 @@ documents.onDidChangeContent(({ document }) => {
     });
 });
 documents.onDidClose(({ document }) => {
+  trials.invalidate();
   opened.delete(document.uri);
   clearChecks();
   if (!companion) connection.sendDiagnostics({ uri: document.uri, diagnostics: [] });
@@ -92,12 +95,10 @@ function* sources(dir: string, depth = 0, strict = false): Generator<string> {
   }
   for (const entry of entries) {
     const name = path.join(dir, entry.name);
-    if (
-      entry.isDirectory() &&
-      depth < 12 &&
-      !entry.name.startsWith('.') &&
-      (depth || ['src', 'proofs', 'specs', 'lemmas'].includes(entry.name))
-    ) {
+    const inTree = depth > 0 || ['src', 'proofs', 'specs', 'lemmas'].includes(entry.name);
+    if (strict && inTree && (entry.isSymbolicLink() || (entry.isDirectory() && depth >= 12)))
+      throw Error('Unsupported proof input path ' + name);
+    if (entry.isDirectory() && depth < 12 && !entry.name.startsWith('.') && inTree) {
       if (
         !fs.existsSync(path.join(name, 'BUILD.bazel')) &&
         !fs.existsSync(path.join(name, 'antt-project.json'))
@@ -173,7 +174,10 @@ function graph(file: Source, strict = false) {
 
 const executable = process.env.PROOFLINE_DRIVER;
 const compiler = executable && path.isAbsolute(executable) ? new Compiler(executable) : undefined;
-connection.onShutdown(() => compiler?.stop());
+connection.onShutdown(() => {
+  trials.invalidate();
+  compiler?.stop();
+});
 process.on('exit', () => compiler?.stop());
 
 connection.onRequest(
@@ -281,7 +285,29 @@ function origin(file: Source, t?: Token) {
   return navigation.origin(graph(file), file, t);
 }
 
-const trials = new ProofGoals();
+connection.onRequest('proofline/scope', (p: TextDocumentPositionParams) => {
+  const file = active(p);
+  const owner = navigation.focus(graph(file), file, file.doc.offsetAt(p.position));
+  if (!owner || !file.rt) return null;
+  return {
+    first: file.doc.positionAt(owner.fn.at).line + 1,
+    last: file.doc.positionAt(owner.fn.until).line + 1,
+  };
+});
+
+connection.onRequest('proofline/verify', async (p: { textDocument: TextDocumentIdentifier }) => {
+  const file = active(p);
+  if (!root || companion || !file.rt) return { verified: false, status: 'Open a Rattle crate' };
+  const name = path.relative(root, URI.parse(file.doc.uri).fsPath);
+  if (!/^src\/(main|lib)\.rt$/.test(name))
+    return { verified: false, status: 'Run :RattleVerify from src/main.rt or src/lib.rt' };
+  const before = graph(file, true);
+  const result = await trials.verify(root, before.files, name);
+  if (opened.get(file.doc.uri) !== file || graph(file, true) !== before)
+    return { verified: false, status: 'Sources changed, retry' };
+  return result;
+});
+
 connection.onRequest(
   'proofline/goals',
   async (p: TextDocumentPositionParams & { remaining?: boolean }) => {
@@ -302,7 +328,12 @@ connection.onRequest(
     );
     if (opened.get(file.doc.uri) !== file || graph(file, true) !== before)
       return { status: 'Sources changed, retry', goals: [] };
-    return result;
+    const preferred = navigation.operationAt(
+      owner,
+      file.doc.offsetAt(p.position),
+      result.goals.map((g) => g.name),
+    );
+    return { ...result, preferred };
   },
 );
 
