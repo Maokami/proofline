@@ -4,11 +4,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 work=${1:?Supply an empty build directory}
 mkdir -p "$work"
 cd "$work"
-curl --retry 3 -fsSL https://github.com/mikamika06/rattleup/releases/download/rattle-3237c1496/rattle-x86_64-linux.tar.zst -o release.tar.zst
-echo '71fce15c5c67b74e81a5236d9e5d1a3018adb6ad7244cd82bafa6cd810b3d78f  release.tar.zst' | sha256sum -c -
-mkdir release
-tar --zstd -xf release.tar.zst -C release --strip-components 1
-echo 'f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  release/bin/rattle' | sha256sum -c -
+bash "$root/tools/fetch-toolchain.sh" "$PWD/release"
+release/bin/rattle-run --proved --name proofline_goals --build-only -o "$PWD/release/goal-reader" "$root/goal-reader"
 release/bin/rattle-run --proved --name proofline --build-only -o proofline "$root/engine"
 
 checkout() {
