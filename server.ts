@@ -11,7 +11,8 @@ import path from 'node:path';
 import { URI } from 'vscode-uri';
 import { createConnection, TextDocuments, TextDocumentSyncKind } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
-import { Compiler, compilerDiagnostics, snapshot } from './compiler';
+import { Compiler, byteRange, compilerDiagnostics, snapshot } from './compiler';
+import { dependencies, sameSnapshot } from './workspace';
 import * as navigation from './navigation';
 import { scan, complete, docs } from './language';
 
@@ -39,8 +40,17 @@ connection.onInitialize((params) => {
   };
 });
 
+type CheckedCrate = {
+  graph: navigation.Graph;
+  deps: Map<string, string>;
+  locations: Map<string, string>;
+  rows: string[];
+  input: Map<string, string>;
+};
+let crate: CheckedCrate | undefined;
 const checked = new Set<string>();
 function clearChecks() {
+  crate = undefined;
   for (const uri of checked) {
     const source = opened.get(uri);
     if (source)
@@ -170,8 +180,14 @@ connection.onRequest(
     const source = input.get(name);
     if (source === undefined) return 'Open a Rattle file under src/';
     try {
-      const rows = await compiler.check(input);
-      if (opened.get(file.doc.uri) !== file || graph(file) !== before)
+      const locations = new Map<string, string>();
+      const deps = dependencies(root, process.env.PROOFLINE_WORKSPACE, locations);
+      const rows = await compiler.check(input, deps);
+      if (
+        opened.get(file.doc.uri) !== file ||
+        graph(file) !== before ||
+        !sameSnapshot(deps, dependencies(root))
+      )
         return 'Source changed · retry';
       const outcome = rows.pop();
       clearChecks();
@@ -191,6 +207,7 @@ connection.onRequest(
         }
       }
       if (outcome !== 'ok') return [outcome, ...rows].join('\n');
+      crate = { graph: before, deps, locations, rows, input };
       if (p.action === 'check')
         return (
           'Compiler check passed · ' +
@@ -301,9 +318,49 @@ connection.onCompletion((p) => {
   const file = active(p);
   return complete(file, file.doc.offsetAt(p.position), symbols(file));
 });
+function typedCall(file: Source, token: Token) {
+  if (!file.rt || !crate || !root || file.inProof(token.at)) return;
+  if (!/^\s*(?:\(|::\s*<)/.test(file.text.slice(token.at+token.name.length)))return;
+  const name = path.relative(root, URI.parse(file.doc.uri).fsPath);
+  if (!crate.input.has(name) || graph(file) !== crate.graph) return;
+  const offset = Buffer.byteLength(file.doc.getText().slice(0, token.at).replaceAll('\r\n', '\n'));
+  const sites = crate.rows
+    .filter((row) => row.startsWith('site\t' + name + '\t'))
+    .map((row) => row.split('\t'))
+    .filter(
+      ([, , start, length, target]) =>
+        offset >= Number(start) &&
+        offset < Number(start) + Number(length) &&
+        target.endsWith('::' + token.name),
+    )
+    .sort((a, b) => Number(a[3]) - Number(b[3]));
+  if (!sites.length || sites[1]?.[3] === sites[0][3]) return;
+  const target = sites[0][4];
+  const matches = crate.rows.filter(
+    (row) => row.startsWith('decl\t') && row.endsWith('\t' + target),
+  );
+  if (matches.length !== 1) return { target };
+  const [, dest, start, length] = matches[0].split('\t');
+  const source = crate.input.get(dest) ?? crate.deps.get(dest);
+  const external = crate.locations.get(dest);
+  if (source === undefined) return { target };
+  if (external) {
+    try {
+      if (!sameSnapshot(crate.deps, dependencies(root))) return;
+    } catch {
+      return;
+    }
+  }
+  const range = byteRange(source, Number(start), Number(start) + Number(length));
+  const uri = URI.file(external ?? path.join(root, dest)).toString();
+  return { target, location: { uri, range } };
+}
+
 connection.onDefinition((p) => {
   const file = active(p);
   const t = word(file, p.position);
+  const call = t && typedCall(file, t);
+  if (call?.location) return [call.location];
   const targets = origin(file, t);
   return targets.length ? targets : resolve(file, t).map(location);
 });
@@ -311,6 +368,12 @@ connection.onHover((p) => {
   const file = active(p),
     t = word(file, p.position);
   if (!t) return null;
+  const call = typedCall(file, t);
+  if (call)
+    return {
+      contents: { kind: 'plaintext', value: 'Rattle compiler · ' + call.target },
+      range: t.range,
+    };
   const targets = origin(file, t);
   if (targets.length) {
     const dest = targets[0];

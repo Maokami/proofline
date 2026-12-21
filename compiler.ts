@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { relative, isAbsolute } from 'node:path';
 import { URI } from 'vscode-uri';
+import { sameSnapshot } from './workspace';
 import type { Source } from './language';
 
 export function snapshot(root: string, files: Source[]) {
@@ -36,6 +37,7 @@ export function delta(old: Map<string, string>, next: Map<string, string>, root:
 export class Compiler {
   private process?: ChildProcessWithoutNullStreams;
   private previous = new Map<string, string>();
+  private dependencies = new Map<string, string>();
   private serial = Promise.resolve();
   constructor(
     private readonly executable: string,
@@ -46,8 +48,8 @@ export class Compiler {
     this.process = undefined;
     this.previous.clear();
   }
-  check(files: Map<string, string>) {
-    const task = this.serial.then(() => this.request(files));
+  check(files: Map<string, string>, deps = new Map<string, string>()) {
+    const task = this.serial.then(() => this.request(files, deps));
     this.serial = task.then(
       () => {},
       () => {
@@ -56,11 +58,19 @@ export class Compiler {
     );
     return task;
   }
-  private request(files: Map<string, string>) {
+  private request(files: Map<string, string>, deps: Map<string, string>) {
     const roots = ['src/lib.rt', 'src/main.rt'].filter((r) => files.has(r));
     if (roots.length !== 1) throw Error('Expected one crate root in src/');
+    if (!sameSnapshot(this.dependencies, deps)) this.stop();
+    this.dependencies = deps;
+    files = new Map([...deps, ...files]);
     if (!this.process) {
-      const child = (this.process = spawn(this.executable, this.args, { stdio: 'pipe' }));
+      const args = [...this.args];
+      for (const key of deps.keys()) {
+        const name = key.match(/^deps\/(\w+)\/src\/lib\.rt$/)?.[1];
+        if (name) args.push(name + '=' + key);
+      }
+      const child = (this.process = spawn(this.executable, args, { stdio: 'pipe' }));
       child.once('exit', () => {
         if (this.process === child) this.stop();
       });
@@ -96,7 +106,7 @@ export class Compiler {
   }
 }
 
-export function compilerDiagnostics(rows: string[], name: string, source: string) {
+export function byteRange(source: string, start: number, end: number) {
   const bytes = Buffer.from(source);
   function position(offset: number) {
     const before = bytes.toString('utf8', 0, offset);
@@ -105,6 +115,11 @@ export function compilerDiagnostics(rows: string[], name: string, source: string
       character: before.length - before.lastIndexOf('\n') - 1,
     };
   }
+  return { start: position(start), end: position(end) };
+}
+
+export function compilerDiagnostics(rows: string[], name: string, source: string) {
+  const size = Buffer.byteLength(source);
   return rows.flatMap((row) => {
     const [kind, path, start, length, ...detail] = row.split('\t');
     const end = Number(start) + Number(length);
@@ -115,14 +130,14 @@ export function compilerDiagnostics(rows: string[], name: string, source: string
       !Number.isSafeInteger(Number(start)) ||
       Number(start) < 0 ||
       end < Number(start) ||
-      end > bytes.length
+      end > size
     )
       return [];
     return [
       {
         source: 'rattle',
         severity: 1 as const,
-        range: { start: position(Number(start)), end: position(end) },
+        range: byteRange(source, Number(start), end),
         message: detail.join('\t'),
       },
     ];
