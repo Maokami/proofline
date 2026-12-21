@@ -109,5 +109,39 @@ test('a module import after a function does not connect that function or its pro
     'pub unrelated : unrelated-needs\nunrelated = record { returns = λ known. refl }',
   );
   const graph = index([rt, proof, helper]);
-  assert.deepEqual(transitive(graph, helper, 7).map((item) => item.label), ['helper → caller']);
+  assert.deepEqual(
+    transitive(graph, helper, 7).map((item) => item.label),
+    ['helper → caller'],
+  );
+});
+
+test('imported values and types use the module path, including nested modules', () => {
+  for (const [declaration, name] of [
+    ['pub const LIMIT: u64 = 1;', 'LIMIT'],
+    ['pub static VALUE: u64 = 1;', 'VALUE'],
+    ['pub struct Token {}', 'Token'],
+    ['pub type Index = u64;', 'Index'],
+    ['pub enum Color { Red }', 'Color'],
+  ]) {
+    const helper = file('src/helper.rt', declaration);
+    const duplicate = file('src/other.rt', declaration);
+    const rt = file(
+      'src/lib.rt',
+      'const UNRELATED: u64 = 0;\nuse crate::helper::' + name + ';\nfn caller() { ' + name + '; }',
+    );
+    const graph = index([rt, duplicate, helper]);
+    assert.deepEqual(
+      transitive(graph, helper, declaration.indexOf(name)).map((item) => item.label),
+      [name + ' → caller'],
+    );
+    assert.deepEqual(transitive(graph, duplicate, declaration.indexOf(name)), []);
+  }
+  const rt = file(
+    'src/lib.rt',
+    'mod inner {\npub const LIMIT: u64 = 1;\n}\nfn caller() { crate::inner::LIMIT; }',
+  );
+  assert.deepEqual(
+    transitive(index([rt]), rt, rt.text.indexOf('LIMIT')).map((item) => item.label),
+    ['LIMIT → caller'],
+  );
 });

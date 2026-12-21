@@ -33,7 +33,7 @@ const location = (file: Source, range: Range) => ({ uri: file.doc.uri, range });
 const mark = (file: Source, at: number, name: string) =>
   location(file, file.range(at, name.length));
 
-function owners(file: Source): Owner[] {
+function declarationPath(file: Source) {
   const uri = URI.parse(file.doc.uri).path;
   const path = uri.slice(
     uri.lastIndexOf('/src/') >= 0 ? uri.lastIndexOf('/src/') + 5 : uri.lastIndexOf('/') + 1,
@@ -54,9 +54,16 @@ function owners(file: Source): Owner[] {
       .replace(/\s+/g, ' ');
     blocks.push({ begin, end, name: m[1] === 'impl' ? 'impl ' + header : header });
   }
+  return (at: number, name: string) => {
+    const enclosing = blocks.filter((b) => b.begin < at && at < b.end);
+    return [...parts, ...enclosing.map((b) => b.name), name].join('::');
+  };
+}
+
+function owners(file: Source): Owner[] {
+  const fullName = declarationPath(file);
   return file.functions.map((fn) => {
-    const enclosing = blocks.filter((b) => b.begin < fn.at && fn.at < b.end);
-    const path = [...parts, ...enclosing.map((b) => b.name), fn.name].join('::');
+    const path = fullName(fn.at, fn.name);
     const loops = [];
     const body = file.text.slice(fn.body, fn.until);
     for (const m of body.matchAll(
@@ -224,18 +231,35 @@ export function transitive(graph: Graph, file: Source, at: number): Destination[
   const root = nodes.findIndex((n) => n.f === file && n.at === at);
   if (root < 0) return [];
   const byPath = new Map<string, number[]>();
-  const owners = new Map(
-    graph.functions.map((owner) => [
-      owner.file.doc.uri + ':' + owner.file.doc.offsetAt(owner.fn.selectionRange.start),
-      owner,
+  const ends = new Map<number, number>();
+  const paths = new Map(graph.files.filter((f) => f.rt).map((f) => [f, declarationPath(f)]));
+  const functionEnds = new Map(
+    graph.functions.map(({ file, fn }) => [
+      file.doc.uri + ':' + file.doc.offsetAt(fn.selectionRange.start),
+      fn.until,
     ]),
   );
-  const ends = new Map<number, number>();
-  nodes.forEach((node, i) => {
-    const owner = owners.get(node.f.doc.uri + ':' + node.at);
-    if (!owner) return;
-    ends.set(i, owner.fn.until);
-    byPath.set(owner.path, [...(byPath.get(owner.path) ?? []), i]);
+  nodes.forEach(({ f, symbol, at }, i) => {
+    const fullName = paths.get(f);
+    if (!fullName) return;
+    const path = fullName(at, symbol.name);
+    const ids = byPath.get(path) ?? [];
+    ids.push(i);
+    byPath.set(path, ids);
+    let end = functionEnds.get(f.doc.uri + ':' + at);
+    if (end === undefined) {
+      end = at + symbol.name.length;
+      const limit = nodes[i + 1]?.f === f ? nodes[i + 1].at : f.text.length;
+      while (end < limit && f.text[end] !== ';') {
+        const close = f.pairs.get(end);
+        if (close !== undefined && f.text[end] === '{') {
+          end = close;
+          break;
+        }
+        end = (close ?? end) + 1;
+      }
+    }
+    ends.set(i, end);
   });
   const edges = nodes.map(() => new Set<number>());
   const names = new Map<string, number[]>();
@@ -258,6 +282,7 @@ export function transitive(graph: Graph, file: Source, at: number): Destination[
       if (qualifier && !path) continue;
       if (f.binding(t)) continue;
       if (!proof) {
+        if (f.text.startsWith('::', t.at + t.name.length)) continue;
         const prefix = f.text.slice(Math.max(0, t.at - 256), t.at).match(/((?:\w+::)+)$/)?.[1];
         const full = prefix ? prefix.replace(/^crate::/, '') + t.name : f.uses.get(t.name);
         if (full !== undefined) {
