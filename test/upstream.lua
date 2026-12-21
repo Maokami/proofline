@@ -33,6 +33,30 @@ local function check()
   jump(nodes, 70, 'overflow_add-total', 'src/main.rt', 'total +=')
   jump(nodes, 71, 'overflow_add-index', 'src/main.rt', 'index +=')
   jump(nodes, 72, 'loop-index-preserved', 'src/main.rt', 'while index')
+  local function choose(command, label, path, line)
+    local old, picked = vim.ui.select
+    vim.ui.select = function(items, opts, callback)
+      for _, item in ipairs(items) do
+        if item.label == label then
+          print(command, opts.format_item(item))
+          picked = true
+          callback(item)
+          return
+        end
+      end
+    end
+    vim.cmd(command)
+    assert(vim.wait(5000, function()
+      return picked and vim.endswith(vim.api.nvim_buf_get_name(0), path)
+        and vim.api.nvim_win_get_cursor(0)[1] == line
+    end), command .. ' did not reach ' .. label)
+    vim.ui.select = old
+  end
+  vim.api.nvim_win_set_cursor(0, {72, 3})
+  choose('RattleInvariant', 'loop-index', 'proofs/Invariants.antt', 28)
+  choose('RattleRelated', 'specs.sum', 'specs/Lib.antt', 28)
+  choose('RattleImpact', 'overflow_add-total', 'proofs/Nodes.antt', 70)
+  choose('RattleProof', 'loop-index-preserved', 'proofs/Nodes.antt', 72)
 end
 local ok, err = xpcall(check, debug.traceback)
 if not ok then print(err); vim.cmd('cquit!') end

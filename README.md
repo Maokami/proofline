@@ -1,14 +1,39 @@
-# Rattle + AnTT for Neovim
-
-Jump from a Rattle contract to its AnTT definition, search references across a crate, and see the expected type of a hole as you edit a standalone AnTT proof.
+# Proofline · Rattle and AnTT for Neovim
 
 [![CI](https://github.com/Maokami/rattle-lsp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Maokami/rattle-lsp/actions/workflows/ci.yml)
+[![Proofline engine](https://github.com/Maokami/rattle-lsp/actions/workflows/engine.yml/badge.svg?branch=main)](https://github.com/Maokami/rattle-lsp/actions/workflows/engine.yml)
 
-**Unofficial · v0.1.0 preview** · [Install](#install) · [Try it](#try-it) · [Limits](#limits) · [Apache-2.0](LICENSE)
+**v0.2.0 preview** · [Install](#install) · [Try it](#try-it) · [Design and proofs](docs/design.md) · [Limits](#limits)
 
-![Neovim jumps from specs.same in a Rattle contract to the AnTT definition. In a separate AnTT project, replacing off with ?goal shows ⊢ Bit. Restoring off clears the goal.](docs/neovim.gif)
+![Proofline. Jump from overflow_add-total in the AnTT proof to the addition in Rattle.](docs/social-preview.png)
 
-This independent project is not affiliated with Anthropic. It pairs a source index with the [upstream AnTT language server](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt/crates/antt-lsp). The demo uses small fixtures captured from Neovim, with captions added.
+Which addition does this proof discharge? Where is the invariant used by this loop? Proofline connects a Rattle function, its contract and the AnTT files that explain it.
+
+The [resolver is written in Rattle](engine/src/main.rt). Its [AnTT specification](engine/specs/Lib.antt) explains why two matching owners must stay ambiguous, even when a third candidate appears. The Node.js language server runs the bundled WebAssembly module. You can use it without building Rattle.
+
+## Follow a proof
+
+Open [vec/app/src/main.rt](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/programs/vec/app/src/main.rt#L40-L49) in a local upstream checkout. Put the cursor inside `Node::sum`.
+
+| Action | Result |
+| --- | --- |
+| `:RattleRelated` | Browse the function, contracts, referenced specs, loops and associated proofs. |
+| `:RattleProof` | Choose a proof field such as `overflow_add-total` in [Nodes.antt](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/programs/vec/app/proofs/Nodes.antt#L70). |
+| Go to definition on that field | Return to the addition on line 47. The next field leads to the increment on line 48. |
+| `:RattleInvariant` | Pick the invariant or measure in `proofs/Invariants.antt`. |
+| Go to definition on `specs.sum`, then `:RattleImpact` on `sum` | Inspect direct references and proof candidates associated with those uses. |
+
+These links are inferred from source names. The commands use Neovim's built-in selection UI and are available in source-index mode. See [the design](docs/design.md) for proof scope and build instructions.
+
+<details>
+<summary>Watch a contract jump and a standalone AnTT goal in Neovim</summary>
+
+![Contract jump and hole diagnostic in Neovim](docs/neovim.gif)
+
+Captured with small fixtures and added captions. Standalone proof goals require the [upstream AnTT server](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt/crates/antt-lsp).
+</details>
+
+This is an independent project, unaffiliated with Anthropic.
 
 ## What runs in each buffer
 
@@ -125,4 +150,4 @@ RATTLE_ROOT="$HOME/projects/rattle" nvim --headless -i NONE -c 'luafile test/ups
 
 ## License
 
-[Apache License 2.0](LICENSE). Rattle and the AnTT checker are separate upstream projects and are not bundled here.
+[Apache License 2.0](LICENSE). The Wasm module includes Rattle library code. See [NOTICE](NOTICE) and [third-party licenses](engine/licenses). The compiler and AnTT checker are installed separately.
