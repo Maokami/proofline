@@ -58,6 +58,9 @@ fn relation(query: &str, owner: &str) -> u8 {
     if rest == "-smaller" { return 9; }
     if rest == ".invariant" { return 11; }
     if let Some(step) = rest.strip_prefix("-") {
+        if let Some(call) = step.strip_suffix("-requires") {
+            if !call.is_empty() { return 12; }
+        }
         if let Some(label) = step.strip_suffix("-goal") {
             if !label.is_empty() { return 10; }
         }
@@ -71,6 +74,18 @@ fn answer(line: &str) {
         println!("0");
         return;
     };
+    if query == "@step" {
+        if let Some(place) = candidates.strip_prefix("overflow_add-") {
+            println!("+\t{place}");
+        } else if let Some(place) = candidates.strip_prefix("overflow_sub-") {
+            println!("-\t{place}");
+        } else if let Some(place) = candidates.strip_prefix("overflow_mul-") {
+            println!("*\t{place}");
+        } else {
+            println!("0");
+        }
+        return;
+    }
     if query == "@path" {
         println!("{}", generated_name(candidates));
         return;

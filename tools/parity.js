@@ -3,6 +3,11 @@ const assert = require('node:assert/strict');
 const {execFileSync} = require('node:child_process');
 const {load} = require('../engine/host');
 const cases = new Map([
+  ['impl-Node-sum-at-sum-requires\timpl-Node-sum', '12\timpl-Node-sum'],
+  ['@step\toverflow_add-total','+\ttotal'],
+  ['@step\toverflow_sub-i','-\ti'],
+  ['@step\toverflow_mul-j','*\tj'],
+  ['@step\tunrecognized','0'],
   ['@path\texpr::impl UnOp::eval', 'expr-impl-UnOp-eval'],
   ['@path\timpl Ord for Point as ByX::cmp', 'impl-Ord-for-Point-as-ByX-cmp'],
   ['a-b-returns-goal\ta\ta-b', '255'],
