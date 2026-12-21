@@ -2,9 +2,9 @@ name: Proofline engine
 on:
   push:
     branches: [main]
-    paths: ['driver/**', 'compiler.ts', 'tools/session.ts', 'tools/*driver*', 'engine/**', 'tools/build-engine.sh', 'tools/parity.ts', '.github/workflows/engine.yml']
+    paths: ['driver/**', 'compiler.ts', 'server.ts', 'nvim.lua', 'test/driver.lua', 'tools/session.ts', 'tools/*driver*', 'engine/**', 'tools/build-engine.sh', 'tools/parity.ts', 'tools/install-ci-nvim.sh', '.github/workflows/engine.yml']
   pull_request:
-    paths: ["driver/**", "compiler.ts", "tools/session.ts", "tools/*driver*", "engine/**", "tools/build-engine.sh", "tools/parity.ts", ".github/workflows/engine.yml"]
+    paths: ['driver/**', 'compiler.ts', 'server.ts', 'nvim.lua', 'test/driver.lua', 'tools/session.ts', 'tools/*driver*', 'engine/**', 'tools/build-engine.sh', 'tools/parity.ts', 'tools/install-ci-nvim.sh', '.github/workflows/engine.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -39,6 +39,8 @@ jobs:
           path: ${{ runner.temp }}/build/listing.rt
           key: listing-3237c1496-v1
 
+      - run: bash tools/install-ci-nvim.sh
+      - run: PROOFLINE_DRIVER="$RUNNER_TEMP/build/proofline-driver" nvim --headless -i NONE -u nvim.lua -c 'luafile test/driver.lua'
       - run: |
           mkdir driver-package
           cp -R "$RUNNER_TEMP/build/proofline-driver" NOTICE LICENSE engine/licenses driver-package/

@@ -84,12 +84,14 @@ vim.api.nvim_create_autocmd('FileType', {
         cmd_cwd = root,
         init_options = opts,
         capabilities = has_cmp and cmp.capabilities() or nil,
-        on_attach = ok and config.on_attach or nil,
+        on_attach = function(client, buffer)
+          if ok and config.on_attach then config.on_attach(client, buffer) end
+          if name == 'rattle_lsp' then commands(buffer, client.id) end
+        end,
       }, { bufnr = buf })
     end
     if native then start('antt', { antt, 'lsp' }) end
-    local id = start(native and 'antt_symbols' or 'rattle_lsp',
+    start(native and 'antt_symbols' or 'rattle_lsp',
       { 'node', dir .. '/dist/server.js' }, { companion = native })
-    if id and not native then commands(buf, id) end
   end,
 })
