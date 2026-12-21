@@ -57,6 +57,10 @@ local function check()
   choose('RattleRelated', 'specs.sum', 'specs/Lib.antt', 28)
   choose('RattleImpact', 'overflow_add-total', 'proofs/Nodes.antt', 70)
   choose('RattleProof', 'loop-index-preserved', 'proofs/Nodes.antt', 72)
+  choose('RattleRelated', 'specs.sum', 'specs/Lib.antt', 28)
+  vim.api.nvim_win_set_cursor(0, {24, 12})
+  choose('RattleImpact!', 'total → sum → impl Node::sum → overflow_add-total', 'proofs/Nodes.antt', 70)
+  jump('tests/programs/assembly/proofs/Lib.antt', 14, 'add_scaled-asm-by_hand', 'src/main.rt', 'fn add_scaled')
 end
 local ok, err = xpcall(check, debug.traceback)
 if not ok then print(err); vim.cmd('cquit!') end

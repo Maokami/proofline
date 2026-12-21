@@ -23,6 +23,8 @@ Open [vec/app/src/main.rt](https://github.com/anthropics/rattle/blob/3237c1496bb
 | `:RattleInvariant` | Pick the invariant or measure in `proofs/Invariants.antt`. |
 | Go to definition on `specs.sum`, then `:RattleImpact` on `sum` | Inspect direct references and proof candidates associated with those uses. |
 
+On `total` in the same spec, run `:RattleImpact!` to follow the shortest inferred paths through other declarations. For example, select `total → sum → impl Node::sum → overflow_add-total` to open the proof field on line 70. A cycle does not repeat a declaration.
+
 These links are inferred from source names. The commands use Neovim's built-in selection UI and are available in source-index mode. See [the design](docs/design.md) for proof scope and build instructions.
 
 <details>
@@ -79,6 +81,16 @@ dofile(vim.fn.expand("~/projects/proofline/nvim.lua"))
 ```
 
 Restart Neovim and open a `.rt` or `.antt` file. Run `:checkhealth vim.lsp` to see the attached clients.
+
+### Optional Rattle compiler
+
+Run `:RattleStatus` to see which mode is configured. The default runs locally on Node and Wasm. Set `PROOFLINE_DRIVER` to an absolute executable path before starting Neovim to enable experimental compiler requests. See [Linux build and Mac setup](docs/design.md#compiler-session).
+
+- `:RattleCheck` checks the current in-memory crate and publishes compiler diagnostics for open files. Editing clears those results.
+- `:RattleCalls` on a function name shows the compiler's direct call targets and trait methods.
+- `:RattleExpandMacro` on a function name shows its expanded body. For item macros, place the cursor on the invocation.
+
+This adapter needs one root, `src/lib.rt` or `src/main.rt`. Standard library loading and automatic dependency discovery are pending. Normal navigation still uses the portable index.
 
 ### Optional AnTT checker
 

@@ -101,3 +101,19 @@ export const match = (queries: string[], candidates: string[]) => {
 };
 
 export const step = (name: string) => batch([['@step', name]])[0].split('\t');
+
+export function dependents(root: number, edges: Set<number>[]) {
+  const [raw] = batch([['@impact', String(root), ...edges.map((row) => [...row].join(','))]]);
+  const parents = new Map<number, number>();
+  for (const pair of raw.split(',').filter(Boolean)) {
+    const [id, parent] = pair.split(':').map(Number);
+    if (
+      parents.has(id) ||
+      (id === root ? parent !== root : !parents.has(parent) || !edges[parent].has(id))
+    )
+      throw Error('Invalid impact path');
+    parents.set(id, parent);
+  }
+  if (!parents.has(root)) throw Error('Missing impact root');
+  return parents;
+}

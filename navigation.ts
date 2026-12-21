@@ -1,3 +1,4 @@
+import { SymbolKind } from 'vscode-languageserver/node';
 import { URI } from 'vscode-uri';
 import * as engine from './engine/host';
 import type { Source, Token, Declaration } from './language';
@@ -32,7 +33,7 @@ const location = (file: Source, range: Range) => ({ uri: file.doc.uri, range });
 const mark = (file: Source, at: number, name: string) =>
   location(file, file.range(at, name.length));
 
-function owners(file: Source): Owner[] {
+function declarationPath(file: Source) {
   const uri = URI.parse(file.doc.uri).path;
   const path = uri.slice(
     uri.lastIndexOf('/src/') >= 0 ? uri.lastIndexOf('/src/') + 5 : uri.lastIndexOf('/') + 1,
@@ -42,7 +43,7 @@ function owners(file: Source): Owner[] {
     .replace(/\.rt$/, '')
     .split('/');
   if (['lib', 'main', 'mod'].includes(parts[parts.length - 1])) parts.pop();
-  const blocks: { begin: number; end: number; name: string }[] = [];
+  const blocks: { begin: number; end: number; name: string; module: boolean }[] = [];
   for (const m of file.text.matchAll(/\b(impl|mod|trait)\b\s*(?:<[^{};]*?>\s*)?([^{};]+?)\s*\{/g)) {
     const begin = m.index + m[0].length - 1;
     const end = file.pairs.get(begin);
@@ -51,18 +52,30 @@ function owners(file: Source): Owner[] {
       .split(/\bwhere\b/)[0]
       .trim()
       .replace(/\s+/g, ' ');
-    blocks.push({ begin, end, name: m[1] === 'impl' ? 'impl ' + header : header });
+    blocks.push({
+      begin,
+      end,
+      module: m[1] === 'mod',
+      name: m[1] === 'impl' ? 'impl ' + header : header,
+    });
   }
+  return (at: number, name: string, moduleOnly = false) => {
+    const enclosing = blocks.filter((b) => b.begin < at && at < b.end && (!moduleOnly || b.module));
+    return [...parts, ...enclosing.map((b) => b.name), name].join('::');
+  };
+}
+
+function owners(file: Source): Owner[] {
+  const fullName = declarationPath(file);
   return file.functions.map((fn) => {
-    const enclosing = blocks.filter((b) => b.begin < fn.at && fn.at < b.end);
-    const path = [...parts, ...enclosing.map((b) => b.name), fn.name].join('::');
+    const path = fullName(fn.at, fn.name);
     const loops = [];
     const body = file.text.slice(fn.body, fn.until);
     for (const m of body.matchAll(
       /(?:'(\w+):\s*)?\b(?:while\s+(\w+)|for\s+&?(?:mut\s+)?(\w+)\s+in\b|loop\b)/g,
     )) {
       if (file.inProof(fn.body + m.index)) continue;
-      const label = m[1] || 'loop-' + (m[2] || m[3] || '');
+      const label = m[1] === 'given' ? 'loop-given' : m[1] || 'loop-' + (m[2] || m[3] || '');
       if (label !== 'loop-') loops.push({ name: label, loc: mark(file, fn.body + m.index, m[0]) });
     }
     return { file, fn, path, loops, answers: [], loc: location(file, fn.selectionRange) };
@@ -186,6 +199,7 @@ export function related(graph: Graph, file: Source, at: number) {
   const header = source.text.slice(fn.at, fn.body);
   for (const m of header.matchAll(/\b(\w+)(?:\.([\w-]+))?/g)) {
     if (!source.inProof(fn.at + m.index) || seen.has(m[0])) continue;
+    if (!m[2] && source.binding({ at: fn.at + m.index, name: m[1] })) continue;
     const imported = source.imports.get(m[1]);
     const module = m[2] ? source.modules.get(m[1]) : imported?.path;
     if (!module) continue;
@@ -206,6 +220,139 @@ export function related(graph: Graph, file: Source, at: number) {
           : 'proof';
     add(kind, answer.symbol.name, answer.loc);
     for (const field of answer.fields) add(kind, field.name, field.loc);
+  }
+  return result;
+}
+
+// Edges point from a referenced declaration to the declarations that read it.
+export function transitive(graph: Graph, file: Source, at: number): Destination[] {
+  const nodes = graph.files.flatMap((f) =>
+    f.symbols.map((symbol) => ({
+      f,
+      symbol,
+      at: f.doc.offsetAt(symbol.selectionRange.start),
+    })),
+  );
+  const root = nodes.findIndex((n) => n.f === file && n.at === at);
+  if (root < 0) return [];
+  const byPath = new Map<string, number[]>();
+  const ends = new Map<number, number>();
+  const paths = new Map(graph.files.filter((f) => f.rt).map((f) => [f, declarationPath(f)]));
+  const functionEnds = new Map(
+    graph.functions.map(({ file, fn }) => [
+      file.doc.uri + ':' + file.doc.offsetAt(fn.selectionRange.start),
+      fn.until,
+    ]),
+  );
+  nodes.forEach(({ f, symbol, at }, i) => {
+    const fullName = paths.get(f);
+    if (!fullName) return;
+    const path = fullName(at, symbol.name);
+    const ids = byPath.get(path) ?? [];
+    ids.push(i);
+    byPath.set(path, ids);
+    let end = functionEnds.get(f.doc.uri + ':' + at);
+    if (end === undefined) {
+      end = at + symbol.name.length;
+      const limit = nodes[i + 1]?.f === f ? nodes[i + 1].at : f.text.length;
+      while (end < limit && f.text[end] !== ';') {
+        const close = f.pairs.get(end);
+        if (close !== undefined && f.text[end] === '{') {
+          end = close;
+          break;
+        }
+        end = (close ?? end) + 1;
+      }
+    }
+    ends.set(i, end);
+  });
+  const edges = nodes.map(() => new Set<number>());
+  const names = new Map<string, number[]>();
+  nodes.forEach((n, i) => {
+    const ids = names.get(n.symbol.name) ?? [];
+    ids.push(i);
+    names.set(n.symbol.name, ids);
+  });
+  let i = 0;
+  for (const f of graph.files) {
+    const end = i + f.symbols.length;
+    const fullName = paths.get(f);
+    let useIndex = 0;
+    const expand = (at: number, path: string) => {
+      if (path.startsWith('crate::')) return path.slice(7);
+      const parts = fullName!(at, '', true).split('::').slice(0, -1);
+      if (path.startsWith('self::')) return [...parts, path.slice(6)].join('::');
+      if (!path.startsWith('super::')) return path;
+      while (path.startsWith('super::')) {
+        if (!parts.length) return null;
+        parts.pop();
+        path = path.slice(7);
+      }
+      return [...parts, path].join('::');
+    };
+    for (const t of f.tokens()) {
+      if (i >= end || t.at < nodes[i].at) continue;
+      while (i + 1 < end && nodes[i + 1].at <= t.at) i++;
+      if (t.at === nodes[i].at || t.at > (ends.get(i) ?? Infinity)) continue;
+      const proof = f.inProof(t.at);
+      const qualifier = f.text.slice(Math.max(0, t.at - 256), t.at).match(/(\w+)\.$/)?.[1];
+      const imp = proof && !qualifier ? f.imports.get(t.name) : undefined;
+      const path = qualifier ? f.modules.get(qualifier) : imp?.path;
+      if (qualifier && !path) continue;
+      if (f.binding(t)) continue;
+      if (!proof && fullName) {
+        while (useIndex < f.useRanges.length && f.useRanges[useIndex][1] <= t.at) useIndex++;
+        if (f.useRanges[useIndex]?.[0] <= t.at || f.text.startsWith('::', t.at + t.name.length))
+          continue;
+        const prefix = f.text.slice(Math.max(0, t.at - 256), t.at).match(/((?:\w+::)+)$/)?.[1];
+        if (!names.has(t.name) && !f.uses.has(t.name)) continue;
+        const scope = fullName(t.at, '', true);
+        const imports =
+          f.uses
+            .get(t.name)
+            ?.filter(
+              (u) => u.start <= t.at && t.at < u.end && fullName(u.at, '', true) === scope,
+            ) ?? [];
+        const nearest = imports.reduce((n, u) => Math.max(n, u.start), -1);
+        const active = imports.filter((u) => u.start === nearest);
+        const path = prefix
+          ? expand(t.at, prefix + t.name)
+          : active.length === 0
+            ? scope + t.name
+            : active.length === 1
+              ? expand(active[0].at, active[0].path)
+              : null;
+        const ids = path ? byPath.get(path) : undefined;
+        if (ids?.length === 1 && ids[0] !== i) edges[ids[0]].add(i);
+        continue;
+      }
+      const candidates = (names.get(imp?.name ?? t.name) ?? []).filter((j) => {
+        const other = nodes[j].f;
+        return other.rt !== proof && (path ? other.doc.uri.endsWith(path) : other === f);
+      });
+      if (candidates.length === 1 && candidates[0] !== i) edges[candidates[0]].add(i);
+    }
+    i = end;
+  }
+  const parents = engine.dependents(root, edges);
+  const result: Destination[] = [];
+  for (const id of parents.keys()) {
+    if (id === root) continue;
+    const { f, symbol, at } = nodes[id];
+    const path = [symbol.name];
+    for (let j = id; j !== root; ) {
+      j = parents.get(j)!;
+      path.push(nodes[j].symbol.name);
+    }
+    if (f.rt) path[0] = focus(graph, f, at)?.path ?? symbol.name;
+    const label = path.reverse().join(' → ');
+    result.push({ kind: 'use', label, ...location(f, symbol.selectionRange) });
+    if (f.rt && symbol.kind === SymbolKind.Function) {
+      for (const item of related(graph, f, at)) {
+        if (['proof', 'helper', 'invariant'].includes(item.kind))
+          result.push({ ...item, label: label + ' → ' + item.label });
+      }
+    }
   }
   return result;
 }

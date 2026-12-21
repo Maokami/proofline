@@ -11,6 +11,7 @@ import path from 'node:path';
 import { URI } from 'vscode-uri';
 import { createConnection, TextDocuments, TextDocumentSyncKind } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
+import { Compiler, compilerDiagnostics, snapshot } from './compiler';
 import * as navigation from './navigation';
 import { scan, complete, docs } from './language';
 
@@ -38,7 +39,21 @@ connection.onInitialize((params) => {
   };
 });
 
+const checked = new Set<string>();
+function clearChecks() {
+  for (const uri of checked) {
+    const source = opened.get(uri);
+    if (source)
+      connection.sendDiagnostics({
+        uri,
+        version: source.doc.version,
+        diagnostics: source.diagnostics,
+      });
+  }
+  checked.clear();
+}
 documents.onDidChangeContent(({ document }) => {
+  clearChecks();
   const file = scan(document);
   opened.set(document.uri, file);
   if (!companion)
@@ -50,6 +65,7 @@ documents.onDidChangeContent(({ document }) => {
 });
 documents.onDidClose(({ document }) => {
   opened.delete(document.uri);
+  clearChecks();
   if (!companion) connection.sendDiagnostics({ uri: document.uri, diagnostics: [] });
 });
 
@@ -135,6 +151,99 @@ function graph(file: Source) {
   return cached;
 }
 
+const executable = process.env.PROOFLINE_DRIVER;
+const compiler = executable && path.isAbsolute(executable) ? new Compiler(executable) : undefined;
+connection.onShutdown(() => compiler?.stop());
+process.on('exit', () => compiler?.stop());
+
+connection.onRequest(
+  'proofline/inspect',
+  async (p: TextDocumentPositionParams & { action: string }) => {
+    const file = active(p);
+    const status = compiler
+      ? 'Linux compiler configured · explicit checks'
+      : 'portable only · set PROOFLINE_DRIVER to an absolute executable path for compiler checks';
+    if (p.action === 'status' || !root || companion || !compiler) return status;
+    const before = graph(file);
+    const input = snapshot(root, before.files);
+    const name = path.relative(root, URI.parse(file.doc.uri).fsPath);
+    const source = input.get(name);
+    if (source === undefined) return 'Open a Rattle file under src/';
+    try {
+      const rows = await compiler.check(input);
+      if (opened.get(file.doc.uri) !== file || graph(file) !== before)
+        return 'Source changed · retry';
+      const outcome = rows.pop();
+      clearChecks();
+      if (outcome === 'failed') {
+        for (const [uri, current] of opened) {
+          const pathName = path.relative(root, URI.parse(uri).fsPath);
+          const text = input.get(pathName);
+          if (text === undefined) continue;
+          const messages = compilerDiagnostics(rows, pathName, text);
+          if (!messages.length) continue;
+          checked.add(uri);
+          connection.sendDiagnostics({
+            uri,
+            version: current.doc.version,
+            diagnostics: [...current.diagnostics, ...messages],
+          });
+        }
+      }
+      if (outcome !== 'ok') return [outcome, ...rows].join('\n');
+      if (p.action === 'check')
+        return (
+          'Compiler check passed · ' +
+          rows.filter((r) => r.startsWith('fn\t')).length +
+          ' functions'
+        );
+      const byte = Buffer.byteLength(
+        file.doc.getText().slice(0, file.doc.offsetAt(p.position)).replaceAll('\r\n', '\n'),
+      );
+      if (p.action === 'calls') {
+        const targets = new Set<string>();
+        for (const row of rows) {
+          const [kind, path, start, len, value] = row.split('\t');
+          if (
+            kind === 'call' &&
+            path === name &&
+            byte >= Number(start) &&
+            byte < Number(start) + Number(len)
+          )
+            targets.add(value);
+        }
+        return (
+          [...targets].join('\n') ||
+          'No direct or trait calls · place the cursor on a function name'
+        );
+      }
+      const bodies = rows
+        .filter((r) => r.startsWith('body\t' + name + '\t'))
+        .map((r) => r.split('\t'));
+      for (const row of rows) {
+        const [kind, path, start, len, value] = row.split('\t');
+        if (path !== name || byte < Number(start) || byte >= Number(start) + Number(len)) continue;
+        const expansion =
+          kind === 'expand'
+            ? value
+            : kind === 'fn'
+              ? bodies.find((b) => b[2] === start)?.[3]
+              : undefined;
+        if (expansion) {
+          try {
+            return JSON.parse(expansion);
+          } catch {
+            return expansion;
+          }
+        }
+      }
+      return 'No expansion at cursor · try the function name or macro invocation';
+    } catch (err) {
+      return 'Compiler unavailable · ' + String(err);
+    }
+  },
+);
+
 function origin(file: Source, t?: Token) {
   if (!t || file.rt || !file.doc.uri.includes('/proofs/')) return [];
   if (
@@ -156,9 +265,7 @@ function resolve(file: Source, t?: Token): Hit[] {
   const qualifier = file.text.slice(0, t.at).match(/(\w+)\.$/)?.[1];
   const proof = file.inProof(t.at);
   if (!qualifier) {
-    const local = file.locals.findLast(
-      (s) => s.name === t.name && s.from <= t.at && t.at <= s.until,
-    );
+    const local = file.binding(t);
     if (local) return [{ file, symbol: local }];
   }
   const imported = proof && !qualifier ? file.imports.get(t.name) : undefined;
@@ -223,7 +330,7 @@ function references(p: ReferenceParams) {
     t = word(file, p.position);
   if (!t) return [];
   const results = [];
-  const local = file.locals.findLast((s) => s.name === t.name && s.from <= t.at && t.at <= s.until);
+  const local = file.binding(t);
   const definitions = local ? [] : resolve(file, t);
   const target = definitions.length === 1 && !definitions[0].file.rt ? definitions[0] : null;
   for (const f of local ? [file] : files(file)) {
@@ -261,13 +368,8 @@ function references(p: ReferenceParams) {
             continue;
         }
       }
-      if (
-        local &&
-        (token.at < local.from ||
-          token.at > local.until ||
-          (!p.context.includeDeclaration && token.at === local.from))
-      )
-        continue;
+      if (f.binding(token) !== local) continue;
+      if (local && !p.context.includeDeclaration && token.at === local.from) continue;
       if (f.rt !== file.rt && !(f.rt ? f.inProof(token.at) : file.inProof(t.at))) continue;
       if (
         !p.context.includeDeclaration &&
@@ -280,29 +382,42 @@ function references(p: ReferenceParams) {
   return results;
 }
 
-connection.onRequest('proofline/impact', (p: TextDocumentPositionParams) => {
-  const file = active(p);
-  if (!file || companion) return [];
-  const g = graph(file);
-  const results = new Map<string, navigation.Destination>();
-  function add(item: navigation.Destination) {
-    results.set(item.uri + JSON.stringify(item.range.start), item);
-  }
-  const seen = new Set();
-  for (const ref of references({ ...p, context: { includeDeclaration: false } })) {
-    add({ ...ref, kind: 'use', label: 'reference' });
-    const f = g.files.find((f) => f.doc.uri === ref.uri);
-    if (!f?.rt) continue;
-    const at = f.doc.offsetAt(ref.range.start);
-    if (!f.inProof(at)) continue;
-    const owner = navigation.focus(g, f, at);
-    if (!owner || seen.has(owner)) continue;
-    seen.add(owner);
-    for (const item of navigation.related(g, f, at)) {
-      if (['proof', 'helper', 'invariant'].includes(item.kind)) add(item);
+connection.onRequest(
+  'proofline/impact',
+  (p: TextDocumentPositionParams & { transitive?: boolean }) => {
+    const file = active(p);
+    if (!file || companion) return [];
+    const g = graph(file);
+    if (p.transitive) {
+      const defs = resolve(file, word(file, p.position));
+      if (defs.length !== 1) return [];
+      const hit = defs[0];
+      return navigation.transitive(
+        g,
+        hit.file,
+        hit.file.doc.offsetAt(hit.symbol.selectionRange.start),
+      );
     }
-  }
-  return [...results.values()];
-});
+    const results = new Map<string, navigation.Destination>();
+    function add(item: navigation.Destination) {
+      results.set(item.uri + JSON.stringify(item.range.start), item);
+    }
+    const seen = new Set();
+    for (const ref of references({ ...p, context: { includeDeclaration: false } })) {
+      add({ ...ref, kind: 'use', label: 'reference' });
+      const f = g.files.find((f) => f.doc.uri === ref.uri);
+      if (!f?.rt) continue;
+      const at = f.doc.offsetAt(ref.range.start);
+      if (!f.inProof(at)) continue;
+      const owner = navigation.focus(g, f, at);
+      if (!owner || seen.has(owner)) continue;
+      seen.add(owner);
+      for (const item of navigation.related(g, f, at)) {
+        if (['proof', 'helper', 'invariant'].includes(item.kind)) add(item);
+      }
+    }
+    return [...results.values()];
+  },
+);
 documents.listen(connection);
 connection.listen();

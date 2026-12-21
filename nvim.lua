@@ -13,11 +13,12 @@ end
 
 local function commands(buf, id)
   local function register(name, filter)
-    vim.api.nvim_buf_create_user_command(buf, name, function()
+    vim.api.nvim_buf_create_user_command(buf, name, function(opts)
       local client = vim.lsp.get_client_by_id(id)
       if not client then return end
       local enc = client.offset_encoding
       local params = vim.lsp.util.make_position_params(0, enc)
+      if opts.bang then params.transitive = true end
       local method = name == 'RattleImpact' and 'proofline/impact' or 'proofline/related'
       client:request(method, params, function(err, items)
         if err then return vim.notify(err.message, vim.log.levels.ERROR) end
@@ -39,12 +40,25 @@ local function commands(buf, id)
           end,
         }, jump)
       end, buf)
-    end, { force = true })
+    end, { force = true, bang = name == 'RattleImpact' })
   end
   register('RattleRelated')
   register('RattleProof', { proof = true, helper = true })
   register('RattleInvariant', { invariant = true })
   register('RattleImpact')
+  for command, action in pairs({ RattleStatus = 'status', RattleCheck = 'check', RattleExpandMacro = 'expand', RattleCalls = 'calls' }) do
+    vim.api.nvim_buf_create_user_command(buf, command, function()
+      local client = vim.lsp.get_client_by_id(id)
+      if not client then return end
+      local params = vim.lsp.util.make_position_params(0, client.offset_encoding)
+      params.action = action
+      client:request('proofline/inspect', params, function(err, result)
+        if err then return vim.notify(err.message, vim.log.levels.ERROR) end
+        if vim.api.nvim_get_current_buf() ~= buf then return end
+        vim.lsp.util.open_floating_preview(vim.split(result, '\n'), 'rattle', { border = 'rounded' })
+      end, buf)
+    end, { force = true })
+  end
 end
 
 local group = vim.api.nvim_create_augroup('RattleLanguageTools', { clear = true })
@@ -70,12 +84,14 @@ vim.api.nvim_create_autocmd('FileType', {
         cmd_cwd = root,
         init_options = opts,
         capabilities = has_cmp and cmp.capabilities() or nil,
-        on_attach = ok and config.on_attach or nil,
+        on_attach = function(client, buffer)
+          if ok and config.on_attach then config.on_attach(client, buffer) end
+          if name == 'rattle_lsp' then commands(buffer, client.id) end
+        end,
       }, { bufnr = buf })
     end
     if native then start('antt', { antt, 'lsp' }) end
-    local id = start(native and 'antt_symbols' or 'rattle_lsp',
+    start(native and 'antt_symbols' or 'rattle_lsp',
       { 'node', dir .. '/dist/server.js' }, { companion = native })
-    if id and not native then commands(buf, id) end
   end,
 })

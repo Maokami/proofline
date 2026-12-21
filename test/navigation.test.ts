@@ -45,3 +45,138 @@ test('related follows renamed imports in a contract', () => {
     ),
   );
 });
+
+import { transitive } from '../navigation';
+import { dependents } from '../engine/host';
+
+test('impact enumerates shortest paths, stops at cycles and skips disconnected declarations', () => {
+  const edges = [[1, 2], [0, 2, 3], [3], [], []].map((v) => new Set(v));
+  assert.deepEqual(
+    [...dependents(0, edges)],
+    [
+      [0, 0],
+      [1, 0],
+      [2, 0],
+      [3, 1],
+    ],
+  );
+});
+test('spec dependency to contract to proof with a recursive spec', () => {
+  const spec = file('specs/Lib.antt', 'pub total : ℕ\ntotal = total\npub sum : ℕ\nsum = total');
+  const rt = file('src/lib.rt', 'fn check() ensures { specs.sum } {}');
+  const proof = file(
+    'proofs/Lib.antt',
+    'pub check : check-needs\ncheck = record { returns = λ known. refl }',
+  );
+  const paths = transitive(index([rt, proof, spec]), spec, 4).map((d) => d.label);
+  assert.ok(paths.includes('total → sum → check → returns'), paths.join(', '));
+});
+
+test('cross-file impact follows explicit Rattle imports, aliases and qualified calls', () => {
+  const helper = file('src/helper.rt', 'pub fn helper() {}');
+  const unrelated = file('src/unused.rt', 'pub fn helper() {}');
+  for (const [use, call] of [
+    ['use crate::helper::helper;', 'helper'],
+    ['use helper::{helper as h};', 'h'],
+    ['', 'crate::helper::helper'],
+  ]) {
+    const caller = file('src/lib.rt', use + '\nfn caller() { ' + call + '(); }');
+    const graph = index([helper, unrelated, caller]);
+    assert.equal(transitive(graph, helper, 7)[0]?.label, 'helper → caller');
+    assert.deepEqual(transitive(graph, unrelated, 7), []);
+  }
+});
+
+test('a parameter shadows an imported spec inside a contract', () => {
+  const spec = file('specs/Lib.antt', 'pub limit : ℕ');
+  const rt = file(
+    'src/lib.rt',
+    'ghost { from Rattle.demo.specs use limit }\nfn check(limit: u64) requires { limit > 0 } {}',
+  );
+  const graph = index([rt, spec]);
+  assert.deepEqual(transitive(graph, spec, 4), []);
+  assert.ok(!related(graph, rt, rt.text.indexOf('check')).some((i) => i.kind === 'spec'));
+});
+
+test('a module import after a function does not connect that function or its proof', () => {
+  const helper = file('src/helper.rt', 'pub fn helper() {}');
+  const rt = file(
+    'src/lib.rt',
+    'fn unrelated() {}\nuse crate::helper::helper;\nfn caller() { helper(); }',
+  );
+  const proof = file(
+    'proofs/Lib.antt',
+    'pub unrelated : unrelated-needs\nunrelated = record { returns = λ known. refl }',
+  );
+  const graph = index([rt, proof, helper]);
+  assert.deepEqual(
+    transitive(graph, helper, 7).map((item) => item.label),
+    ['helper → caller'],
+  );
+});
+
+test('imported values and types use the module path, including nested modules', () => {
+  for (const [declaration, name] of [
+    ['pub const LIMIT: u64 = 1;', 'LIMIT'],
+    ['pub static VALUE: u64 = 1;', 'VALUE'],
+    ['pub struct Token {}', 'Token'],
+    ['pub type Index = u64;', 'Index'],
+    ['pub enum Color { Red }', 'Color'],
+  ]) {
+    const helper = file('src/helper.rt', declaration);
+    const duplicate = file('src/other.rt', declaration);
+    const rt = file(
+      'src/lib.rt',
+      'const UNRELATED: u64 = 0;\nuse crate::helper::' + name + ';\nfn caller() { ' + name + '; }',
+    );
+    const graph = index([rt, duplicate, helper]);
+    assert.deepEqual(
+      transitive(graph, helper, declaration.indexOf(name)).map((item) => item.label),
+      [name + ' → caller'],
+    );
+    assert.deepEqual(transitive(graph, duplicate, declaration.indexOf(name)), []);
+  }
+  const rt = file(
+    'src/lib.rt',
+    'mod inner {\npub const LIMIT: u64 = 1;\n}\nfn caller() { crate::inner::LIMIT; }',
+  );
+  assert.deepEqual(
+    transitive(index([rt]), rt, rt.text.indexOf('LIMIT')).map((item) => item.label),
+    ['LIMIT → caller'],
+  );
+});
+
+test('imports and unqualified declarations stay in their own inline module', () => {
+  const one = file('src/one.rt', 'pub fn value() {}');
+  const two = file('src/two.rt', 'pub fn value() {}');
+  const rt = file(
+    'src/lib.rt',
+    [
+      'mod a {',
+      'use crate::one::value;',
+      'fn first() { value(); }',
+      '}',
+      'mod b {',
+      'fn value() {}',
+      'fn second() { value(); }',
+      '}',
+      'mod c {',
+      'use crate::two::value;',
+      'fn third() { value(); }',
+      '}',
+      'fn outside() {}',
+    ].join('\n'),
+  );
+  const graph = index([rt, one, two]);
+  for (const [source, expected] of [
+    [one, 'a::first'],
+    [rt, 'b::second'],
+    [two, 'c::third'],
+  ] as const) {
+    const start = source.text.indexOf('fn value') + 3;
+    assert.deepEqual(
+      transitive(graph, source, start).map((d) => d.label),
+      ['value → ' + expected],
+    );
+  }
+});

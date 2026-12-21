@@ -57,6 +57,17 @@ local function check()
   assert(#rt('references', 1, 30) == 3)
   picker('RattleRelated', 'specs.same')
   picker('RattleProof', 'returns')
+  local nested = edit(write('src/nested.rt', {
+    'fn shadow(x: u8) -> u8 {',
+    '  { let x = x; use_it(x); }',
+    '  x',
+    '}',
+  }), 'rattle_lsp')
+  assert(nested('definition', 1, 12)[1].range.start.line == 0)
+  assert(nested('definition', 1, 22)[1].range.start.line == 1)
+  assert(nested('definition', 2, 2)[1].range.start.line == 0)
+  assert(#nested('references', 0, 10) == 3)
+  assert(#nested('references', 1, 8) == 2)
   local answer = edit(answers, 'rattle_lsp')
   assert(answer('definition', 0, 10)[1].range.start.line == 0)
   assert(answer('hover', 0, 10).contents.value:find('fn id'))

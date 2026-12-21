@@ -33,3 +33,40 @@ cmp "$work/proofline.wasm" engine/proofline.wasm
 ```
 
 The [build script](../tools/build-engine.sh) pins the [Rattle revision](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56), checks hashes of the third-party [rattleup](https://github.com/mikamika06/rattleup) distribution and compiler, and builds the [rattle-wasm backend](https://github.com/mikamika06/rattle-wasm/tree/eddf482896cb6552ec5566c951a60f856d181f8c). It trusts the supplied toolchain and library artifacts. The WebAssembly path is a separate compilation. CI compares native and Wasm answers with expected results and compares the rebuilt module byte for byte with the shipped file. These checks provide regression evidence only. No end-to-end correctness theorem is claimed.
+
+## Compiler session
+
+On Linux x86-64, run the engine build above, then run the following with Cargo installed.
+
+```sh
+bash tools/build-driver.sh "$work"
+PROOFLINE_DRIVER="$work/proofline-driver" nvim src/lib.rt
+```
+
+The build reads the pinned compiler's Bazel library lists and generates the assembly table with AnTT. The driver uses `--unproved`. It holds an incremental upstream `Session` over a memory filesystem. The host serializes checks, sends changed files and removals under `src/`, normalizes CRLF and rejects stale replies. The source index's size and nesting limits apply. Compiler diagnostics use byte spans, translated to UTF-16 for Neovim. A check does not verify AnTT obligations.
+
+For a small source dependency, use an executable wrapper such as the following. List dependencies first, in build order. Their exported interfaces and layouts are read once at startup. Restart the client after changing them. Use only trusted paths. The adapter never reads driver commands from the workspace.
+
+```sh
+#!/bin/sh
+exec /absolute/path/proofline-driver helper=/absolute/path/helper/src/lib.rt
+```
+
+The active crate is named `app`. All listed dependencies are visible to it. Calls through a trait identify the trait method, without selecting a concrete implementation. Indirect calls, nested expansion mapping, build features, generated sources and automatic standard library imports remain outside this adapter.
+
+### Mac with Docker
+
+Use the Linux binary from a successful matching engine CI run or your own build. With a running Docker daemon that supports Linux amd64, run the following from the Proofline checkout.
+
+```sh
+docker pull --platform linux/amd64 debian:bookworm-slim
+export PROOFLINE_LINUX_BINARY=/absolute/path/proofline-driver
+chmod +x "$PROOFLINE_LINUX_BINARY"
+export PROOFLINE_DRIVER="$PWD/tools/driver-docker.sh"
+```
+
+The wrapper mounts only the executable, read-only, and disables networking. Each client starts its container on the first explicit compiler request. No workspace directory is mounted. This wrapper supports the active crate alone.
+
+## Impact proof boundary
+
+The TypeScript index builds edges from source positions and import paths. The Rattle guest traverses them breadth first. The host accepts a parent only if it has already been reached and the edge exists. AnTT's `extend` proves that this step preserves reachability. It does not establish completeness of the index, correctness of macro expansion or equivalence of the implementation to the model.
