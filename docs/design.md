@@ -2,7 +2,7 @@
 
 ## Decision
 
-Ship the cross-language resolver as [Rattle source](../engine/src/main.rt) and a matching WebAssembly module. Keep one Node process for JSON-RPC, incremental text sync, indexing, UTF-16 source ranges and Neovim requests. This lets Apple Silicon users run the same resolver without installing the Linux compiler. Keep upstream AnTT in charge of standalone project diagnostics.
+Ship the cross-language resolver as [Rattle source](../engine/src/main.rt) and a matching WebAssembly module. Keep one Node process running the TypeScript host for JSON-RPC, incremental text sync, indexing, UTF-16 source ranges and Neovim requests. This lets Apple Silicon users run the same resolver without installing the Linux compiler. Keep upstream AnTT in charge of standalone project diagnostics.
 
 ## A query from end to end
 
@@ -11,7 +11,7 @@ Ship the cross-language resolver as [Rattle source](../engine/src/main.rt) and a
 3. Inside that proof, Rattle classifies `overflow_add-total` as an addition to `total`. The host searches the associated function for a single matching compound assignment. Two matching statements give no inferred jump. Invariant lookup similarly scopes fields to the associated given record. Proof fields are recognized from simple lambda assignments.
 4. Standard definition and hover expose inferred origins. The custom requests `proofline/related` and `proofline/impact` take TextDocumentPositionParams and return Location arrays extended with `kind` and `label`. The latter follows direct references into Rattle contracts and lists the corresponding proof candidates. It does not traverse a call graph.
 
-The [host](../engine/host.js) exposes byte streams for batches of tab-separated names and a few runtime operations. The guest has no workspace handle. The host invalidates its graph when a scanned document changes. The source index is bounded and lexical. Missing files, different compiler naming rules and shadowing can all affect results.
+The [host](../engine/host.ts) exposes byte streams for batches of tab-separated names and a few runtime operations. The guest has no workspace handle. The host invalidates its graph when a scanned document changes. The source index is bounded and lexical. Missing files, different compiler naming rules and shadowing can all affect results.
 
 ## What is checked
 
@@ -26,6 +26,7 @@ ANTT_ROOT=../rattle/antt ANTT_BIN=antt bash tools/check-spec.sh
 On x86-64 Linux with Node, git, curl, zstd and standard build tools, use an empty directory.
 
 ```sh
+npm ci --ignore-scripts --include=dev && npm run build
 work=$(mktemp -d)
 bash tools/build-engine.sh "$work"
 cmp "$work/proofline.wasm" engine/proofline.wasm

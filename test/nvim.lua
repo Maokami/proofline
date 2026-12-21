@@ -72,6 +72,24 @@ local function check()
   diagnostic(rb, true)
   vim.api.nvim_buf_set_lines(rb, 2, 3, false, { '{ x }' })
   diagnostic(rb, false)
+  write('aliases/BUILD.bazel', {})
+  write('aliases/specs/Lib.antt', { 'pub slot : ℕ' })
+  write('aliases/specs/Other.antt', { 'pub slot : ℕ' })
+  local aliases = write('aliases/src/lib.rt', {
+    'ghost { from Rattle.demo.specs.Lib use slot as word };',
+    'ghost { from Rattle.demo.specs.Other use slot };',
+    'fn check() ensures { word ≡ slot } {}',
+  })
+  local alias = edit(aliases, 'rattle_lsp')
+  local uses = alias('references', 2, 22)
+  local count = 0
+  for _, use in ipairs(uses) do
+    if use.range.start.line == 2 then
+      assert(use.range.start.character == 21, vim.inspect(use))
+      count = count + 1
+    end
+  end
+  assert(count == 1, vim.inspect(uses))
   print('Rattle and embedded AnTT passed')
   if vim.env.TEST_ANTT == '1' then
     write('demo/antt-project.json', { '{"name":"demo"}' })

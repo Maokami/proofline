@@ -1,7 +1,6 @@
-'use strict';
-const assert = require('node:assert/strict');
-const { execFileSync } = require('node:child_process');
-const { load } = require('../engine/host');
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { load } from '../engine/host';
 const cases = new Map([
   ['impl-Node-sum-at-sum-requires\timpl-Node-sum', '12\timpl-Node-sum'],
   ['@step\toverflow_add-total', '+\ttotal'],

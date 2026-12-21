@@ -1,9 +1,10 @@
 {
   "name": "proofline",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Proofline • Navigate Rattle contracts and AnTT proofs in Neovim",
   "scripts": {
-    "test": "node --test && node tools/parity.js engine/proofline.wasm"
+    "test": "npm run build && node --test dist/test/*.test.js && node dist/tools/parity.js engine/proofline.wasm",
+    "build": "tsc -p tsconfig.json"
   },
   "type": "commonjs",
   "dependencies": {
@@ -19,5 +20,9 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Maokami/proofline.git"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "typescript": "^5.9.3"
   }
 }

@@ -1,20 +1,16 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { TextDocument } = require('vscode-languageserver-textdocument');
-const { scan } = require('../language');
-const { index, related, origin } = require('../navigation');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { TextDocument } from 'vscode-languageserver-textdocument';
+import { scan } from '../language';
+import { index, related, origin } from '../navigation';
 
-function file(path, text) {
+function file(path: string, text: string) {
   return scan(
     TextDocument.create('file:///crate/' + path, path.endsWith('.rt') ? 'rattle' : 'antt', 1, text),
   );
 }
-function lookup(graph, proof, name) {
-  return origin(
-    graph,
-    proof,
-    [...proof.tokens()].find((t) => t.name === name),
-  );
+function lookup(graph: ReturnType<typeof index>, proof: ReturnType<typeof scan>, name: string) {
+  return origin(graph, proof, [...proof.tokens()].find((t) => t.name === name)!);
 }
 test('colliding owners never select the last indexed definition', () => {
   const proof = file('proofs/Lib.antt', 'pub sum : sum-needs');

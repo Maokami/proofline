@@ -3,13 +3,13 @@
 [![CI](https://github.com/Maokami/proofline/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Maokami/proofline/actions/workflows/ci.yml)
 [![Proofline engine](https://github.com/Maokami/proofline/actions/workflows/engine.yml/badge.svg?branch=main)](https://github.com/Maokami/proofline/actions/workflows/engine.yml)
 
-**v0.2.0 preview** · [Install](#install) · [Try it](#try-it) · [Design and proofs](docs/design.md) · [Limits](#limits)
+**v0.2.1 preview** · [Install](#install) · [Try it](#try-it) · [Design and proofs](docs/design.md) · [Limits](#limits)
 
 ![Proofline. Jump from overflow_add-total in the AnTT proof to the addition in Rattle.](docs/social-preview.png)
 
 Which addition does this proof discharge? Where is the invariant used by this loop? Proofline connects a Rattle function, its contract and the AnTT files that explain it.
 
-The [resolver is written in Rattle](engine/src/main.rt). Its [AnTT specification](engine/specs/Lib.antt) explains why two matching owners must stay ambiguous, even when a third candidate appears. The Node.js language server runs the bundled WebAssembly module. You can use it without building Rattle.
+The [resolver is written in Rattle](engine/src/main.rt). Its [AnTT specification](engine/specs/Lib.antt) explains why two matching owners must stay ambiguous, even when a third candidate appears. The TypeScript language server uses Node.js to run the bundled WebAssembly module. You can use it without building Rattle.
 
 ## Follow a proof
 
@@ -56,8 +56,9 @@ Add this plugin spec to your [lazy.nvim](https://github.com/folke/lazy.nvim) con
 ```lua
 {
   "Maokami/proofline",
+  tag = "v0.2.1",
   ft = { "rattle", "antt" },
-  build = "npm ci --ignore-scripts",
+  build = "npm ci --ignore-scripts --include=dev && npm run build",
 }
 ```
 
@@ -66,9 +67,9 @@ Filetype detection loads before the plugin, so opening a `.rt` or `.antt` file s
 ### Manual installation
 
 ```sh
-git clone https://github.com/Maokami/proofline.git ~/projects/proofline
+git clone --branch v0.2.1 https://github.com/Maokami/proofline.git ~/projects/proofline
 cd ~/projects/proofline
-npm ci --ignore-scripts
+npm ci --ignore-scripts --include=dev && npm run build
 ```
 
 Create `~/.config/nvim/plugin/rattle-lsp.lua` with the following line. Adjust the path if you cloned elsewhere.
@@ -89,7 +90,7 @@ CARGO_TARGET_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/rattle-lsp/target" \
   cargo build --locked -j 2 -p antt
 ```
 
-The last command uses the upstream dev profile and the fallback executable path in nvim.lua. No Rattle compiler build is needed for source navigation. Use `node server.js` directly for other clients, with a crate root URI and language IDs `rattle` and `antt`.
+The last command uses the upstream dev profile and the fallback executable path in nvim.lua. No Rattle compiler build is needed for source navigation. Use `node dist/server.js` directly for other clients, with a crate root URI and language IDs `rattle` and `antt`.
 
 ## Try it
 

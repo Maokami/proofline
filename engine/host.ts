@@ -1,26 +1,26 @@
-'use strict';
+import { join } from 'node:path';
 
-const fs = require('node:fs');
+import fs from 'node:fs';
 
 // The guest sees a single in-memory request batch, never the workspace or host environment.
-function load(path) {
+export function load(path: string) {
   const module = new WebAssembly.Module(fs.readFileSync(path));
-  return function run(input) {
-    let memory,
+  return function run(input: string) {
+    let memory: WebAssembly.Memory,
       offset = 0;
-    const output = [];
+    const output: Buffer[] = [];
     const bytes = Buffer.from(input);
-    function view(pointer, length) {
+    function view(pointer: bigint, length: bigint) {
       return new Uint8Array(memory.buffer, Number(pointer & 0xffffffffn), Number(length));
     }
-    function read(fd, ptr, size) {
+    function read(fd: bigint, ptr: bigint, size: bigint) {
       if (fd !== 0n) return -9n;
       const chunk = bytes.subarray(offset, offset + Number(size));
       view(ptr, size).set(chunk);
       offset += chunk.length;
       return BigInt(chunk.length);
     }
-    function write(fd, ptr, size) {
+    function write(fd: bigint, ptr: bigint, size: bigint) {
       if (fd !== 1n) return -9n;
       output.push(Buffer.from(view(ptr, size)));
       return size;
@@ -33,10 +33,10 @@ function load(path) {
       },
     };
     const rattle = {
-      remainder(a, b) {
+      remainder(a: bigint, b: bigint) {
         return a % b;
       },
-      abort(kind) {
+      abort(kind: number) {
         throw new Error('Rattle abort ' + kind);
       },
       trap() {
@@ -44,22 +44,22 @@ function load(path) {
       },
     };
     const { exports } = new WebAssembly.Instance(module, { sys, rattle });
+    if (!(exports.memory instanceof WebAssembly.Memory) || typeof exports._start !== 'function')
+      throw new Error('Invalid resolver exports');
     memory = exports.memory;
-    exports.rattle_init?.();
+    if (typeof exports.rattle_init === 'function') exports.rattle_init();
     const status = exports._start();
     if (status || offset !== bytes.length) throw new Error('Incomplete resolver batch');
     return Buffer.concat(output).toString('utf8');
   };
 }
 
-module.exports = { load };
-
-let run;
-function batch(records) {
-  run ??= load(require('node:path').join(__dirname, 'proofline.wasm'));
+let runner: ReturnType<typeof load> | undefined;
+function batch(records: string[][]) {
+  const run = (runner ??= load(join(__dirname, '../../engine/proofline.wasm')));
   if (!records.length) return [];
   let buffer = '';
-  const lines = [];
+  const lines: string[] = [];
   function flush() {
     const output = run(buffer);
     if (!output.endsWith('\n')) throw new Error('Truncated Proofline response');
@@ -77,22 +77,27 @@ function batch(records) {
   return lines;
 }
 
-module.exports.paths = (paths) => batch(paths.map((path) => ['@path', path]));
-module.exports.match = (queries, candidates) => {
-  const buckets = new Map();
+export const paths = (paths: string[]) => batch(paths.map((path) => ['@path', path]));
+export const match = (queries: string[], candidates: string[]) => {
+  const buckets = new Map<string, string[]>();
   for (const name of candidates) {
     const key = name.split(/[-.]/)[0];
-    if (!buckets.has(key)) buckets.set(key, []);
-    buckets.get(key).push(name);
+    const bucket = buckets.get(key);
+    if (bucket) bucket.push(name);
+    else buckets.set(key, [name]);
   }
   const rows = queries.map((q) => {
     const bucket = buckets.get(q.split(/[-.]/)[0]) || [];
     return [q, ...bucket.filter((name) => q.startsWith(name)), ''];
   });
-  return batch(rows).map((line) => {
-    const [kind, name] = line.split('\t');
-    return { kind: Number(kind), name };
+  return batch(rows).map((line, i) => {
+    const [code, name] = line.split('\t');
+    const kind = Number(code);
+    if (kind === 0 || kind === 255) return { kind, name: undefined };
+    if (!Number.isInteger(kind) || kind < 1 || kind > 12 || !name || !rows[i].includes(name, 1))
+      throw new Error('Invalid Proofline match');
+    return { kind, name };
   });
 };
 
-module.exports.step = (name) => batch([['@step', name]])[0].split('\t');
+export const step = (name: string) => batch([['@step', name]])[0].split('\t');

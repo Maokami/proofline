@@ -1,9 +1,9 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { TextDocument } = require('vscode-languageserver-textdocument');
-const { scan, complete } = require('../language');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { TextDocument } from 'vscode-languageserver-textdocument';
+import { scan, complete } from '../language';
 
-function parse(text, lang = 'rattle') {
+function parse(text: string, lang = 'rattle') {
   return scan(TextDocument.create('file:///test', lang, 1, text));
 }
 test('declarations ignore comments, strings, raw strings and character literals', () => {
@@ -24,7 +24,7 @@ test('declarations ignore comments, strings, raw strings and character literals'
 test('local parameter spans and contract completions', () => {
   const f = parse('fn inc(mut x: u8) -> u8\n ensures { result ≡ x + 1 }\n{ x+1 }');
   assert.equal(f.locals[0].selectionRange.start.character, 11);
-  const labels = (at) => complete(f, at, []).map((c) => c.label);
+  const labels = (at: number) => complete(f, at, []).map((c) => c.label);
   assert(labels(f.text.indexOf('result')).includes('x'));
   assert(labels(f.text.indexOf('result')).includes('omega'));
   assert(!labels(f.text.indexOf('x+1')).includes('omega'));
@@ -60,7 +60,8 @@ test('ghost import aliases and module paths', () => {
 });
 test('completion replaces the full backslash prefix', () => {
   const f = parse('f : ℕ \\to', 'antt');
-  const edit = complete(f, f.text.length, []).find((c) => c.label === '\\to').textEdit;
+  const edit = complete(f, f.text.length, []).find((c) => c.label === '\\to')?.textEdit;
+  assert.ok(edit);
   assert.equal(edit.newText, '→');
   assert.equal(f.doc.getText(edit.range), '\\to');
 });

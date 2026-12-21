@@ -1,21 +1,25 @@
-'use strict';
-const fs = require('node:fs');
-const path = require('node:path');
-const { URI } = require('vscode-uri');
-const {
-  createConnection,
-  TextDocuments,
-  TextDocumentSyncKind,
-} = require('vscode-languageserver/node');
-const { TextDocument } = require('vscode-languageserver-textdocument');
-const navigation = require('./navigation');
-const { scan, complete, docs } = require('./language');
+import type { Source, Token, Hit } from './language';
+import type {
+  Position,
+  ReferenceParams,
+  TextDocumentPositionParams,
+  TextDocumentIdentifier,
+} from 'vscode-languageserver/node';
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { URI } from 'vscode-uri';
+import { createConnection, TextDocuments, TextDocumentSyncKind } from 'vscode-languageserver/node';
+import { TextDocument } from 'vscode-languageserver-textdocument';
+import * as navigation from './navigation';
+import { scan, complete, docs } from './language';
 
 const connection = createConnection(process.stdin, process.stdout);
 const documents = new TextDocuments(TextDocument);
-const opened = new Map(),
-  disk = new Map();
-let root, companion;
+const opened = new Map<string, Source>(),
+  disk = new Map<string, { file: Source; stamp: string }>();
+let root: string | null | undefined,
+  companion = false;
 
 connection.onInitialize((params) => {
   root = params.rootUri && URI.parse(params.rootUri).fsPath;
@@ -50,7 +54,7 @@ documents.onDidClose(({ document }) => {
 });
 
 // Bound disk reads to the current crate. Open buffers always win over disk.
-function* sources(dir, depth = 0) {
+function* sources(dir: string, depth = 0): Generator<string> {
   let entries;
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -74,7 +78,7 @@ function* sources(dir, depth = 0) {
   }
 }
 
-function* files(current) {
+function* files(current?: Source) {
   if (current) yield current;
   for (const f of opened.values()) if (f !== current) yield f;
   if (!root || companion || root === path.parse(root).root) return;
@@ -94,19 +98,23 @@ function* files(current) {
         const doc = TextDocument.create(uri, lang, 0, fs.readFileSync(name, 'utf8'));
         disk.set(uri, { stamp, file: scan(doc) });
       }
-      yield disk.get(uri).file;
+      yield disk.get(uri)!.file;
     } catch {
       /* A file can disappear between listing and reading. */
     }
   }
 }
 
-function* symbols(current) {
+function* symbols(current?: Source) {
   for (const file of files(current)) for (const symbol of file.symbols) yield { file, symbol };
 }
-const location = ({ file, symbol }) => ({ uri: file.doc.uri, range: symbol.selectionRange });
-const active = (p) => opened.get(p.textDocument.uri);
-function word(file, position) {
+const location = ({ file, symbol }: Hit) => ({ uri: file.doc.uri, range: symbol.selectionRange });
+function active(p: { textDocument: TextDocumentIdentifier }) {
+  const file = opened.get(p.textDocument.uri);
+  if (!file) throw new Error('Document is not open');
+  return file;
+}
+function word(file: Source, position: Position) {
   const i = file.doc.offsetAt(position);
   for (const t of file.tokens()) {
     if (t.at > i) return;
@@ -114,33 +122,33 @@ function word(file, position) {
   }
 }
 
-let cached;
-function graph(file) {
+let cached: navigation.Graph | undefined;
+function graph(file: Source) {
   const all = [...files(file)].sort((a, b) => a.doc.uri.localeCompare(b.doc.uri));
   if (
     !cached ||
     cached.files.length !== all.length ||
-    !all.every((f, i) => cached.files[i] === f)
+    !all.every((f, i) => cached!.files[i] === f)
   ) {
     cached = navigation.index(all);
   }
   return cached;
 }
 
-function origin(file, t) {
+function origin(file: Source, t?: Token) {
   if (!t || file.rt || !file.doc.uri.includes('/proofs/')) return [];
   if (!/^(invariant|loop-|overflow_|[\w-]+-(needs|given|goal|requires|size|by_hand)$)/.test(t.name))
     return [];
   return navigation.origin(graph(file), file, t);
 }
 
-connection.onRequest('proofline/related', (p) => {
+connection.onRequest('proofline/related', (p: TextDocumentPositionParams) => {
   const file = active(p);
   if (!file || companion) return [];
   return navigation.related(graph(file), file, file.doc.offsetAt(p.position));
 });
 
-function resolve(file, t) {
+function resolve(file: Source, t?: Token): Hit[] {
   if (!t) return [];
   const qualifier = file.text.slice(0, t.at).match(/(\w+)\.$/)?.[1];
   const proof = file.inProof(t.at);
@@ -150,8 +158,8 @@ function resolve(file, t) {
     );
     if (local) return [{ file, symbol: local }];
   }
-  const imported = proof && !qualifier && file.imports.get(t.name);
-  const spec = proof && (file.modules.get(qualifier) || imported?.path);
+  const imported = proof && !qualifier ? file.imports.get(t.name) : undefined;
+  const spec = proof && ((qualifier && file.modules.get(qualifier)) || imported?.path);
   const name = imported?.name || t.name;
   const matches = [];
   for (const candidate of symbols(file)) {
@@ -192,6 +200,7 @@ connection.onHover((p) => {
   if (targets.length) {
     const dest = targets[0];
     const target = graph(file).files.find((f) => f.doc.uri === dest.uri);
+    if (!target) return null;
     const line = dest.range.start.line;
     const source = target.doc
       .getText({ start: { line, character: 0 }, end: { line: line + 1, character: 0 } })
@@ -206,7 +215,7 @@ connection.onHover((p) => {
   return value ? { contents: { kind: 'plaintext', value }, range: t.range } : null;
 });
 connection.onReferences(references);
-function references(p) {
+function references(p: ReferenceParams) {
   const file = active(p),
     t = word(file, p.position);
   if (!t) return [];
@@ -231,12 +240,23 @@ function references(p) {
       if (!names.has(token.name)) continue;
       if (target) {
         const qualifier = f.text.slice(0, token.at).match(/(\w+)\.$/)?.[1];
-        if (
-          qualifier &&
-          (!f.modules.has(qualifier) || !target.file.doc.uri.endsWith(f.modules.get(qualifier)))
-        )
-          continue;
-        if (!qualifier && target.file !== f && !f.imports.has(token.name)) continue;
+        if (qualifier) {
+          const modulePath = f.modules.get(qualifier);
+          if (
+            !modulePath ||
+            token.name !== target.symbol.name ||
+            !target.file.doc.uri.endsWith(modulePath)
+          )
+            continue;
+        } else if (target.file !== f) {
+          const imported = f.imports.get(token.name);
+          if (
+            !imported ||
+            imported.name !== target.symbol.name ||
+            !target.file.doc.uri.endsWith(imported.path)
+          )
+            continue;
+        }
       }
       if (
         local &&
@@ -257,12 +277,12 @@ function references(p) {
   return results;
 }
 
-connection.onRequest('proofline/impact', (p) => {
+connection.onRequest('proofline/impact', (p: TextDocumentPositionParams) => {
   const file = active(p);
   if (!file || companion) return [];
   const g = graph(file);
-  const results = new Map();
-  function add(item) {
+  const results = new Map<string, navigation.Destination>();
+  function add(item: navigation.Destination) {
     results.set(item.uri + JSON.stringify(item.range.start), item);
   }
   const seen = new Set();

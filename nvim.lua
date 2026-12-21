@@ -75,7 +75,7 @@ vim.api.nvim_create_autocmd('FileType', {
     end
     if native then start('antt', { antt, 'lsp' }) end
     local id = start(native and 'antt_symbols' or 'rattle_lsp',
-      { 'node', dir .. '/server.js' }, { companion = native })
+      { 'node', dir .. '/dist/server.js' }, { companion = native })
     if id and not native then commands(buf, id) end
   end,
 })
