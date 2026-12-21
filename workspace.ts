@@ -43,11 +43,12 @@ export function dependencies(
     }
   }
   function visit(dir: string, requested?: string) {
-    if (active.has(dir)) throw Error('Cyclic source dependency');
-    if (seen.has(dir)) return;
+    const id = dir + ':' + (requested ?? '');
+    if (active.has(id)) throw Error('Cyclic source dependency');
+    if (seen.has(id)) return;
     if (seen.size >= 64) throw Error('Dependency crate limit');
-    active.add(dir);
-    seen.add(dir);
+    active.add(id);
+    seen.add(id);
     const build = ['BUILD.bazel', 'BUILD']
       .map((n) => path.join(dir, n))
       .find((p) => fs.existsSync(p));
@@ -79,7 +80,7 @@ export function dependencies(
       if (!/^\w+$/.test(name)) throw Error('Invalid crate name');
       visit(path.join(base, match[1]), name);
     }
-    active.delete(dir);
+    active.delete(id);
     if (requested) {
       if (crates.has(requested)) throw Error('Duplicate crate name ' + requested);
       crates.add(requested);

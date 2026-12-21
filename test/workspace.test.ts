@@ -27,6 +27,17 @@ test('source dependencies follow literal local labels in build order within the 
     ['deps/other/src/lib.rt', 'deps/lib/src/lib.rt'],
   );
   assert.equal(dependencies(app, join(base, 'lib')).size, 0);
+  build('shared', []);
+  writeFileSync(
+    join(base, 'shared/BUILD.bazel'),
+    'rattle_library(name = "first")\nrattle_library(name = "second")',
+  );
+  build('app', ['//shared:first', '//shared:second']);
+  assert.deepEqual(
+    [...dependencies(app, base).keys()],
+    ['deps/first/src/lib.rt', 'deps/second/src/lib.rt'],
+  );
+  build('app', ['//lib']);
   build('other', ['//lib']);
   assert.throws(() => dependencies(app, base), /Cyclic/);
   build('other', []);
