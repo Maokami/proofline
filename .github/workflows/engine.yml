@@ -26,9 +26,14 @@ jobs:
           path: ${{ runner.temp }}/build/proofline.wasm
           if-no-files-found: error
       - run: cmp "$RUNNER_TEMP/build/proofline.wasm" engine/proofline.wasm
-      - uses: actions/cache@$(gh api repos/actions/cache/commits/v4 --jq .sha)
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        id: listing
         with:
           path: ${{ runner.temp }}/build/listing.rt
           key: listing-3237c1496-v1
-          save-always: true
       - run: bash tools/build-driver.sh "$RUNNER_TEMP/build"
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        if: always() && hashFiles('tools/build-driver.sh') != '' && steps.listing.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/build/listing.rt
+          key: listing-3237c1496-v1
