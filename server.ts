@@ -11,6 +11,7 @@ import path from 'node:path';
 import { URI } from 'vscode-uri';
 import { createConnection, TextDocuments, TextDocumentSyncKind } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
+import { Compiler, snapshot } from './compiler';
 import * as navigation from './navigation';
 import { scan, complete, docs } from './language';
 
@@ -134,6 +135,66 @@ function graph(file: Source) {
   }
   return cached;
 }
+
+const executable = process.env.PROOFLINE_DRIVER;
+const compiler = executable && path.isAbsolute(executable) ? new Compiler(executable) : undefined;
+connection.onShutdown(() => compiler?.stop());
+process.on('exit', () => compiler?.stop());
+
+connection.onRequest(
+  'proofline/inspect',
+  async (p: TextDocumentPositionParams & { action: string }) => {
+    const file = active(p);
+    const status = compiler
+      ? 'Linux compiler configured (single crate, no dependencies)'
+      : 'portable only · set PROOFLINE_DRIVER to an absolute executable path for compiler checks';
+    if (p.action === 'status' || !root || companion || !compiler) return status;
+    const before = graph(file);
+    const input = snapshot(root, before.files);
+    const name = path.relative(root, URI.parse(file.doc.uri).fsPath);
+    const source = input.get(name);
+    if (source === undefined) return 'Open a Rattle file under src/';
+    try {
+      const rows = await compiler.check(input);
+      if (opened.get(file.doc.uri) !== file || graph(file) !== before)
+        return 'Source changed · retry';
+      const outcome = rows.pop();
+      if (outcome !== 'ok') return [outcome, ...rows].join('\n');
+      if (p.action === 'check')
+        return (
+          'Compiler check passed · ' +
+          rows.filter((r) => r.startsWith('fn\t')).length +
+          ' functions'
+        );
+      const byte = Buffer.byteLength(
+        file.doc.getText().slice(0, file.doc.offsetAt(p.position)).replaceAll('\r\n', '\n'),
+      );
+      const bodies = rows
+        .filter((r) => r.startsWith('body\t' + name + '\t'))
+        .map((r) => r.split('\t'));
+      for (const row of rows) {
+        const [kind, path, start, len, value] = row.split('\t');
+        if (path !== name || byte < Number(start) || byte >= Number(start) + Number(len)) continue;
+        const expansion =
+          kind === 'expand'
+            ? value
+            : kind === 'fn'
+              ? bodies.find((b) => b[2] === start)?.[3]
+              : undefined;
+        if (expansion) {
+          try {
+            return JSON.parse(expansion);
+          } catch {
+            return expansion;
+          }
+        }
+      }
+      return 'No expansion at cursor · try the function name or macro invocation';
+    } catch (err) {
+      return 'Compiler unavailable · ' + String(err);
+    }
+  },
+);
 
 function origin(file: Source, t?: Token) {
   if (!t || file.rt || !file.doc.uri.includes('/proofs/')) return [];

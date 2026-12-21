@@ -46,6 +46,19 @@ local function commands(buf, id)
   register('RattleProof', { proof = true, helper = true })
   register('RattleInvariant', { invariant = true })
   register('RattleImpact')
+  for command, action in pairs({ RattleStatus = 'status', RattleCheck = 'check', RattleExpandMacro = 'expand' }) do
+    vim.api.nvim_buf_create_user_command(buf, command, function()
+      local client = vim.lsp.get_client_by_id(id)
+      if not client then return end
+      local params = vim.lsp.util.make_position_params(0, client.offset_encoding)
+      params.action = action
+      client:request('proofline/inspect', params, function(err, result)
+        if err then return vim.notify(err.message, vim.log.levels.ERROR) end
+        if vim.api.nvim_get_current_buf() ~= buf then return end
+        vim.lsp.util.open_floating_preview(vim.split(result, '\n'), 'rattle', { border = 'rounded' })
+      end, buf)
+    end, { force = true })
+  end
 end
 
 local group = vim.api.nvim_create_augroup('RattleLanguageTools', { clear = true })
