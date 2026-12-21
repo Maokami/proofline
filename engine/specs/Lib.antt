@@ -22,3 +22,17 @@ sticky n = grind
 
 pub associative : (a b c : ℕ) → merge (merge a b) c ≡ merge a (merge b c)
 associative a b c = grind
+
+-- A traversal may attach a fresh vertex only to an already reached parent.
+pub data Reach (edge : ℕ → ℕ → Type 0) (root : ℕ) : ℕ → Type 0 where
+  here : Reach edge root root
+  step : (u v : ℕ) → Reach edge root u → edge u v → Reach edge root v
+
+pub extend : (edge : ℕ → ℕ → Type 0) (root : ℕ) (seen : ℕ → Type 0)
+  → ((n : ℕ) → seen n → Reach edge root n)
+  → (parent child : ℕ) → seen parent → edge parent child → Reach edge root child
+extend edge root seen sound parent child known link =
+  step parent child (sound parent known) link
+
+pub collision-stays : (a b c : ℕ) → a ≢ 0 → b ≢ 0 → merge a (merge b c) ≡ 255
+collision-stays a b c ha hb = grind
