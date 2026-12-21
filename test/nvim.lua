@@ -72,6 +72,34 @@ local function check()
   diagnostic(rb, true)
   vim.api.nvim_buf_set_lines(rb, 2, 3, false, { '{ x }' })
   diagnostic(rb, false)
+  write('labels/BUILD.bazel', {})
+  local labeled = write('labels/src/lib.rt', {
+    'fn walk(flag: bool) {',
+    "    'outer: while flag { break; }",
+    "    'inner: while flag { break; }",
+    '}',
+    'fn missing() {}',
+  })
+  local obligations = edit(write('labels/proofs/Lib.antt', {
+    'pub walk : walk-needs',
+    'walk = record {',
+    '  outer-init = λ known. refl;',
+    '  outer-preserved = λ known. refl;',
+    '  outer-smaller = λ known. refl;',
+    '}',
+    'pub invariants : walk-given',
+    'invariants = record {',
+    '  outer-measure = λ now. 0;',
+    '  missing-measure = λ now. 0;',
+    '}',
+  }), 'rattle_lsp')
+  for _, line in ipairs({ 2, 3, 4, 8 }) do
+    local hits = obligations('definition', line, 3)
+    assert(#hits == 1 and vim.uri_to_fname(hits[1].uri) == vim.uv.fs_realpath(labeled), vim.inspect(hits))
+    assert(hits[1].range.start.line == 1 and hits[1].range.start.character == 4)
+    assert(obligations('hover', line, 3).contents.value:find("'outer: while flag", 1, true))
+  end
+  assert(#obligations('definition', 9, 3) == 0)
   write('aliases/BUILD.bazel', {})
   write('aliases/specs/Lib.antt', { 'pub slot : ℕ' })
   write('aliases/specs/Other.antt', { 'pub slot : ℕ' })

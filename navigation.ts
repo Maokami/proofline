@@ -131,6 +131,8 @@ export function focus(graph: Graph, file: Source, at: number) {
   return graph.items.find((i) => i.file === file && i.at <= at && at < i.until)?.owner;
 }
 
+export const loopObligation = /^[\w-]+-(init|preserved|measure|smaller)$/;
+
 export function origin(graph: Graph, file: Source, token: Token) {
   const prefix = file.text.slice(0, token.at);
   const loop = prefix.match(/\bknown\.([\w-]+)\.$/)?.[1];
@@ -161,6 +163,7 @@ export function origin(graph: Graph, file: Source, token: Token) {
       return [];
     }
   }
+  if (loopObligation.test(token.name)) return [];
   const [match] = engine.match([token.name], graph.keys);
   const site = match.name && graph.byKey.get(match.name);
   return site ? [site.loc] : [];

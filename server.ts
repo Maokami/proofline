@@ -137,7 +137,10 @@ function graph(file: Source) {
 
 function origin(file: Source, t?: Token) {
   if (!t || file.rt || !file.doc.uri.includes('/proofs/')) return [];
-  if (!/^(invariant|loop-|overflow_|[\w-]+-(needs|given|goal|requires|size|by_hand)$)/.test(t.name))
+  if (
+    !/^(invariant|loop-|overflow_|[\w-]+-(needs|given|goal|requires|size|by_hand)$)/.test(t.name) &&
+    !navigation.loopObligation.test(t.name)
+  )
     return [];
   return navigation.origin(graph(file), file, t);
 }
