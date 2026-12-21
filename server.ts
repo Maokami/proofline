@@ -146,7 +146,7 @@ connection.onRequest(
   async (p: TextDocumentPositionParams & { action: string }) => {
     const file = active(p);
     const status = compiler
-      ? 'Linux compiler configured (single crate, no dependencies)'
+      ? 'Linux compiler configured · explicit checks'
       : 'portable only · set PROOFLINE_DRIVER to an absolute executable path for compiler checks';
     if (p.action === 'status' || !root || companion || !compiler) return status;
     const before = graph(file);
@@ -217,9 +217,7 @@ function resolve(file: Source, t?: Token): Hit[] {
   const qualifier = file.text.slice(0, t.at).match(/(\w+)\.$/)?.[1];
   const proof = file.inProof(t.at);
   if (!qualifier) {
-    const local = file.locals.findLast(
-      (s) => s.name === t.name && s.from <= t.at && t.at <= s.until,
-    );
+    const local = file.binding(t);
     if (local) return [{ file, symbol: local }];
   }
   const imported = proof && !qualifier ? file.imports.get(t.name) : undefined;
@@ -284,7 +282,7 @@ function references(p: ReferenceParams) {
     t = word(file, p.position);
   if (!t) return [];
   const results = [];
-  const local = file.locals.findLast((s) => s.name === t.name && s.from <= t.at && t.at <= s.until);
+  const local = file.binding(t);
   const definitions = local ? [] : resolve(file, t);
   const target = definitions.length === 1 && !definitions[0].file.rt ? definitions[0] : null;
   for (const f of local ? [file] : files(file)) {
@@ -322,13 +320,8 @@ function references(p: ReferenceParams) {
             continue;
         }
       }
-      if (
-        local &&
-        (token.at < local.from ||
-          token.at > local.until ||
-          (!p.context.includeDeclaration && token.at === local.from))
-      )
-        continue;
+      if (f.binding(token) !== local) continue;
+      if (local && !p.context.includeDeclaration && token.at === local.from) continue;
       if (f.rt !== file.rt && !(f.rt ? f.inProof(token.at) : file.inProof(t.at))) continue;
       if (
         !p.context.includeDeclaration &&

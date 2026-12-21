@@ -163,6 +163,7 @@ export function scan(doc: TextDocument) {
     functions = [],
     locals: (Pick<Declaration, 'name' | 'selectionRange' | 'detail' | 'kind'> & {
       from: number;
+      visible: number;
       until: number;
     })[] = [];
   for (const match of text.matchAll(rt ? rtDecl : proofDecl)) {
@@ -194,15 +195,28 @@ export function scan(doc: TextDocument) {
           name,
           selectionRange: range(at, name.length),
         });
+        const ends = [until];
+        let cursor = body + 1;
         const add = (m: RegExpExecArray, base: number) => {
           const pos = base + m.indices![1][0];
+          let visible = pos;
+          if (base === body) {
+            while (cursor < pos) {
+              if (text[cursor] === '{') ends.push(pairs.get(cursor) ?? until);
+              if (text[cursor] === '}' && ends.length > 1) ends.pop();
+              cursor++;
+            }
+            while (visible < ends.at(-1)! && text[visible] !== ';')
+              visible = (pairs.get(visible) ?? visible) + 1;
+          }
           locals.push({
             name: m[1],
             detail: m[0].trim().replace(/^, */, ''),
             kind: S.Variable,
             selectionRange: range(pos, m[1].length),
             from: pos,
-            until,
+            visible,
+            until: ends.at(-1)!,
           });
         };
         for (const m of text
@@ -258,6 +272,12 @@ export function scan(doc: TextDocument) {
     tokens,
     hidden,
     locals,
+    binding(t: Token) {
+      if (text[t.at - 1] === '.' || text.slice(t.at - 2, t.at) === '::') return;
+      return locals.findLast(
+        (s) => s.name === t.name && (t.at === s.from || (s.visible <= t.at && t.at <= s.until)),
+      );
+    },
     imports,
     modules,
     functions,
@@ -312,7 +332,7 @@ export function complete(file: Source, at: number, symbols: Iterable<Hit>) {
   }
   if (!spec) {
     for (const s of file.locals)
-      if (s.from <= at && at <= s.until)
+      if (s.visible <= at && at <= s.until)
         result.set(s.name, { label: s.name, detail: s.detail, kind: C.Variable });
     if (proof)
       for (const [label, item] of file.imports)
