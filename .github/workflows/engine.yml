@@ -2,6 +2,8 @@ name: Proofline engine
 on:
   push:
     paths: ['engine/**', 'tools/build-engine.sh', 'tools/parity.js', '.github/workflows/engine.yml']
+  pull_request:
+    paths: ["engine/**", "tools/build-engine.sh", "tools/parity.js", ".github/workflows/engine.yml"]
   workflow_dispatch:
 permissions:
   contents: read

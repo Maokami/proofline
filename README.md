@@ -1,7 +1,7 @@
 # Proofline · Rattle and AnTT for Neovim
 
-[![CI](https://github.com/Maokami/rattle-lsp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Maokami/rattle-lsp/actions/workflows/ci.yml)
-[![Proofline engine](https://github.com/Maokami/rattle-lsp/actions/workflows/engine.yml/badge.svg?branch=main)](https://github.com/Maokami/rattle-lsp/actions/workflows/engine.yml)
+[![CI](https://github.com/Maokami/proofline/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Maokami/proofline/actions/workflows/ci.yml)
+[![Proofline engine](https://github.com/Maokami/proofline/actions/workflows/engine.yml/badge.svg?branch=main)](https://github.com/Maokami/proofline/actions/workflows/engine.yml)
 
 **v0.2.0 preview** · [Install](#install) · [Try it](#try-it) · [Design and proofs](docs/design.md) · [Limits](#limits)
 
@@ -55,7 +55,7 @@ Add this plugin spec to your [lazy.nvim](https://github.com/folke/lazy.nvim) con
 
 ```lua
 {
-  "Maokami/rattle-lsp",
+  "Maokami/proofline",
   ft = { "rattle", "antt" },
   build = "npm ci --ignore-scripts",
 }
@@ -66,15 +66,15 @@ Filetype detection loads before the plugin, so opening a `.rt` or `.antt` file s
 ### Manual installation
 
 ```sh
-git clone https://github.com/Maokami/rattle-lsp.git ~/projects/rattle-lsp
-cd ~/projects/rattle-lsp
+git clone https://github.com/Maokami/proofline.git ~/projects/proofline
+cd ~/projects/proofline
 npm ci --ignore-scripts
 ```
 
 Create `~/.config/nvim/plugin/rattle-lsp.lua` with the following line. Adjust the path if you cloned elsewhere.
 
 ```lua
-dofile(vim.fn.expand("~/projects/rattle-lsp/nvim.lua"))
+dofile(vim.fn.expand("~/projects/proofline/nvim.lua"))
 ```
 
 Restart Neovim and open a `.rt` or `.antt` file. Run `:checkhealth vim.lsp` to see the attached clients.
