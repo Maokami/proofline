@@ -36,6 +36,30 @@ The [build script](../tools/build-engine.sh) pins the [Rattle revision](https://
 
 ## Compiler session
 
+Use the driver from the [matching preview](https://github.com/Maokami/proofline/releases/tag/v0.4.0). The following commands use GitHub CLI from the Proofline checkout. Stop if the checksum fails.
+
+```sh
+(
+  set -e
+  dest="$HOME/.local/share/rattle-lsp/drivers/v0.4.0"
+  mkdir -p "$dest"
+  cd "$dest"
+  gh release download v0.4.0 --repo Maokami/proofline \
+    --pattern proofline-driver-v0.4.0-linux-amd64.tar.gz --pattern SHA256SUMS
+  shasum -a 256 -c SHA256SUMS
+  tar -xzf proofline-driver-v0.4.0-linux-amd64.tar.gz
+)
+```
+
+On Linux x86-64 set these variables before starting Neovim. On macOS follow [the Docker steps](#mac-with-docker) instead. Neither setup installs the separate [goal toolchain](../README.md#compiler-goals).
+
+```sh
+export PROOFLINE_DRIVER="$HOME/.local/share/rattle-lsp/drivers/v0.4.0/proofline-driver"
+export PROOFLINE_STDLIB="$(dirname "$PROOFLINE_DRIVER")/stdlib"
+```
+
+### Build from source
+
 On Linux x86-64, run the engine build above, then run the following with Cargo installed.
 
 ```sh
@@ -60,11 +84,11 @@ Set `PROOFLINE_WORKSPACE` to a trusted absolute Bazel workspace root to load dep
 
 ### Mac with Docker
 
-Use the Linux binary from a successful matching engine CI run or your own build. With a running Docker daemon that supports Linux amd64, run the following from the Proofline checkout.
+Extract the driver as above or adjust the path for your own build. With a running Docker daemon that supports Linux amd64, run the following from the Proofline checkout.
 
 ```sh
 docker pull --platform linux/amd64 debian:bookworm-slim
-export PROOFLINE_LINUX_BINARY=/absolute/path/proofline-driver
+export PROOFLINE_LINUX_BINARY="$HOME/.local/share/rattle-lsp/drivers/v0.4.0/proofline-driver"
 chmod +x "$PROOFLINE_LINUX_BINARY"
 export PROOFLINE_DRIVER="$PWD/tools/driver-docker.sh"
 ```
