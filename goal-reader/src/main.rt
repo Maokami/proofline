@@ -1,14 +1,15 @@
 // A trial reports additions and withdrawals relative to the preceding goal.
 use std::io;
 
-fn label(text: &str) -> &str {
-    text.split_once(" : ").map_or(text, |(name, _)| name)
-}
+type Fact = (String, String);
 
-fn withdraw(facts: Vec<String>, names: &str) -> Vec<String> {
+#[total]
+fn withdraw(facts: Vec<Fact>, name: &str) -> Vec<Fact>
+    ensures { result ≡ specs.withdraw name.now facts }
+{
     let mut kept = Vec::new();
     for fact in facts {
-        if !names.split(", ").any(|name| name == label(&fact)) {
+        if fact.0.as_str() != name {
             kept.push(fact);
         }
     }
@@ -17,11 +18,28 @@ fn withdraw(facts: Vec<String>, names: &str) -> Vec<String> {
 
 #[unconfined]
 fn main() {
-    let mut facts: Vec<String> = Vec::new();
+    let mut facts: Vec<Fact> = Vec::new();
     let mut active = false;
     let mut last_fact = false;
+    let mut after_goal = false;
+    let mut in_hint = false;
     for input in io::stdin().lines() {
         let Ok(line) = input else { return; };
+        if after_goal {
+            if let Some(hint) = line.strip_prefix("      -- ") {
+                if !hint.starts_with("no longer known: ") {
+                    in_hint = hint.contains("does not follow") || hint.contains("the goal fails")
+                        || hint.starts_with("possible counterexample: ")
+                        || (in_hint && hint.starts_with("`") && hint.contains("` = `"));
+                    if in_hint {
+                        println!("hint\t{hint}");
+                    }
+                    continue;
+                }
+            }
+            after_goal = false;
+            in_hint = false;
+        }
         if line.starts_with("error: ") {
             facts.clear();
             active = line.contains("has goals that");
@@ -34,23 +52,26 @@ fn main() {
                 facts.clear();
                 last_fact = false;
             } else if let Some(names) = line.strip_prefix("      -- no longer known: ") {
-                facts = withdraw(facts, names);
+                for name in names.split(", ") { facts = withdraw(facts, name); }
                 last_fact = false;
             } else if let Some(text) = line.strip_prefix("    goal ") {
                 let Some((key, claim)) = text.split_once(" : ") else { continue; };
                 let Some((name, number)) = key.rsplit_once(", line ") else { continue; };
                 println!("goal\t{number}\t{name}\t{claim}");
-                for fact in &facts { println!("fact\t{fact}"); }
+                for (_, fact) in &facts { println!("fact\t{fact}"); }
+                after_goal = true;
                 last_fact = false;
             } else if let Some(text) = line.strip_prefix("      ") {
                 if last_fact && (text.starts_with("  ") || text.starts_with("| ") || text == "}") {
-                    if let Some(fact) = facts.last_mut() {
+                    if let Some((_, fact)) = facts.last_mut() {
                         fact.push_str(" ");
                         fact.push_str(text.trim_start());
                     }
-                } else if !text.starts_with("--") && !text.starts_with(' ') && text.contains(" : ") {
-                    facts = withdraw(facts, label(text));
-                    facts.push(String::from(text));
+                } else if !text.starts_with("--") && !text.starts_with(' ')
+                    && let Some((name, _)) = text.split_once(" : ")
+                {
+                    facts = withdraw(facts, name);
+                    facts.push((String::from(name), String::from(text)));
                     last_fact = true;
                 } else {
                     last_fact = false;

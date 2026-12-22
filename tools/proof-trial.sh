@@ -11,7 +11,7 @@ toolchain=$(realpath -e "$1")
 snapshot=$(realpath -e "$2")
 crate=$3 prefix=$4 mode=$5
 shift 5
-[[ $mode == generated || $mode == remaining ]] || fail "invalid mode"
+[[ $mode == generated || $mode == remaining || $mode == verify ]] || fail "invalid mode"
 [[ -n $prefix && $prefix != -* ]] || fail "invalid function prefix"
 declare -A seen=()
 for name in "$crate" "$@"; do
@@ -83,10 +83,17 @@ collect_specs "$app" --spec
 extra=("${specs[@]}")
 for file in "$app"/proofs/**/*.antt; do
   path=${file#"$app/proofs/"}
-  if [[ $mode == remaining || $path == Invariants.antt || $path == Invariants/* ]]; then
+  if [[ $mode != generated || $path == Invariants.antt || $path == Invariants/* ]]; then
     extra+=(--antt "$path=$file")
   fi
 done
 
+selection=()
+if [[ $mode != verify ]]; then
+  selection=(--trial --only "$prefix" --no-callees)
+fi
 "$tool" theorem --crate-name "$crate" --output "$tmp/$crate.theorem" \
-  "${base[@]}" "${extra[@]}" --trial --only "$prefix" --no-callees "$src"
+  "${base[@]}" "${extra[@]}" "${selection[@]}" "$src"
+if [[ $mode == verify && ! -s $tmp/$crate.theorem ]]; then
+  fail "the compiler produced no crate theorem"
+fi

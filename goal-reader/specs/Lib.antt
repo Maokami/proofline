@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use List, [], cond, refl, ◌≡◌, ℕ, ◌++◌, ◌∷◌
+from Rattle.core.specs.Traits.Cmp use text_eq
+
+abbrev pub Fact : Type 0
+Fact = List ℕ × List ℕ
+
+abbrev pub withdraw : List ℕ → List Fact → List Fact
+withdraw _ [] = []
+withdraw name (fact ∷ rest) = cond (text_eq fact.0 name) [] [ fact ] ++ withdraw name rest
+
+pub withdraw-twice : (name : List ℕ) (facts : List Fact)
+    → withdraw name (withdraw name facts) ≡ withdraw name facts
+withdraw-twice _ [] = refl
+withdraw-twice name (fact ∷ rest) = grind (withdraw-twice name rest)

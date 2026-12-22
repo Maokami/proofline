@@ -71,7 +71,7 @@ nvim -u "$PWD/nvim.lua" +47 "$PROOFLINE_WORKSPACE/tests/programs/vec/app/src/mai
 2. 첫 목표 `overflow_add-total`에서 `⊢` 오른쪽을 읽는다. 아래는 목표와 관련 가정만 추린 예다.
 
    ```text
-   Goal overflow_add-total  ·  line 47
+   Goal overflow_add-total
    ⊢ (loop-index.total + sum.result) < (2 ^ 8)
    …
    requires : ⟦specs.sum self.now < 256⟧ where self = args.self
@@ -84,6 +84,22 @@ nvim -u "$PWD/nvim.lua" +47 "$PROOFLINE_WORKSPACE/tests/programs/vec/app/src/mai
 5. 47행으로 돌아가 `:RattleGoals!`를 실행한다. `remaining goals` 모드에서는 작성한 증명을 포함한다. `No goals reported`는 이번 시험 실행에서 이 줄에 보고된 목표가 없다는 뜻이다. 전체 프로젝트의 증명 성공 여부는 별도로 확인한다.
 
 두 모드 모두 창을 닫을 때까지 커서를 따라간다. `:RattlePin`으로 잠시 고정하거나 `:RattleInfo`로 닫는다. 다시 `:RattleInfo`를 열면 소스 탐색만 켜진다. `Trial failed`가 뜨면 패널의 오류 내용과 Docker 상태를 확인하고 의존성을 수정했다면 저장한 뒤 다시 실행한다.
+
+### 단축키와 왼쪽 막대 읽기
+
+기본 접두사는 `\`이다. `\?` 또는 `:RattleKeys`로 현재 버퍼에서 쓸 수 있는 키를 확인한다. 기존 매핑은 유지한다.
+
+| 키 | 동작 |
+| --- | --- |
+| `\i`, `\p`, `\k` | Infoview 열기·닫기, 고정·해제, 팝업 |
+| `\g`, `\G`, `\v` | 생성된 목표, 풀이 적용 후 남은 목표, crate 정리 검사 |
+| `\r`, `\f`, `\l` | 관련 선언, 증명, 루프 불변식 |
+| `\a`, `\A` | 직접 영향, 간접 영향까지 확인 |
+| `\c`, `\t`, `\m`, `\s` | 타입 검사, 호출 대상, 매크로 전개, 상태 |
+
+47행의 `+=`, `at`, `sum` 사이에서 커서를 옮기면 해당 연산의 목표를 우선 표시한다. 컴파일러가 보고하는 위치는 행 단위이므로 연산 선택에는 이름과 소스 위치를 함께 사용한다. `Ctrl-w l`로 패널에 들어가 `]g`와 `[g`로 목표를 바꾼다. Enter로 긴 식이나 가정 목록을 펼친다. 컴파일러가 반례를 주면 목표 아래에 표시한다.
+
+왼쪽 막대는 테마의 진단 색을 따른다. 경고색은 검사 요청 중인 범위, 정보색은 목표가 생성된 줄, 오류색은 풀이를 적용해도 목표가 남은 줄이다. `src/main.rt` 또는 `src/lib.rt`에서 `\v`를 누르면 `:RattleVerify`가 새 정리 파일을 실제로 생성한 뒤에만 성공색이 나타난다. 이 표시는 해당 시점의 crate 전체에 대한 결과다. 외부 의존성의 계약을 가정하며, 계약이 없는 함수 등 컴파일러가 제외한 코드와 최종 실행 파일은 보증하지 않는다. 외부에서 파일을 바꿨다면 다시 검사한다.
 
 ## 실습 2 · 명세 변경 전 영향 확인
 

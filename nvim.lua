@@ -47,6 +47,12 @@ local function commands(buf, id)
   register('RattleProof', { proof = true, helper = true })
   register('RattleInvariant', { invariant = true })
   register('RattleImpact')
+  if vim.bo[buf].filetype == 'rattle' then
+    vim.api.nvim_buf_create_user_command(buf, 'RattleVerify', function()
+      local client = vim.lsp.get_client_by_id(id)
+      if client then require('proofline.progress').verify(buf, client) end
+    end, { force = true })
+  end
   for command, action in pairs({ RattleStatus = 'status', RattleCheck = 'check', RattleExpandMacro = 'expand', RattleCalls = 'calls' }) do
     vim.api.nvim_buf_create_user_command(buf, command, function()
       local client = vim.lsp.get_client_by_id(id)
@@ -89,6 +95,7 @@ vim.api.nvim_create_autocmd('FileType', {
           if ok and config.on_attach then config.on_attach(client, buffer) end
           if name == 'rattle_lsp' then commands(buffer, client.id) end
           if name == 'antt' then require('proofline.info').attach(buffer) end
+          if name ~= 'antt_symbols' then require('proofline.keys').attach(buffer) end
         end,
       }, { bufnr = buf })
     end
