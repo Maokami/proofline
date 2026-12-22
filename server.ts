@@ -310,7 +310,7 @@ connection.onRequest('proofline/verify', async (p: { textDocument: TextDocumentI
 
 connection.onRequest(
   'proofline/goals',
-  async (p: TextDocumentPositionParams & { remaining?: boolean }) => {
+  async (p: TextDocumentPositionParams & { remaining?: boolean; panel?: number }) => {
     const file = active(p);
     if (!root || companion || !file.rt) return { status: 'Open a Rattle crate', goals: [] };
     const before = graph(file, true);
@@ -325,6 +325,7 @@ connection.onRequest(
       prefix,
       p.remaining === true,
       p.position.line + 1,
+      Number.isSafeInteger(p.panel) ? p.panel : undefined,
     );
     if (opened.get(file.doc.uri) !== file || graph(file, true) !== before)
       return { status: 'Sources changed, retry', goals: [] };
