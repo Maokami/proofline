@@ -357,24 +357,60 @@ export function transitive(graph: Graph, file: Source, at: number): Destination[
   return result;
 }
 
-// Compiler trials identify lines. Only prioritize an unambiguous source operation.
-export function operationAt(owner: Owner, at: number, names: string[]) {
+// Trials report a line. Proof fields alone can only narrow the search to a function.
+export function operationAt(
+  owner: Owner,
+  at: number,
+  names: string[],
+  scope: 'line' | 'function' = 'line',
+) {
   const { file, fn } = owner;
-  if (at < fn.body || at > fn.until) return;
+  if (at < fn.body || at >= fn.until || file.inProof(at) || /\s/.test(file.text[at])) return;
   const line = file.doc.positionAt(at).line;
-  const start = Math.max(fn.body, file.doc.offsetAt({ line, character: 0 }));
-  const end = Math.min(fn.until, file.doc.offsetAt({ line: line + 1, character: 0 }));
-  const text = file.text.slice(start, end);
-  const candidates: { begin: number; end: number; name: string }[] = [];
-  for (const m of text.matchAll(/\b([a-zA-Z_]\w*)\s*(?:([+*-])=|\()/g)) {
-    const [, id, op] = m;
-    const key = op === '+' ? 'add' : op === '-' ? 'sub' : 'mul';
-    const choices = op ? ['overflow_' + key + '-' + id] : [id + '-requires', id + '-smaller'];
-    const name = choices.find((n) => names.filter((v) => v === n).length === 1);
-    if (name) candidates.push({ begin: start + m.index, end: start + m.index + m[0].length, name });
+  const start =
+    scope === 'function' ? fn.body : Math.max(fn.body, file.doc.offsetAt({ line, character: 0 }));
+  const end =
+    scope === 'function'
+      ? fn.until
+      : Math.min(fn.until, file.doc.offsetAt({ line: line + 1, character: 0 }));
+  const available = new Set(names);
+  const sites: string[] = [];
+  const hits: string[] = [];
+  function consider(choices: string[], underCursor: boolean) {
+    const name = choices.find((n) => available.has(n));
+    if (!name) return;
+    sites.push(name);
+    if (underCursor) hits.push(name);
   }
-  const hit = candidates.find((c) => at >= c.begin && at < c.end);
-  if (hit && candidates.filter((c) => c.name === hit.name).length === 1) return hit.name;
+  const text = file.text.slice(start, end);
+  for (const m of text.matchAll(/\b([a-zA-Z_]\w*)[^\S\r\n]*(?:([+*-])=|\()/g)) {
+    const begin = start + m.index;
+    if (file.inProof(begin)) continue;
+    const [, id, op] = m;
+    const last = begin + m[0].length - 1;
+    const hit = at >= begin && at <= last;
+    if (op) {
+      const key = op === '+' ? 'add' : op === '-' ? 'sub' : 'mul';
+      consider(['overflow_' + key + '-' + id], hit);
+    } else {
+      consider([id + '-requires', id + '-smaller'], hit || file.pairs.get(last) === at);
+    }
+  }
+  for (const { name, loc } of owner.loops) {
+    const begin = file.doc.offsetAt(loc.range.start);
+    if (begin < start || begin >= end) continue;
+    consider(
+      [name + '-init', name + '-preserved', name + '-smaller'],
+      begin <= at && at < file.doc.offsetAt(loc.range.end),
+    );
+  }
+  const [hit] = hits;
+  if (
+    hits.length === 1 &&
+    sites.filter((n) => n === hit).length === 1 &&
+    names.filter((n) => n === hit).length === 1
+  )
+    return hit;
 }
 
 export function info(graph: Graph, file: Source, at: number) {
@@ -383,25 +419,13 @@ export function info(graph: Graph, file: Source, at: number) {
   const destinations = related(graph, file, at);
   let operation = '';
   if (file.rt) {
-    const selected = operationAt(
-      owner,
-      at,
-      destinations.map((d) => d.label),
-    );
-    const line = file.doc.positionAt(at).line;
-    const begin = file.doc.offsetAt({ line, character: 0 });
-    const statement = file.text.slice(begin, file.doc.offsetAt({ line: line + 1, character: 0 }));
-    const hits = [...statement.matchAll(/\b(\w+)\s*([+*-])=/g)];
-    if (selected && !selected.startsWith('overflow_')) operation = selected;
-    else if (hits.length === 1) {
-      const [, place, op] = hits[0];
-      const key = op === '+' ? 'add' : op === '-' ? 'sub' : 'mul';
-      const candidate = 'overflow_' + key + '-' + place;
-      const body = file.text.slice(owner.fn.body, owner.fn.until);
-      const sites = [...body.matchAll(new RegExp('\\b' + place + '\\s*\\' + op + '=', 'g'))];
-      if (sites.length === 1 && owner.fn.body + sites[0].index === begin + hits[0].index)
-        operation = candidate;
-    }
+    operation =
+      operationAt(
+        owner,
+        at,
+        destinations.map((d) => d.label),
+        'function',
+      ) ?? '';
   } else {
     operation =
       destinations.find(
