@@ -334,7 +334,11 @@ connection.onRequest(
       file.doc.offsetAt(p.position),
       result.goals.map((g) => g.name),
     );
-    return { ...result, preferred };
+    const scope = {
+      start: file.doc.positionAt(owner.fn.at),
+      end: file.doc.positionAt(owner.fn.until + 1),
+    };
+    return { ...result, preferred, scope };
   },
 );
 

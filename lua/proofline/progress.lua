@@ -65,7 +65,7 @@ function M.start(buf, line, remaining, params)
     if not current() then return end
     M.clear(buf)
     if err or not reply or not reply.lines then return end
-    locations[buf] = { tick = api.nvim_buf_get_changedtick(buf), lines = reply.lines }
+    locations[buf] = { tick = api.nvim_buf_get_changedtick(buf), lines = reply.lines, scope = reply.scope }
     for _, n in ipairs(reply.lines) do
       mark(trial, buf, n, n, remaining and 'Remaining' or 'Generated')
     end
@@ -77,11 +77,19 @@ function M.jump(buf, direction)
   if not record or record.tick ~= api.nvim_buf_get_changedtick(buf) then
     return vim.notify('Proofline · wait for :RattleGoals or :RattleGoals!')
   end
-  local row = api.nvim_win_get_cursor(0)[1]
+  local scope = record.scope
+  local pos = vim.lsp.util.make_position_params(0, 'utf-16').position
+  local function before(limit)
+    return pos.line < limit.line or (pos.line == limit.line and pos.character < limit.character)
+  end
+  if not scope or before(scope.start) or not before(scope['end']) then
+    return vim.notify('Proofline · cached goals belong to another function')
+  end
+  local row = pos.line + 1
   local lines = record.lines
   for i = 1, #lines do
     local n = lines[direction == 1 and i or #lines - i + 1]
-    if (n - row) * direction > 0 and n >= 1 and n <= api.nvim_buf_line_count(buf) then
+    if (n - row) * direction > 0 and n > scope.start.line and n <= scope['end'].line + 1 then
       vim.cmd("normal! m'")
       api.nvim_win_set_cursor(0, { n, 0 })
       vim.cmd('normal! ^zv')
