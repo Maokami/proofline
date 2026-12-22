@@ -129,12 +129,16 @@ export class ProofGoals {
   // Only the current snapshot is reusable. Insertion order tracks recent requests.
   private cache = new Map<string, Promise<Goal[]>>();
 
+  // Each live panel follows only its latest function. Explicit callers stay subscribed.
+  private waiting = new Map<string, Set<number | undefined>>();
+
   constructor(private readonly trial = run) {}
 
   invalidate() {
     this.snapshot?.controller.abort();
     this.snapshot = undefined;
     this.cache.clear();
+    this.waiting.clear();
   }
 
   private async execute(
@@ -143,6 +147,7 @@ export class ProofGoals {
     file: string,
     prefix: string,
     mode: 'generated' | 'remaining' | 'verify',
+    panel?: number,
   ): Promise<Goal[]> {
     const toolchain = process.env.PROOFLINE_TOOLCHAIN;
     if (
@@ -162,13 +167,21 @@ export class ProofGoals {
     if (!data.has('app/' + file)) throw Error('Open a Rattle file under src/');
     const snapshot = this.snapshot;
     const key = JSON.stringify([file, prefix, mode]);
+    if (panel !== undefined) {
+      for (const subscribers of this.waiting.values()) subscribers.delete(panel);
+    }
     let trial = mode === 'verify' ? undefined : this.cache.get(key);
     if (trial) {
+      this.waiting.get(key)?.add(panel);
       this.cache.delete(key);
     } else {
       const [crate, ...deps] = args;
       const options = [crate, prefix, mode, ...deps];
+      const subscribers = new Set([panel]);
+      if (mode !== 'verify') this.waiting.set(key, subscribers);
       trial = this.queue.then(() => {
+        if (this.waiting.get(key) === subscribers) this.waiting.delete(key);
+        if (!subscribers.size) throw Error('Cursor moved before trial started');
         if (snapshot !== this.snapshot || (mode !== 'verify' && this.cache.get(key) !== trial))
           throw Error('Trial superseded');
         return this.trial(
@@ -188,7 +201,11 @@ export class ProofGoals {
       );
     }
     if (mode !== 'verify') this.cache.set(key, trial);
-    if (this.cache.size > 8) this.cache.delete(this.cache.keys().next().value!);
+    if (this.cache.size > 8) {
+      const oldest = this.cache.keys().next().value!;
+      this.cache.delete(oldest);
+      this.waiting.delete(oldest);
+    }
     const all = await trial;
     if (snapshot !== this.snapshot) throw Error('Trial superseded');
     const latest = inputs(root, files);
@@ -222,6 +239,7 @@ export class ProofGoals {
     prefix: string,
     remaining: boolean,
     line: number,
+    panel?: number,
   ): Promise<Result> {
     try {
       const all = await this.execute(
@@ -230,6 +248,7 @@ export class ProofGoals {
         file,
         prefix,
         remaining ? 'remaining' : 'generated',
+        panel,
       );
       const goals = all.filter((g) => g.line === line);
       return {

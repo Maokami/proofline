@@ -4,6 +4,8 @@ local keys = {
   { 'k', 'Peek', 'Preview at cursor' },
   { 'g', 'Goals', 'Show generated goals' },
   { 'G', 'Goals!', 'Show remaining goals' },
+  { ']', 'NextGoal', 'Next goal line' },
+  { '[', 'PrevGoal', 'Previous goal line' },
   { 'v', 'Verify', 'Check crate theorem' },
   { 'c', 'Check', 'Check types' },
   { 'r', 'Related', 'Related declarations' },

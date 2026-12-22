@@ -2,6 +2,7 @@ local api = vim.api
 local M = {}
 local trial = api.nvim_create_namespace('proofline.trial')
 local theorem = api.nvim_create_namespace('proofline.theorem')
+local locations = {}
 local active = { [trial] = {}, [theorem] = {} }
 
 local function colors()
@@ -17,6 +18,7 @@ local group = api.nvim_create_augroup('ProoflineProgress', { clear = true })
 api.nvim_create_autocmd('ColorScheme', { group = group, callback = colors })
 
 local function clear(ns, buf)
+  if ns == trial then locations[buf] = nil end
   active[ns][buf] = nil
   if api.nvim_buf_is_loaded(buf) then api.nvim_buf_clear_namespace(buf, ns, 0, -1) end
 end
@@ -63,10 +65,38 @@ function M.start(buf, line, remaining, params)
     if not current() then return end
     M.clear(buf)
     if err or not reply or not reply.lines then return end
+    locations[buf] = { tick = api.nvim_buf_get_changedtick(buf), lines = reply.lines, scope = reply.scope }
     for _, n in ipairs(reply.lines) do
       mark(trial, buf, n, n, remaining and 'Remaining' or 'Generated')
     end
   end
+end
+
+function M.jump(buf, direction)
+  local record = locations[buf]
+  if not record or record.tick ~= api.nvim_buf_get_changedtick(buf) then
+    return vim.notify('Proofline · wait for :RattleGoals or :RattleGoals!')
+  end
+  local scope = record.scope
+  local pos = vim.lsp.util.make_position_params(0, 'utf-16').position
+  local function before(limit)
+    return pos.line < limit.line or (pos.line == limit.line and pos.character < limit.character)
+  end
+  if not scope or before(scope.start) or not before(scope['end']) then
+    return vim.notify('Proofline · cached goals belong to another function')
+  end
+  local row = pos.line + 1
+  local lines = record.lines
+  for i = 1, #lines do
+    local n = lines[direction == 1 and i or #lines - i + 1]
+    if (n - row) * direction > 0 and n > scope.start.line and n <= scope['end'].line + 1 then
+      vim.cmd("normal! m'")
+      api.nvim_win_set_cursor(0, { n, 0 })
+      vim.cmd('normal! ^zv')
+      return
+    end
+  end
+  vim.notify('Proofline · no further goal lines in this function')
 end
 
 function M.verify(buf, client)
@@ -94,7 +124,9 @@ api.nvim_create_autocmd({ 'TextChanged', 'TextChangedI', 'TextChangedP', 'BufWri
     local buf = event.buf
     if not api.nvim_buf_is_valid(buf) then return end
     local ft = vim.bo[buf].filetype
-    if ft ~= 'rattle' and ft ~= 'antt' then return end
+    local name = vim.fs.basename(api.nvim_buf_get_name(buf))
+    if ft ~= 'rattle' and ft ~= 'antt' and name ~= 'BUILD' and name ~= 'BUILD.bazel' then return end
+    if event.event == 'BufUnload' then locations[buf] = nil end
     for _, b in ipairs(api.nvim_list_bufs()) do
       if api.nvim_buf_is_loaded(b) and vim.bo[b].filetype == 'rattle' then
         M.clear(b)

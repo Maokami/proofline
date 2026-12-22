@@ -1,5 +1,8 @@
 from RattleGenerated.Prelude use List, [], cond, refl, ◌≡◌, ℕ, ◌++◌, ◌∷◌
 from Rattle.core.specs.Traits.Cmp use text_eq
+from RattleOwnership.References use RefValue
+from Rattle.core.specs.Lemmas.Text.Pattern use text_eq-eq
+from std.List use append_assoc
 
 abbrev pub Fact : Type 0
 Fact = List ℕ × List ℕ
@@ -12,3 +15,20 @@ pub withdraw-twice : (name : List ℕ) (facts : List Fact)
     → withdraw name (withdraw name facts) ≡ withdraw name facts
 withdraw-twice _ [] = refl
 withdraw-twice name (fact ∷ rest) = grind (withdraw-twice name rest)
+
+abbrev pub withdraw_all : List (RefValue (List ℕ)) → List Fact → List Fact
+withdraw_all [] facts = facts
+withdraw_all (name ∷ rest) facts = withdraw_all rest (withdraw name.now facts)
+
+abbrev pub update : Fact → List Fact → List Fact
+update fresh facts = withdraw fresh.0 facts ++ [ fresh ]
+
+pub withdraw-appended : (fresh : Fact) (facts : List Fact)
+    → withdraw fresh.0 (facts ++ [ fresh ]) ≡ withdraw fresh.0 facts
+withdraw-appended fresh [] = grind ((text_eq-eq fresh.0 fresh.0).1 refl)
+withdraw-appended fresh (fact ∷ rest) = grind (append_assoc, withdraw-appended fresh rest)
+
+pub latest-wins : (name old new : List ℕ) (facts : List Fact)
+    → update (name, new) (update (name, old) facts) ≡ update (name, new) facts
+latest-wins name old new facts =
+  grind only (withdraw-appended (name, old) (withdraw name facts), withdraw-twice name facts)

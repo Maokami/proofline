@@ -58,3 +58,35 @@ hint	`known.args.y` = `57`
 goal	2	returns	True
 fact	args : { x : ℕ; y : ℕ; }
 EXPECTED
+
+result=$("$1" <<'INPUT'
+error: `scope` has goals that proofs/ doesn't answer
+      x : first
+      xy : independent
+      y : outer
+    goal before, line 3 : True
+      x : replacement
+        continued
+    goal updated, line 4 : True
+      -- no longer known: y, absent, y, x
+    goal withdrawn, line 5 : True
+      x : inner
+    goal reintroduced, line 6 : True
+INPUT
+)
+diff -u <(printf '%s\n' "$result") - <<'EXPECTED'
+owner	error: `scope` has goals that proofs/ doesn't answer
+goal	3	before	True
+fact	x : first
+fact	xy : independent
+fact	y : outer
+goal	4	updated	True
+fact	xy : independent
+fact	y : outer
+fact	x : replacement continued
+goal	5	withdrawn	True
+fact	xy : independent
+goal	6	reintroduced	True
+fact	xy : independent
+fact	x : inner
+EXPECTED

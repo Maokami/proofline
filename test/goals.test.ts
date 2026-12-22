@@ -131,3 +131,38 @@ test('retry errors and run the full theorem check independently on every explici
   assert.equal((await service.verify('/project', sources(), file)).verified, true);
   assert.deepEqual(modes, ['remaining', 'remaining', 'verify', 'verify']);
 });
+
+test('skip superseded queued cursor trials while preserving shared and explicit requests', async (t) => {
+  toolchain(t);
+  const calls: string[] = [];
+  let release!: () => void;
+  const busy = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const service = new ProofGoals(async (_, __, args) => {
+    calls.push(args[1]);
+    if (args[1] === 'a') await busy;
+    return [];
+  });
+  const query = (prefix: string, panel?: number) =>
+    service.query('/project', sources(), file, prefix, false, 1, panel);
+  const active = query('a', 1);
+  await Promise.resolve();
+  const sharedLater = query('b', 1);
+  const shared = query('c', 1);
+  const duplicate = query('c', 2);
+  const explicit = query('d');
+  const latest = query('e', 1);
+  const revisit = query('b', 3);
+  const abandoned = query('f', 3);
+  const returning = query('b', 3);
+  release();
+  await Promise.all([active, shared, duplicate, explicit, latest]);
+  assert.deepEqual((await sharedLater).lines, []);
+  assert.deepEqual((await revisit).lines, []);
+  assert.deepEqual((await returning).lines, []);
+  assert.match((await abandoned).status, /Cursor moved/);
+  assert.deepEqual(calls, ['a', 'b', 'c', 'd', 'e']);
+  await query('f', 1);
+  assert.equal(calls.at(-1), 'f');
+});

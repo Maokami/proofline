@@ -181,7 +181,7 @@ test('imports and unqualified declarations stay in their own inline module', () 
   }
 });
 
-import { focus, operationAt } from '../navigation';
+import { focus, operationAt, info } from '../navigation';
 test('cursor selects one of several reported operations without guessing repeated calls', () => {
   const source = file(
     'src/main.rt',
@@ -195,4 +195,62 @@ test('cursor selects one of several reported operations without guessing repeate
   assert.equal(pick('sum('), 'sum-requires');
   assert.equal(pick('at(j)'), undefined);
   assert.equal(pick('xs'), undefined);
+});
+
+test('nested calls use their own delimiters and ignore masked text and argument positions', () => {
+  const raw = 'fn f() { outer(/* outer() */ inner("inner()"), arg); // outer()\n}';
+  const source = file('src/main.rt', raw);
+  const owner = focus(index([source]), source, raw.indexOf('outer'))!;
+  const names = ['inner-requires', 'outer-requires'];
+  const pick = (at: number) => operationAt(owner, at, names);
+  assert.equal(pick(raw.indexOf('inner("')), 'inner-requires');
+  assert.equal(pick(raw.indexOf('),')), 'inner-requires');
+  assert.equal(pick(raw.indexOf(');')), 'outer-requires');
+  assert.equal(pick(raw.indexOf('arg')), undefined);
+  assert.equal(pick(raw.indexOf('outer()')), undefined);
+  assert.equal(pick(raw.indexOf('inner()')), undefined);
+  assert.equal(pick(raw.lastIndexOf('outer()')), undefined);
+});
+
+test('loop header prioritizes an available obligation without claiming the call or body', () => {
+  const source = file('src/main.rt', 'fn f() { while i < xs.len() { i += 1; } }');
+  const owner = focus(index([source]), source, source.text.indexOf('while'))!;
+  const names = ['loop-i-preserved', 'loop-i-init', 'len-requires', 'overflow_add-i'];
+  const pick = (token: string) => operationAt(owner, source.text.indexOf(token), names);
+  assert.equal(pick('while'), 'loop-i-init');
+  assert.equal(pick('len'), 'len-requires');
+  assert.equal(pick('+='), 'overflow_add-i');
+  assert.equal(pick('xs'), undefined);
+});
+
+test('inferred fields need unique function sites and never fall back to an unrelated assignment', () => {
+  const proof = file(
+    'proofs/Lib.antt',
+    'pub f : f-needs\nf = record { overflow_add-i = λ _. refl; get-requires = λ _. refl }',
+  );
+  const raw = 'fn f() { i /* hidden */ += get(get(n)); // get(n)\n get(n); }';
+  const source = file('src/main.rt', raw);
+  const graph = index([source, proof]);
+  const current = (at: number) => info(graph, source, at).find((d) => d.current)?.label;
+  assert.equal(current(raw.indexOf('+=')), 'overflow_add-i');
+  for (const token of ['hidden', 'get(', 'get(n)', 'n)', '//']) {
+    assert.equal(current(raw.indexOf(token)), undefined, token);
+  }
+  const last = raw.lastIndexOf('get(');
+  assert.equal(current(last), undefined);
+  const owner = focus(graph, source, last)!;
+  assert.equal(operationAt(owner, last, ['get-requires']), 'get-requires');
+  assert.equal(
+    operationAt(owner, last, ['get-requires', 'get-requires', 'get-smaller']),
+    undefined,
+  );
+});
+
+test('two different assignments can be selected but repeated targets stay ambiguous', () => {
+  const source = file('src/main.rt', 'fn f() { a += 1; b *= 2; a += 3; }');
+  const owner = focus(index([source]), source, source.text.indexOf('a +='))!;
+  const names = ['overflow_add-a', 'overflow_add-a-2', 'overflow_mul-b'];
+  assert.equal(operationAt(owner, source.text.indexOf('+='), names), undefined);
+  assert.equal(operationAt(owner, source.text.lastIndexOf('+='), names), undefined);
+  assert.equal(operationAt(owner, source.text.indexOf('*='), names), 'overflow_mul-b');
 });

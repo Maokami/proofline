@@ -19,6 +19,7 @@ In a Rattle buffer, press `\?` for the active shortcuts. The prefix follows `<Lo
 | --- | --- |
 | `\i` · `\p` · `\k` | Toggle Infoview, pin or resume, preview |
 | `\g` · `\G` · `\v` | Generated goals, remaining goals, fresh crate theorem check |
+| `\[` · `\]` | Jump to the previous or next goal line in the current function |
 | `\r` · `\f` · `\l` | Related code, proof, loop invariant |
 | `\a` · `\A` | Direct or transitive impact |
 | `\c` · `\t` · `\m` · `\s` | Compiler check, calls, macro expansion, status |
@@ -120,7 +121,7 @@ export PROOFLINE_WORKSPACE="$HOME/projects/rattle/rattle"
 nvim "$PROOFLINE_WORKSPACE/tests/programs/vec/app/src/main.rt" +47
 ```
 
-Run `:RattleGoals` on the addition. The panel shows four obligations on that line, including `(loop-index.total + sum.result) < (2 ^ 8)`. Move to line 48 for the index bound. At the return on line 50 the local fact about `sum` has left scope. The compiler reports lines, so the panel uses inferred source links to prioritize a matching operation and keeps other goals visible.
+Run `:RattleGoals` on the addition. The panel shows four obligations on that line, including `(loop-index.total + sum.result) < (2 ^ 8)`. Press `\]` to jump to line 48 for the index bound and again for the return on line 50. At the return the local fact about `sum` has left scope. The compiler reports lines, so the panel uses inferred source links to prioritize a matching operation and keeps other goals visible.
 
 - `:RattleGoals` runs a trial with specs and invariant definitions, omitting ordinary proof answers.
 - `:RattleGoals!` includes the project's answers. An empty line result says only that the trial reported no goals there. It cannot certify the function or its callees.

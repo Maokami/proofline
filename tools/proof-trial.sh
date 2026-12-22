@@ -29,10 +29,22 @@ cd "$toolchain/toolchain/root"
 mapfile -t raw < "$toolchain/toolchain/steps/theorem.args"
 base=()
 interfaces=()
+libraries=
 for ((i=0; i<${#raw[@]}; i++)); do
   case ${raw[i]} in
     theorem|--crate-name|@NAME@|--output|@OUT@.theorem|@EXTRA@|@ROOT@) ;;
     --threads) base+=(--threads 2); i=$((i+1)) ;;
+    --contracts)
+      i=$((i+1))
+      base+=(--contracts "${raw[i]}")
+      [[ ${raw[i]} =~ ^bazel-out/k8-fastbuild/bin/library/([a-zA-Z_][a-zA-Z0-9_]*)/ ]] ||
+        fail "unexpected toolchain contract path"
+      library=${BASH_REMATCH[1]}
+      [[ ${raw[i]} == "bazel-out/k8-fastbuild/bin/library/$library/$library.contracts" ]] ||
+        fail "unexpected toolchain contract name"
+      [[ ! ${seen[$library]+present} ]] || fail "reserved library name $library"
+      libraries=${libraries:+$libraries,}$library
+      ;;
     --interface)
       i=$((i+1))
       interfaces+=(--interface "${raw[i]}")
@@ -64,7 +76,9 @@ for name in "$@"; do
   [[ -f $src ]] || fail "missing library source for $name"
   "$tool" interface --crate-name "$name" --output "$tmp/$name.rti" "${interfaces[@]}" "$src"
   collect_specs "$dep" --antt
-  "$tool" contracts --crate-name "$name" --output "$tmp/$name.contracts" \
+  # As in upstream bazel/proofs.bzl, these contracts are supplied to every
+  # step directly. Do not re-export them through each dependency's .below.
+  "$tool" contracts --library-crates "$libraries" --crate-name "$name" --output "$tmp/$name.contracts" \
     "${base[@]}" "${specs[@]}" "$src"
   interfaces+=(--interface "$tmp/$name.rti")
   base+=(--interface "$tmp/$name.rti" --contracts "$tmp/$name.contracts")

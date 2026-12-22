@@ -168,21 +168,14 @@ local function ask(panel, win)
   end
   result = { status = 'Checking line ' .. cursor[1] .. '…', goals = {} }
   render(rows, result)
-  local pending = panel.pending[key]
   panel.progress_buf = source
   local finish_progress = require('proofline.progress').start(source, cursor[1], panel.remaining, params)
-  panel.pending[key] = function(err, reply)
+  local function finish(err, reply)
     finish_progress(err, reply)
     result = err and { status = err.message, goals = {} } or reply
     render(rows, result)
   end
-  if pending then return end
-  local request = vim.tbl_extend('force', params, { remaining = panel.remaining })
-  local function finish(err, reply)
-    local callback = panel.pending[key]
-    panel.pending[key] = nil
-    callback(err, reply)
-  end
+  local request = vim.tbl_extend('force', params, { remaining = panel.remaining, panel = panel.win })
   if not client:request('proofline/goals', request, finish, source) then
     finish({ message = 'Could not request Rattle goals' })
   end
@@ -215,7 +208,7 @@ local function open(remaining)
   end
   local buf = api.nvim_create_buf(false, true)
   local win = api.nvim_open_win(buf, false, { split = 'right', width = math.min(64, math.floor(vim.o.columns * 0.42)) })
-  local panel = { buf = buf, win = win, serial = 0, links = {}, pending = {}, remaining = remaining }
+  local panel = { buf = buf, win = win, serial = 0, links = {}, remaining = remaining }
   panels[tab] = panel
   vim.bo[buf].bufhidden = 'wipe'
   vim.bo[buf].filetype = 'proofline'
