@@ -76,7 +76,7 @@ Add this plugin spec to your [lazy.nvim](https://github.com/folke/lazy.nvim) con
 ```lua
 {
   "Maokami/proofline",
-  tag = "v0.2.1",
+  tag = "v0.4.0",
   ft = { "rattle", "antt" },
   build = "npm ci --ignore-scripts --include=dev && npm run build",
 }
@@ -87,7 +87,7 @@ Filetype detection loads before the plugin, so opening a `.rt` or `.antt` file s
 ### Manual installation
 
 ```sh
-git clone --branch v0.2.1 https://github.com/Maokami/proofline.git ~/projects/proofline
+git clone --branch v0.4.0 https://github.com/Maokami/proofline.git ~/projects/proofline
 cd ~/projects/proofline
 npm ci --ignore-scripts --include=dev && npm run build
 ```
@@ -102,7 +102,7 @@ Restart Neovim and open a `.rt` or `.antt` file. Run `:checkhealth vim.lsp` to s
 
 ### Optional Rattle compiler
 
-Run `:RattleStatus` to see which mode is configured. The default runs locally on Node and Wasm. Set `PROOFLINE_DRIVER` to an absolute executable path before starting Neovim to enable experimental compiler requests. See [Linux build and Mac setup](docs/design.md#compiler-session).
+Run `:RattleStatus` to see which mode is configured. The default runs locally on Node and Wasm. Set `PROOFLINE_DRIVER` to an absolute executable path before starting Neovim to enable experimental compiler requests. See [prebuilt driver and build instructions](docs/design.md#compiler-session).
 
 - `:RattleCheck` checks the current in-memory crate and publishes compiler diagnostics for open files. Editing clears those results.
 - `:RattleCalls` on a function name shows the compiler's direct call targets and trait methods.
