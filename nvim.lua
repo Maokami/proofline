@@ -48,6 +48,11 @@ local function commands(buf, id)
   register('RattleInvariant', { invariant = true })
   register('RattleImpact')
   if vim.bo[buf].filetype == 'rattle' then
+    for name, direction in pairs({ RattleNextGoal = 1, RattlePrevGoal = -1 }) do
+      vim.api.nvim_buf_create_user_command(buf, name, function()
+        require('proofline.progress').jump(buf, direction)
+      end, { force = true })
+    end
     vim.api.nvim_buf_create_user_command(buf, 'RattleVerify', function()
       local client = vim.lsp.get_client_by_id(id)
       if client then require('proofline.progress').verify(buf, client) end
