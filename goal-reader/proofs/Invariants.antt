@@ -2,10 +2,15 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from RattleGenerated.Prelude use ◌++◌, ◌≡◌
-from Rattle.proofline_goals.crate.given use withdraw-given
-from Rattle.proofline_goals.specs use withdraw as remaining
+from Rattle.proofline_goals.crate.given use withdraw-given, withdraw_all-given
+from Rattle.proofline_goals.specs use withdraw as remaining, withdraw_all as remaining_all
 
 abbrev pub withdraw {𝓁} : withdraw-given {𝓁, _}
 withdraw = record {
   loop-fact = λ now. now.kept ++ remaining now.name.now now.fact-iterator ≡ remaining now.name.now now.args.facts;
+}
+
+abbrev pub withdraw_all {𝓁} : withdraw_all-given {𝓁, _}
+withdraw_all = record {
+  loop-name = λ now. remaining_all now.name-iterator now.kept ≡ remaining_all now.args.names now.args.facts;
 }

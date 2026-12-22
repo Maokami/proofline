@@ -16,6 +16,26 @@ fn withdraw(facts: Vec<Fact>, name: &str) -> Vec<Fact>
     kept
 }
 
+#[total]
+fn withdraw_all(facts: Vec<Fact>, names: Vec<&str>) -> Vec<Fact>
+    ensures { result ≡ specs.withdraw_all names facts }
+{
+    let mut kept = facts;
+    for name in names {
+        kept = withdraw(kept, name);
+    }
+    kept
+}
+
+#[total]
+fn update(facts: Vec<Fact>, fresh: Fact) -> Vec<Fact>
+    ensures { result ≡ specs.update fresh facts }
+{
+    let mut kept = withdraw(facts, fresh.0.as_str());
+    kept.push(fresh);
+    kept
+}
+
 #[unconfined]
 fn main() {
     let mut facts: Vec<Fact> = Vec::new();
@@ -52,7 +72,7 @@ fn main() {
                 facts.clear();
                 last_fact = false;
             } else if let Some(names) = line.strip_prefix("      -- no longer known: ") {
-                for name in names.split(", ") { facts = withdraw(facts, name); }
+                facts = withdraw_all(facts, names.split(", ").collect());
                 last_fact = false;
             } else if let Some(text) = line.strip_prefix("    goal ") {
                 let Some((key, claim)) = text.split_once(" : ") else { continue; };
@@ -70,8 +90,7 @@ fn main() {
                 } else if !text.starts_with("--") && !text.starts_with(' ')
                     && let Some((name, _)) = text.split_once(" : ")
                 {
-                    facts = withdraw(facts, name);
-                    facts.push((String::from(name), String::from(text)));
+                    facts = update(facts, (String::from(name), String::from(text)));
                     last_fact = true;
                 } else {
                     last_fact = false;
