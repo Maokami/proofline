@@ -16,6 +16,8 @@ import { dependencies, sameSnapshot } from './workspace';
 import * as navigation from './navigation';
 import { scan, complete, docs } from './language';
 
+import { proofRefs } from './proofRefs';
+import { proofSearch, termDefinitions } from './proofSearch';
 import { ProofGoals } from './goals';
 
 const connection = createConnection(process.stdin, process.stdout);
@@ -66,7 +68,7 @@ function clearChecks() {
   checked.clear();
 }
 documents.onDidChangeContent(({ document }) => {
-  if (opened.has(document.uri)) trials.invalidate();
+  if (opened.has(document.uri)) trials.invalidate(true);
   clearChecks();
   const file = scan(document);
   opened.set(document.uri, file);
@@ -78,7 +80,7 @@ documents.onDidChangeContent(({ document }) => {
     });
 });
 documents.onDidClose(({ document }) => {
-  trials.invalidate();
+  trials.invalidate(true);
   opened.delete(document.uri);
   clearChecks();
   if (!companion) connection.sendDiagnostics({ uri: document.uri, diagnostics: [] });
@@ -159,6 +161,7 @@ function word(file: Source, position: Position) {
   }
 }
 
+let revision = 0;
 let cached: navigation.Graph | undefined;
 function graph(file: Source, strict = false) {
   const all = [...files(file, strict)].sort((a, b) => a.doc.uri.localeCompare(b.doc.uri));
@@ -168,6 +171,7 @@ function graph(file: Source, strict = false) {
     !all.every((f, i) => cached!.files[i] === f)
   ) {
     cached = navigation.index(all);
+    revision++;
   }
   return cached;
 }
@@ -338,7 +342,33 @@ connection.onRequest(
       start: file.doc.positionAt(owner.fn.at),
       end: file.doc.positionAt(owner.fn.until + 1),
     };
-    return { ...result, preferred, scope };
+    return { ...result, preferred, scope, revision };
+  },
+);
+
+connection.onRequest(
+  'proofline/explore',
+  (p: TextDocumentPositionParams & {
+    revision: number;
+    action: 'references' | 'search' | 'definition';
+    name: string;
+    claim: string;
+    query?: string;
+  }) => {
+    const file = active(p);
+    if (!root || companion || !file.rt) return { items: [] };
+    const current = graph(file, true);
+    if (revision !== p.revision) return { items: [], status: 'Sources changed, refresh goals' };
+    const owner = navigation.focus(current, file, file.doc.offsetAt(p.position));
+    if (!owner) return { items: [] };
+    switch (p.action) {
+      case 'references':
+        return { items: proofRefs(current, owner, p.name) };
+      case 'search':
+        return { items: proofSearch(current, p.claim, p.query) };
+      case 'definition':
+        return { items: termDefinitions(current, p.query ?? '') };
+    }
   },
 );
 

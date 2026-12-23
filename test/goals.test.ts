@@ -57,7 +57,8 @@ function toolchain(t: TestContext) {
   t.after(() => {
     if (previous === undefined) delete process.env.PROOFLINE_TOOLCHAIN;
     else process.env.PROOFLINE_TOOLCHAIN = previous;
-    if (workspace !== undefined) process.env.PROOFLINE_WORKSPACE = workspace;
+    if (workspace === undefined) delete process.env.PROOFLINE_WORKSPACE;
+    else process.env.PROOFLINE_WORKSPACE = workspace;
     fs.rmSync(dir, { recursive: true, force: true });
   });
 }
@@ -67,18 +68,25 @@ test('reuse one trial across lines, share pending requests and evict least recen
   const calls: string[] = [];
   const service = new ProofGoals(async (_, __, args) => {
     calls.push(args[1] + '/' + args[2]);
-    return [12, 4, 12].map((line) => ({
+    return [12, 4, 12].map((line, i) => ({
       line,
-      name: 'x',
+      name: 'x' + i,
       claim: 'y',
       hints: [],
-      given: [],
-      facts: [],
+      given: ['given'],
+      facts: ['a : T', 'b : T'].slice(0, i),
     }));
   });
   const query = (prefix: string, line = 1, remaining = false) =>
     service.query('/project', sources(), file, prefix, remaining, line);
   const [empty, goals] = await Promise.all([query('a'), query('a', 12)]);
+  assert.equal(empty.reused, false);
+  assert.equal(goals.reused, true);
+  assert.deepEqual(empty.timeline, [
+    { line: 4, name: 'x1', facts: 1, given: 1, added: [], removed: [] },
+    { line: 12, name: 'x0', facts: 0, given: 1, added: [], removed: ['a'] },
+    { line: 12, name: 'x2', facts: 2, given: 1, added: ['a', 'b'], removed: [] },
+  ]);
   assert.deepEqual(empty.lines, [4, 12]);
   assert.deepEqual(empty.goals, []);
   assert.equal(goals.goals.length, 2);
@@ -165,4 +173,61 @@ test('skip superseded queued cursor trials while preserving shared and explicit 
   assert.deepEqual(calls, ['a', 'b', 'c', 'd', 'e']);
   await query('f', 1);
   assert.equal(calls.at(-1), 'f');
+});
+
+test('only completed generated trials survive ordinary answer edits', async (t) => {
+  toolchain(t);
+  const modes: string[] = [];
+  const service = new ProofGoals(async (_, data, args) => {
+    modes.push(args[2]);
+    assert.equal(data.has('app/proofs/Nodes.antt'), args[2] !== 'generated');
+    return [];
+  });
+  const files = sources();
+  const add = (name: string, text: string) =>
+    scan(TextDocument.create('file:///project/' + name + '.antt', 'antt', 1, text));
+  files.push(add('proofs/Nodes', 'first'));
+  const query = (remaining = false) => service.query('/project', files, file, 'f', remaining, 1);
+  assert.equal((await query()).reused, false);
+  assert.equal((await query(true)).reused, false);
+  service.invalidate(true);
+  files[1] = add('proofs/Nodes', 'second');
+  assert.equal((await query()).reused, true);
+  assert.equal((await query(true)).reused, false);
+  assert.ok((await service.verify('/project', files, file)).verified);
+  assert.ok((await service.verify('/project', files, file)).verified);
+  assert.deepEqual(modes, ['generated', 'remaining', 'remaining', 'verify', 'verify']);
+  for (const name of [
+    'proofs/Invariants',
+    'proofs/Invariants/X',
+    'proofs/Impls',
+    'proofs/Impls/Y',
+    'specs/Lib',
+    'lemmas/A',
+  ]) {
+    files.push(add(name, 'changed'));
+    assert.equal((await query()).reused, false, name);
+  }
+  service.invalidate();
+  assert.equal((await query()).reused, false);
+});
+
+test('saved dependency changes invalidate generated goals', async (t) => {
+  toolchain(t);
+  const base = process.env.PROOFLINE_TOOLCHAIN!;
+  const root = path.join(base, 'app');
+  process.env.PROOFLINE_WORKSPACE = base;
+  fs.mkdirSync(root);
+  fs.writeFileSync(path.join(root, 'BUILD'), 'rattle_library(name = "app", deps = ["//lib"])');
+  fs.mkdirSync(path.join(base, 'lib/src'), { recursive: true });
+  fs.writeFileSync(path.join(base, 'lib/BUILD'), 'rattle_library(name = "lib")');
+  const dep = path.join(base, 'lib/src/lib.rt');
+  fs.writeFileSync(dep, 'first');
+  const service = new ProofGoals(async () => []);
+  const files = [scan(TextDocument.create('file://' + root + '/' + file, 'rattle', 1, ''))];
+  const query = () => service.query(root, files, file, 'f', false, 1);
+  assert.equal((await query()).reused, false);
+  assert.equal((await query()).reused, true);
+  fs.writeFileSync(dep, 'other');
+  assert.equal((await query()).reused, false);
 });

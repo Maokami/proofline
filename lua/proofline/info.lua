@@ -3,6 +3,26 @@ local panels = {}
 local M = {}
 local ns = api.nvim_create_namespace('ProoflineInfo')
 
+local function partition(base, selected)
+  local counts, common, left, right = {}, {}, {}, {}
+  for _, value in ipairs(base) do counts[value] = (counts[value] or 0) + 1 end
+  for _, value in ipairs(selected) do
+    if (counts[value] or 0) > 0 then
+      counts[value] = counts[value] - 1
+      table.insert(common, value)
+    else
+      table.insert(right, value)
+    end
+  end
+  for _, value in ipairs(base) do
+    if counts[value] > 0 then
+      counts[value] = counts[value] - 1
+      table.insert(left, value)
+    end
+  end
+  return left, right, common
+end
+
 local function draw(panel, rows, diagnostics, native, result)
   local lines, links, marks, actions, headings = {}, {}, {}, {}, {}
   local function add(text, item, hl, stop)
@@ -14,10 +34,14 @@ local function draw(panel, rows, diagnostics, native, result)
   for _, item in ipairs(rows) do
     if item.current then current = item end
   end
+  if panel and panel.result ~= result then
+    panel.result, panel.base = result, nil
+  end
   if result then
+    panel.baseLines = {}
     local mode = panel.remaining and 'remaining goals' or 'generated goals'
     local count = #result.goals > 0 and (' (%d)'):format(#result.goals) or ''
-    add('Rattle  ·  ' .. mode .. count, nil, 'Title')
+    add('Rattle  ·  ' .. mode .. count .. (result.reused and '  ·  reused' or ''), nil, 'Title')
     for _, line in ipairs(vim.split(result.status, '\n', { plain = true })) do add(line, nil, 'Comment') end
     local goals = vim.list_slice(result.goals)
     local preferred = result.preferred or (current and current.label)
@@ -26,6 +50,12 @@ local function draw(panel, rows, diagnostics, native, result)
         table.insert(goals, 1, table.remove(goals, i))
         break
       end
+    end
+    if panel.target and result.origin then
+      for i, g in ipairs(goals) do
+        if g.name == panel.target.name and g.line == panel.target.line then panel.selected = i end
+      end
+      panel.target = nil
     end
     if panel.selected > #goals and #goals > 0 then panel.selected = 1 end
     local width = math.max(20, api.nvim_win_get_width(panel.win) - 5)
@@ -47,6 +77,37 @@ local function draw(panel, rows, diagnostics, native, result)
       add(prefix .. text, nil, 'Type', #prefix + (text:find(' : ', 1, true) or 1) - 1)
       if long then actions[#lines] = function() toggle(value) end end
     end
+    local function compare(base, g)
+      add('  Base · ' .. base.name, nil, 'DiffDelete')
+      add('  ⊢ ' .. base.claim, nil, 'Special')
+      panel.baseLines[#lines] = true
+      add('  Selected · ' .. g.name, nil, 'DiffAdd')
+      add('  ⊢ ' .. g.claim, nil, 'Special')
+      for _, hint in ipairs(g.hints or {}) do add('  ! ' .. hint, nil, 'DiagnosticWarn') end
+      local function group(label, key)
+        local left, right, common = partition(base[key], g[key])
+        add(label .. ' · exact text', nil, 'Statement')
+        local function side(title, values, hl)
+          if #values == 0 then return end
+          add(('  %s (%d)'):format(title, #values), nil, hl)
+          for _, value in ipairs(values) do
+            term(value)
+            if values == left then panel.baseLines[#lines] = true end
+          end
+        end
+        side('− Base only', left, 'DiffDelete')
+        side('+ Selected only', right, 'DiffAdd')
+        if #common == 0 then return add('  Common (0)', nil, 'Comment') end
+        local id = 'common:' .. key
+        add((panel.expanded[id] and '▾ ' or '▸ ') .. ('Common (%d)'):format(#common), nil, 'Comment')
+        actions[#lines] = function() toggle(id) end
+        if panel.expanded[id] then
+          for _, value in ipairs(common) do term(value) end
+        end
+      end
+      group('Given', 'given')
+      group('Assumptions', 'facts')
+    end
     local function goal(g)
       add('  ⊢ ' .. g.claim, nil, 'Special')
       for _, hint in ipairs(g.hints or {}) do add('  ! ' .. hint, nil, 'DiagnosticWarn') end
@@ -66,12 +127,18 @@ local function draw(panel, rows, diagnostics, native, result)
         if all or i > #g.facts - 2 or fact:match('^requires :') then term(fact) end
       end
     end
+    panel.goals = goals
+    if #goals > 1 then
+      add(panel.base and ('Base: ' .. panel.base.name .. '  ·  d clear') or 'd compare selected goal', nil, 'Comment')
+    end
     for i, g in ipairs(goals) do
       local selected = panel.selected == i
       add((selected and '▾ ' or '▸ ') .. 'Goal ' .. g.name, nil, selected and 'Title' or 'Identifier')
       headings[i] = #lines
       actions[#lines] = function() panel.selected = selected and 0 or i end
-      if selected then goal(g) end
+      if selected then
+        if panel.base and panel.base ~= g then compare(panel.base, g) else goal(g) end
+      end
     end
     add('')
   end
@@ -173,6 +240,7 @@ local function ask(panel, win)
   local function finish(err, reply)
     finish_progress(err, reply)
     result = err and { status = err.message, goals = {} } or reply
+    result.origin = { client = client, buf = source, tick = tick, params = params }
     render(rows, result)
   end
   local request = vim.tbl_extend('force', params, { remaining = panel.remaining, panel = panel.win })
@@ -227,12 +295,32 @@ local function open(remaining)
   end })
   vim.keymap.set('n', 'q', function() api.nvim_win_close(win, true) end, { buffer = buf })
   vim.keymap.set('n', 'p', function() pin(panel) end, { buffer = buf })
+  require('proofline.explore').attach(panel)
+  vim.keymap.set('n', 'd', function()
+    if not panel.result or #panel.goals < 2 then return end
+    if panel.base then
+      panel.base = nil
+    elseif panel.selected > 0 then
+      panel.base = panel.goals[panel.selected]
+      panel.selected = panel.selected % #panel.goals + 1
+    else
+      return
+    end
+    panel.redraw()
+    api.nvim_win_set_cursor(win, { panel.headings[panel.selected] or 1, 0 })
+  end, { buffer = buf })
   vim.keymap.set('n', '?', function()
     vim.lsp.util.open_floating_preview({
       'Proofline • Infoview', '',
       '<CR>  Expand, collapse or jump',
       ']g    Next goal',
       '[g    Previous goal',
+      'd     Compare selected goal with others / clear',
+      'r     Proof source references',
+      'K     Inspect a term in the selected goal',
+      'gd    Find AnTT declarations by name',
+      's/S   Search by goal / by text',
+      't     Goal timeline in source order',
       'p     Pin or resume',
       'q     Close panel',
     }, 'markdown', { border = 'rounded' })

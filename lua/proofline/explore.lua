@@ -1,0 +1,131 @@
+local api = vim.api
+local M = {}
+
+local function token()
+  local text = api.nvim_get_current_line()
+  local pos = api.nvim_win_get_cursor(0)[2] + 1
+  for start, word, stop in text:gmatch('()([%w_%.%-\128-\255]+)()') do
+    if start <= pos and pos < stop then return word:gsub('^%.+', ''):gsub('%.*$', '') end
+  end
+end
+
+local function context(panel)
+  local result = panel.result
+  if not result or not result.origin then return end
+  local origin = result.origin
+  if not api.nvim_win_is_valid(panel.source) or api.nvim_win_get_buf(panel.source) ~= origin.buf
+    or api.nvim_buf_get_changedtick(origin.buf) ~= origin.tick then
+    vim.notify('Proofline · source changed, refresh goals')
+    return
+  end
+  return origin
+end
+
+local function active(panel, result)
+  return api.nvim_win_is_valid(panel.win) and panel.result == result and context(panel)
+end
+
+local prompts = {
+  references = 'Proof source references',
+  search = 'Local AnTT candidates · unchecked',
+  definition = 'AnTT declarations by name',
+}
+
+local function explore(panel, action, query)
+  local origin = context(panel)
+  if not origin then return end
+  local result, goal = panel.result, panel.goals[panel.selected]
+  if not goal then return vim.notify('Proofline · expand a goal first') end
+  local params = vim.tbl_extend('force', origin.params, {
+    revision = result.revision, action = action, query = query, name = goal.name, claim = goal.claim,
+  })
+  local function receive(err, reply)
+    if not active(panel, result) or panel.goals[panel.selected] ~= goal then return end
+    if err then return vim.notify(err.message, vim.log.levels.ERROR) end
+    if reply.status then return vim.notify(reply.status) end
+    if #reply.items == 0 then return vim.notify(prompts[action] .. ' · no matches') end
+    vim.ui.select(reply.items, {
+      prompt = prompts[action] .. ' · ' .. goal.name,
+      format_item = function(item)
+        return ('%s  ·  %s:%d  %s'):format(item.label, vim.fs.basename(vim.uri_to_fname(item.uri)),
+          item.range.start.line + 1, item.detail:gsub('%s+', ' '))
+      end,
+    }, function(item)
+      if not item or not active(panel, result) or panel.goals[panel.selected] ~= goal then return end
+      api.nvim_set_current_win(panel.source)
+      vim.lsp.util.show_document(item, panel.encoding, { focus = true })
+    end)
+  end
+  if not origin.client:request('proofline/explore', params, receive, origin.buf) then
+    vim.notify('Proofline · could not request ' .. prompts[action])
+  end
+end
+
+local function inspect(panel)
+  local word = token()
+  local goal = panel.result and panel.goals[panel.selected]
+  if panel.base and panel.baseLines[api.nvim_win_get_cursor(panel.win)[1]] then goal = panel.base end
+  if not word or not goal then return end
+  local name = word:match('^[^.]+')
+  local matches = {}
+  for _, list in ipairs({ goal.facts, goal.given }) do
+    for _, entry in ipairs(list) do
+      if entry:gsub('^given ', ''):match('^(%S+) :') == name then table.insert(matches, entry) end
+    end
+  end
+  if #matches == 0 then return explore(panel, 'definition', word) end
+  table.insert(matches, 1, goal.name .. ' · ' .. name)
+  vim.lsp.util.open_floating_preview(matches, 'plaintext', { border = 'rounded', max_width = 86, max_height = 22 })
+end
+
+local function timeline(panel)
+  local result = panel.result
+  if not context(panel) or not result.timeline or #result.timeline == 0 then return end
+  vim.ui.select(result.timeline, {
+    prompt = 'Goals in source order · line / goal / context',
+    format_item = function(row)
+      local label = ('%4d  %s  ·  %d facts, %d given'):format(row.line, row.name, row.facts, row.given)
+      if #row.added > 0 then label = label .. '  +' .. table.concat(row.added, ', ') end
+      if #row.removed > 0 then label = label .. '  −' .. table.concat(row.removed, ', ') end
+      return label
+    end,
+  }, function(row)
+    if not row or not active(panel, result) then return end
+    for i, goal in ipairs(panel.goals) do
+      if goal.line == row.line and goal.name == row.name then
+        panel.selected = i
+        panel.redraw()
+        api.nvim_win_set_cursor(panel.win, { panel.headings[i], 0 })
+        return
+      end
+    end
+    if panel.pinned then return vim.notify('Proofline · resume before changing lines') end
+    api.nvim_set_current_win(panel.source)
+    api.nvim_win_set_cursor(panel.source, { row.line, 0 })
+    panel.target = row
+    api.nvim_exec_autocmds('CursorMoved', { group = 'ProoflineInfo', buffer = result.origin.buf })
+  end)
+end
+
+function M.attach(panel)
+  local function map(key, callback)
+    vim.keymap.set('n', key, callback, { buffer = panel.buf })
+  end
+  map('t', function() timeline(panel) end)
+  map('K', function() inspect(panel) end)
+  map('gd', function()
+    local word = token()
+    if word then explore(panel, 'definition', word) end
+  end)
+  map('r', function() explore(panel, 'references') end)
+  map('s', function() explore(panel, 'search') end)
+  map('S', function()
+    local result, selected = panel.result, panel.selected
+    if not result then return end
+    vim.ui.input({ prompt = 'Search local AnTT declarations: ' }, function(query)
+      if query and active(panel, result) and selected == panel.selected then explore(panel, 'search', query) end
+    end)
+  end)
+end
+
+return M

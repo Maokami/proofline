@@ -24,7 +24,7 @@ In a Rattle buffer, press `\?` for the active shortcuts. The prefix follows `<Lo
 | `\a` · `\A` | Direct or transitive impact |
 | `\c` · `\t` · `\m` · `\s` | Compiler check, calls, macro expansion, status |
 
-Inside the panel, use `[g` and `]g` to select goals. Enter expands a term, opens a group or follows a link. Press `?` for help. The source gutter uses your theme's diagnostic colors. A warning bar marks a pending function or crate. Info marks generated obligations and Error marks remaining ones. Only `:RattleVerify` can produce an Ok bar, which records a successful crate theorem for the current snapshot. It makes no claim about individual lines. Higher priority signs can obscure the bars.
+Inside the panel, use `[g` and `]g` to select goals. Press `d` to compare the expanded goal with the next one, then cycle through other goals or press `d` again to clear. Enter expands a term, opens a group or follows a link. Press `?` for help. The source gutter uses your theme's diagnostic colors. A warning bar marks a pending function or crate. Info marks generated obligations and Error marks remaining ones. Only `:RattleVerify` can produce an Ok bar, which records a successful crate theorem for the current snapshot. It makes no claim about individual lines. Higher priority signs can obscure the bars.
 
 ## Follow a proof
 
@@ -123,9 +123,21 @@ nvim "$PROOFLINE_WORKSPACE/tests/programs/vec/app/src/main.rt" +47
 
 Run `:RattleGoals` on the addition. The panel shows four obligations on that line, including `(loop-index.total + sum.result) < (2 ^ 8)`. Press `\]` to jump to line 48 for the index bound and again for the return on line 50. At the return the local fact about `sum` has left scope. The compiler reports lines, so the panel uses inferred source links to prioritize a matching operation and keeps other goals visible.
 
+To compare the recursive call with the addition, expand `sum-requires` and press `d`. Select `overflow_add-total` with `]g`. The two goals share 12 assumptions. Only the addition has the `sum` record with its result, postcondition and range. Enter expands shared entries and long terms. Comparison matches exact text within each group, including duplicates. It shows what is available, without tracing proof dependencies. A new goal response clears the comparison. Pinning with `p` freezes the whole view.
+
+| Panel key | Action |
+| --- | --- |
+| `t` | Pick a goal in the current function. Rows follow source lines, with compiler order on ties. Plus and minus mark fact names entering or leaving the list since the preceding row. |
+| `r` | Jump to an explicit `known.*` occurrence or possible helper in the selected goal's proof source. |
+| `K` | Inspect the local fact or given under the cursor, including the full record for a projection such as `at.result`. Falls back to declaration lookup. |
+| `gd` | List AnTT declarations matching the last component of a name such as `specs.sum`. |
+| `s` / `S` | Rank local AnTT declarations by words shared with the goal, or filter signatures by text. Choose a candidate to visit its source. |
+
+Try `r` on `overflow_add-total` to visit `known.sum.ensures.value` in Nodes.antt. The reference list requires a unique matching record field and shows source occurrences only. It cannot identify every dependency introduced by elaboration or tactics. The timeline describes reported obligations in source order. Search returns up to 30 lexical candidates without checking scope or applicability.
+
 - `:RattleGoals` runs a trial with specs and invariant definitions, omitting ordinary proof answers.
 - `:RattleGoals!` includes the project's answers. An empty line result says only that the trial reported no goals there. It cannot certify the function or its callees.
-- The first request can take tens of seconds. A read-only Docker container with networking disabled runs `theorem --trial --only … --no-callees` on a temporary copy. The server caches up to eight function and mode combinations for one input snapshot. Only saved dependency files and literal local BUILD labels under the trusted workspace are supported. Save external AnTT edits before requesting a new trial.
+- The first request can take tens of seconds. A read-only Docker container with networking disabled runs `theorem --trial --only … --no-callees` on a temporary copy. The server caches up to eight function and mode combinations. A reused label marks a shared or cached trial. Completed generated goals can survive edits to ordinary proof answers. Changes to Invariants, Impls, specs, lemmas, Rattle inputs or dependencies invalidate them. Explicit crate verification always runs afresh. Only saved dependency files and literal local BUILD labels under the trusted workspace are supported. Save external AnTT edits before requesting a new trial.
 
 Run `:RattleVerify` from `src/main.rt` or `src/lib.rt` to request a fresh theorem for compiler-selected obligations under dependency contracts. Save external edits first. This command requires successful completion and a nonempty theorem artifact. The pinned compiler can exclude functions without contracts. Use the upstream build for dependency proofs and a final executable verdict. See [evidence boundaries](docs/design.md#compiler-evidence).
 
