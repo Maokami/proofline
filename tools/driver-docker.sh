@@ -7,7 +7,7 @@ library=$(dirname "$binary")/stdlib
 if [[ -d "$library" ]]; then
   extra+=(--mount "type=bind,source=$library,target=/stdlib,readonly" --env PROOFLINE_STDLIB=/stdlib)
 fi
-exec docker run --rm --interactive --pull=never --platform linux/amd64 \
+exec docker run --init --rm --interactive --pull=never --platform linux/amd64 \
   --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
   --mount "type=bind,source=$binary,target=/proofline-driver,readonly" \
   "${extra[@]}" --user 65534:65534 debian:bookworm-slim /proofline-driver "$@"

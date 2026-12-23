@@ -44,6 +44,7 @@ export class Compiler {
     private readonly args: string[] = [],
   ) {}
   stop() {
+    this.process?.stdin.end();
     this.process?.kill();
     this.process = undefined;
     this.previous.clear();
