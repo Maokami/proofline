@@ -1,0 +1,81 @@
+local api = vim.api
+local function check()
+  local root = assert(vim.env.RATTLE_ROOT) .. '/rattle/tests/programs/vec/app'
+  vim.cmd.edit(vim.fn.fnameescape(root .. '/src/main.rt'))
+  local source = api.nvim_get_current_win()
+  local function attached()
+    assert(vim.wait(7000, function() return vim.fn.exists(':RattleWorkbench') == 2 end), 'attach: ' .. vim.fn.expand('%'))
+  end
+  local info = require('proofline.info')
+  local function contents()
+    local panel = info.panel()
+    if not panel then return 'Panel closed' end
+    return table.concat(api.nvim_buf_get_lines(panel.buf, 0, -1, false), '\n')
+  end
+  local function await(text, timeout)
+    assert(vim.wait(timeout or 5000, function() return contents():find(text, 1, true) ~= nil end), contents())
+  end
+  local function move(win, line, word)
+    local text = api.nvim_buf_get_lines(api.nvim_win_get_buf(win), line - 1, line, false)[1]
+    api.nvim_win_set_cursor(win, {line, assert(text:find(word, 1, true)) - 1})
+    vim.cmd.doautocmd('CursorMoved')
+  end
+  attached()
+  move(source, 47, '+=')
+  vim.cmd.RattleWorkbench()
+  await('step overflow_add-total', 120000)
+  local proof = vim.fn.bufwinid(root .. '/proofs/Nodes.antt')
+  assert(proof ~= -1 and api.nvim_win_get_cursor(proof)[1] == 70, vim.inspect(vim.fn.winlayout()))
+  assert(#api.nvim_tabpage_list_wins(0) == 3)
+  api.nvim_set_current_win(proof)
+  attached()
+  move(proof, 70, 'known.sum')
+  await('answer overflow_add-total')
+  assert(contents():find('Assumptions (13)', 1, true) and contents():find('·  reused', 1, true), contents())
+  local client = vim.lsp.get_clients({bufnr=0,name='rattle_lsp'})[1]
+  local function request(method)
+    local params = vim.lsp.util.make_position_params(0, client.offset_encoding)
+    local reply = client:request_sync(method, params, 5000, api.nvim_get_current_buf())
+    assert(reply and reply.result, vim.inspect(reply))
+    return reply.result
+  end
+  move(proof, 70, 'value);')
+  local hover = request('textDocument/hover')
+  assert(hover.contents.value:find('result ≡ specs.sum self.now', 1, true), vim.inspect(hover))
+  local function complete(line, input)
+    local old = api.nvim_buf_get_lines(0, line - 1, line, false)[1]
+    local text = old:match('^(.-λ known%.)') .. ' ' .. input
+    api.nvim_buf_set_lines(0, line - 1, line, false, {text .. ' ;'})
+    api.nvim_win_set_cursor(0, {line, #text})
+    local items = request('textDocument/completion')
+    api.nvim_buf_set_lines(0, line - 1, line, false, {old})
+    local fields = {}
+    for _, item in ipairs(items) do fields[item.label] = item end
+    return fields
+  end
+  local roots = complete(70, 'known.')
+  assert(roots.sum and roots.requires and roots['loop-index'], vim.inspect(roots))
+  local nested = complete(70, 'known.sum.ensures.')
+  assert(nested.value and nested.value.detail:find('result ≡ specs.sum self.now', 1, true), vim.inspect(nested))
+  local partial = complete(70, 'known.loop-i')['loop-index']
+  assert(partial and partial.textEdit.range['end'].character - partial.textEdit.range.start.character == 6)
+  local before = complete(65, 'known.')
+  assert(before.at and not before.sum, vim.inspect(before))
+  move(proof, 65, 'known.requires')
+  await('answer sum-requires')
+  assert(contents():find('Assumptions (12)', 1, true), contents())
+  vim.cmd.RattleWorkbench()
+  assert(api.nvim_get_current_win() == source and vim.bo[vim.fn.bufnr(root .. '/proofs/Nodes.antt')].modified)
+  vim.cmd.edit(vim.fn.fnameescape(root .. '/proofs/Nodes.antt'))
+  attached()
+  move(source, 70, 'known.sum')
+  vim.cmd.RattleWorkbench()
+  await('answer overflow_add-total')
+  local upper = vim.fn.bufwinid(root .. '/src/main.rt')
+  assert(upper ~= -1 and api.nvim_win_get_cursor(upper)[1] == 47)
+  vim.cmd.RattleWorkbench()
+  print('Proofline paired source, proof context, hover, nested completion and reverse jump passed')
+end
+local ok, err = xpcall(check, debug.traceback)
+if not ok then print(err); vim.cmd('cquit!') end
+vim.cmd('qa!')

@@ -34,6 +34,7 @@ end
 
 local prompts = {
   references = 'Proof source references',
+  tree = 'Proof dependencies',
   search = 'Local AnTT candidates · unchecked',
   definition = 'AnTT declarations by name',
 }
@@ -43,6 +44,11 @@ local function explore(panel, action, query)
   if not origin then return end
   local result, goal = panel.result, panel.goals[panel.selected]
   if not goal then return vim.notify('Proofline · expand a goal first') end
+  if action == 'tree' and result.tree and result.tree.goal == goal then
+    result.tree = nil
+    return panel.redraw()
+  end
+  if goal.missingSource then return vim.notify('Proofline · no source reported for this goal') end
   local params = vim.tbl_extend('force', origin.params, {
     revision = result.revision, action = action, query = query, name = goal.name, claim = goal.claim,
   })
@@ -51,6 +57,12 @@ local function explore(panel, action, query)
     if err then return vim.notify(err.message, vim.log.levels.ERROR) end
     if reply.status then return vim.notify(reply.status) end
     if #reply.items == 0 then return vim.notify(prompts[action] .. ' · no matches') end
+    if action == 'tree' then
+      result.tree = { goal = goal, items = reply.items }
+      panel.redraw()
+      api.nvim_win_set_cursor(panel.win, { panel.headings[panel.selected], 0 })
+      return
+    end
     vim.ui.select(reply.items, {
       prompt = prompts[action] .. ' · ' .. goal.name,
       format_item = function(item)
@@ -91,7 +103,7 @@ local function timeline(panel)
   vim.ui.select(result.timeline, {
     prompt = 'Goals in source order · line / goal / context',
     format_item = function(row)
-      local label = ('%4d  %s  ·  %d facts, %d given'):format(row.line, row.name, row.facts, row.given)
+      local label = ('%4s  %s  ·  %d facts, %d given'):format(row.line == 0 and '—' or tostring(row.line), row.name, row.facts, row.given)
       if #row.added > 0 then label = label .. '  +' .. table.concat(row.added, ', ') end
       if #row.removed > 0 then label = label .. '  −' .. table.concat(row.removed, ', ') end
       return label
@@ -108,6 +120,12 @@ local function timeline(panel)
     end
     if panel.pinned then return vim.notify('Proofline · resume before changing lines') end
     api.nvim_set_current_win(panel.source)
+    if result.answer then
+      if row.proof then return vim.lsp.util.show_document(row.proof, panel.encoding, { focus = true }) end
+      if row.source then return vim.lsp.util.show_document(row.source, panel.encoding, { focus = true }) end
+      return vim.notify('Proofline · no unique position for this goal')
+    end
+    if row.line == 0 then return vim.notify('Proofline · no source line reported') end
     api.nvim_win_set_cursor(panel.source, { row.line, 0 })
     panel.target = row
     api.nvim_exec_autocmds('CursorMoved', { group = 'ProoflineInfo', buffer = result.origin.buf })
@@ -121,12 +139,13 @@ function M.attach(panel, map)
     local word = token()
     if word then explore(panel, 'definition', word) end
   end)
+  map('D', function() explore(panel, 'tree') end)
   map('r', function() explore(panel, 'references') end)
   map('s', function() explore(panel, 'search') end)
   map('S', function()
     local result, selected = panel.result, panel.selected
     if not result then return end
-    vim.ui.input({ prompt = 'Search local AnTT declarations: ' }, function(query)
+    vim.ui.input({ prompt = 'AnTT · text, type: or conclusion: ' }, function(query)
       if query and active(panel, result) and selected == panel.selected then explore(panel, 'search', query) end
     end)
   end)

@@ -50,6 +50,7 @@ local function check()
       api.nvim_win_set_cursor(panel, { count + 1, 0 })
     end
     api.nvim_feedkeys(vim.keycode(key), 'x', false)
+    assert(vim.wait(3000, function() return not find('Comparing…') end), contents())
   end
   api.nvim_set_current_win(panel)
   local select, input = vim.ui.select, vim.ui.input
@@ -63,6 +64,11 @@ local function check()
     vim.ui.select = select
     return choices
   end
+  press('D')
+  await('Dependencies · source candidates')
+  assert(find('↳ with_this_child') and find('↳ known.loop-index.invariant') and find('↳ sum_from-next'), contents())
+  press('D')
+  assert(not find('Dependencies · source candidates'))
   local refs = picker('r')
   local projection = vim.tbl_filter(function(x) return x.label == 'known.sum.ensures.value' end, refs.items)
   assert(#projection == 1 and refs.format(projection[1]):find('Nodes.antt:70', 1, true))

@@ -1,0 +1,122 @@
+import path from 'node:path';
+import { URI } from 'vscode-uri';
+import type { Location, Position } from 'vscode-languageserver/node';
+import { Compiler, snapshot } from './compiler';
+import { dependencies, sameSnapshot } from './workspace';
+import { focus, operationAt, type Graph } from './navigation';
+import { operations, operationAtCursor, type Operation } from './operations';
+import { fieldAt, proofField } from './proofRefs';
+import { projectionCompletions } from './proofContext';
+import type { ProofGoals } from './goals';
+import type { Source } from './language';
+
+function target(root: string, graph: Graph, file: Source, position: Position) {
+  const at = file.doc.offsetAt(position);
+  const owner = focus(graph, file, at);
+  if (!owner) return;
+  const prefix = graph.keys[graph.functions.indexOf(owner)];
+  if (!prefix || graph.keys.indexOf(prefix) !== graph.keys.lastIndexOf(prefix)) return;
+  const name = path.relative(root, URI.parse(owner.file.doc.uri).fsPath);
+  const field = file.rt ? undefined : fieldAt(owner, file, at);
+  if (!file.rt && !field) return;
+  return { at, owner, prefix, name, field };
+}
+
+// Reuse typed bodies across cursor moves and proof edits. Dependency changes
+// restart the driver. A failed driver never prevents a separate theorem trial.
+export class Workbench {
+  private checked?: { src: Map<string, string>; deps: Map<string, string>; rows: Promise<string[]> };
+
+  constructor(private trials: ProofGoals, private compiler?: Compiler) {}
+
+  private async steps(root: string, graph: Graph) {
+    if (!this.compiler) return [];
+    const src = snapshot(root, graph.files);
+    const deps = dependencies(root);
+    const old = this.checked;
+    if (old && sameSnapshot(old.src, src) && sameSnapshot(old.deps, deps)) return old.rows;
+    const rows = this.compiler.check(src, deps);
+    this.checked = { src, deps, rows };
+    try {
+      const result = await rows;
+      if (result.at(-1) !== 'ok' && this.checked?.rows === rows) this.checked = undefined;
+      return result;
+    } catch (error) {
+      if (this.checked?.rows === rows) this.checked = undefined;
+      throw error;
+    }
+  }
+
+  async query(root: string, graph: Graph, file: Source, position: Position, remaining: boolean, panel?: number) {
+    const selected = target(root, graph, file, position);
+    if (!selected) return {
+      status: file.rt ? 'Place the cursor inside a unique function' : 'Place the cursor inside a unique proof answer',
+      goals: [],
+    };
+    const { owner, name, prefix, at, field } = selected;
+    const doc = owner.file.doc;
+    const [result, rows] = await Promise.all([
+      this.trials.query(root, graph.files, name, prefix, remaining, field?.name ?? position.line + 1, panel),
+      this.steps(root, graph).catch(() => []),
+    ]);
+    const scope = { start: doc.positionAt(owner.fn.at), end: doc.positionAt(owner.fn.until + 1) };
+    const ops = rows.at(-1) === 'ok' && result.timeline
+      ? operations(rows, name, owner, result.timeline)
+      : [];
+    const hit = file.rt && !file.inProof(at) && /\S/.test(file.text[at] ?? '')
+      ? operationAtCursor(ops, position) : undefined;
+    const names = result.goals.filter((g) => g.line).map((g) => g.name);
+    const suggested = !field && !hit ? operationAt(owner, at, names) : undefined;
+    const preferred = field?.name ?? hit?.goals[0] ?? suggested;
+    const source = (line: number, op?: Operation): Location | undefined => {
+      if (line <= scope.start.line || line > scope.end.line + 1) return;
+      const start = { line: line - 1, character: 0 };
+      return { uri: doc.uri, range: op?.range ?? { start, end: start } };
+    };
+    const links = (goal: { name: string; line: number }) => {
+      const op = ops.find((item) => item.goals.includes(goal.name));
+      return { source: source(goal.line, op), proof: proofField(owner, goal.name)?.loc, step: op?.label };
+    };
+    const goals = result.goals.map((g) => ({ ...g, ...(g.missingSource ? {} : links(g)) }));
+    return {
+      ...result, goals, preferred, scope, operations: ops,
+      focus: hit?.goals ?? (field ? [field.name] : []),
+      timeline: result.timeline?.map((g) => ({ ...g, ...links(g) })),
+      answer: field?.name, owner: owner.path,
+    };
+  }
+
+  async pair(root: string, graph: Graph, file: Source, position: Position) {
+    const result = await this.query(root, graph, file, position, false);
+    if (!result.goals.length || !('focus' in result)) return { status: result.status };
+    const choices = result.goals.filter((g) => result.focus?.includes(g.name));
+    if (!choices.length && result.preferred)
+      choices.push(...result.goals.filter((g) => g.name === result.preferred));
+    if (!choices.length && result.goals.length === 1) choices.push(result.goals[0]);
+    const pairs = choices.flatMap((g) => 'source' in g && g.source && g.proof
+      ? [{ label: g.name, source: g.source, proof: g.proof }] : []);
+    if (pairs.length === 1) return pairs[0];
+    return { status: 'Select an operation with a unique proof field', pairs };
+  }
+
+  // Only explicit goal requests start trials. Ordinary LSP completion and
+  // hover can consume a completed, still matching generation.
+  async projections(root: string, graph: Graph, file: Source, position: Position) {
+    if (file.rt || !file.doc.uri.includes('/proofs/')) return;
+    const selected = target(root, graph, file, position);
+    if (!selected) return;
+    const { name, prefix, at, field } = selected;
+    if (!field?.binder || at < field.expression) return;
+    const text = file.text.slice(field.expression, at);
+    const path = /([\p{L}\p{N}\p{M}_'.-]+)$/u.exec(text)?.[1];
+    if (!path?.startsWith(field.binder + '.')) return;
+    const partial = path.slice(path.lastIndexOf('.') + 1);
+    const range = file.range(at - partial.length, partial.length);
+    const reply = await this.trials.query(root, graph.files, name, prefix, false, field.name, undefined, true);
+    const [goal] = reply.goals;
+    if (!goal) return [];
+    return projectionCompletions(goal.facts, text, field.binder).map((item) => ({
+      ...item, textEdit: { range, newText: item.label },
+    }));
+  }
+}

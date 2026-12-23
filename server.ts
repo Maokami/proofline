@@ -16,6 +16,9 @@ import { dependencies, sameSnapshot } from './workspace';
 import * as navigation from './navigation';
 import { scan, complete, docs } from './language';
 
+import { compareTerms } from './engine/host';
+import { Workbench } from './workbench';
+import { proofTree } from './proofTree';
 import { proofRefs } from './proofRefs';
 import { proofSearch, termDefinitions } from './proofSearch';
 import { ProofGoals } from './goals';
@@ -178,6 +181,7 @@ function graph(file: Source, strict = false) {
 
 const executable = process.env.PROOFLINE_DRIVER;
 const compiler = executable && path.isAbsolute(executable) ? new Compiler(executable) : undefined;
+const bench = new Workbench(trials, compiler);
 connection.onShutdown(() => {
   trials.invalidate();
   compiler?.stop();
@@ -316,52 +320,50 @@ connection.onRequest(
   'proofline/goals',
   async (p: TextDocumentPositionParams & { remaining?: boolean; panel?: number }) => {
     const file = active(p);
-    if (!root || companion || !file.rt) return { status: 'Open a Rattle crate', goals: [] };
+    if (!root || companion) return { status: 'Open a Rattle crate', goals: [] };
     const before = graph(file, true);
-    const owner = navigation.focus(before, file, file.doc.offsetAt(p.position));
-    if (!owner) return { status: 'Place the cursor inside a function', goals: [] };
-    const prefix = before.keys[before.functions.indexOf(owner)];
-    const name = path.relative(root, URI.parse(file.doc.uri).fsPath);
-    const result = await trials.query(
-      root,
-      before.files,
-      name,
-      prefix,
-      p.remaining === true,
-      p.position.line + 1,
-      Number.isSafeInteger(p.panel) ? p.panel : undefined,
-    );
+    const result = await bench.query(root, before, file, p.position, p.remaining === true,
+      Number.isSafeInteger(p.panel) ? p.panel : undefined);
     if (opened.get(file.doc.uri) !== file || graph(file, true) !== before)
       return { status: 'Sources changed, retry', goals: [] };
-    const preferred = navigation.operationAt(
-      owner,
-      file.doc.offsetAt(p.position),
-      result.goals.map((g) => g.name),
-    );
-    const scope = {
-      start: file.doc.positionAt(owner.fn.at),
-      end: file.doc.positionAt(owner.fn.until + 1),
-    };
-    return { ...result, preferred, scope, revision };
+    return { ...result, revision };
   },
 );
+
+connection.onRequest('proofline/pair', async (p: TextDocumentPositionParams) => {
+  const file = active(p);
+  if (!root || companion) return { status: 'Open a Rattle crate' };
+  const before = graph(file, true);
+  const result = await bench.pair(root, before, file, p.position);
+  if (opened.get(file.doc.uri) !== file || graph(file, true) !== before)
+    return { status: 'Sources changed, retry' };
+  return result;
+});
+
+type Terms = { facts: string[]; given: string[] };
+connection.onRequest('proofline/compare', (p: { base: Terms; selected: Terms }) => ({
+  facts: compareTerms(p.base.facts, p.selected.facts),
+  given: compareTerms(p.base.given, p.selected.given),
+}));
 
 connection.onRequest(
   'proofline/explore',
   (p: TextDocumentPositionParams & {
     revision: number;
-    action: 'references' | 'search' | 'definition';
+    action: 'references' | 'search' | 'definition' | 'tree';
     name: string;
     claim: string;
     query?: string;
   }) => {
     const file = active(p);
-    if (!root || companion || !file.rt) return { items: [] };
+    if (!root || companion) return { items: [] };
     const current = graph(file, true);
     if (revision !== p.revision) return { items: [], status: 'Sources changed, refresh goals' };
     const owner = navigation.focus(current, file, file.doc.offsetAt(p.position));
     if (!owner) return { items: [] };
     switch (p.action) {
+      case 'tree':
+        return { items: proofTree(current, owner, p.name) };
       case 'references':
         return { items: proofRefs(current, owner, p.name) };
       case 'search':
@@ -415,8 +417,20 @@ connection.onWorkspaceSymbol(({ query }) => {
   }
   return result;
 });
-connection.onCompletion((p) => {
+async function projections(file: Source, position: Position) {
+  if (!root || companion || file.rt || !file.doc.uri.includes('/proofs/')) return;
+  try {
+    const before = graph(file, true);
+    const items = await bench.projections(root, before, file, position);
+    return opened.get(file.doc.uri) === file && graph(file, true) === before ? items : [];
+  } catch {
+    return;
+  }
+}
+connection.onCompletion(async (p) => {
   const file = active(p);
+  const fields = await projections(file, p.position);
+  if (fields) return fields;
   return complete(file, file.doc.offsetAt(p.position), symbols(file));
 });
 function typedCall(file: Source, token: Token) {
@@ -469,10 +483,18 @@ connection.onDefinition((p) => {
   const targets = origin(file, t);
   return targets.length ? targets : resolve(file, t).map(location);
 });
-connection.onHover((p) => {
+connection.onHover(async (p) => {
   const file = active(p),
     t = word(file, p.position);
   if (!t) return null;
+  const fields = await projections(file, t.range.end);
+  if (fields) {
+    const field = fields.find((item) => item.label === t.name);
+    return field ? {
+      contents: { kind: 'plaintext', value: 'Rattle generated assumption · ' + field.label + ' : ' + field.detail },
+      range: t.range,
+    } : null;
+  }
   const call = typedCall(file, t);
   if (call)
     return {
