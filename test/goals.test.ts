@@ -231,3 +231,30 @@ test('saved dependency changes invalidate generated goals', async (t) => {
   fs.writeFileSync(dep, 'other');
   assert.equal((await query()).reused, false);
 });
+
+test('keep unlocated goals, isolate missing source and never mark line zero', async (t) => {
+  toolchain(t);
+  const text = [
+    'owner\terror: `f`', 'source\t/input/app/src/lib.rt:5:1', 'given\tfirst : A',
+    'goal\t7\tsite\tx', 'goal\t0\tderived\ty', 'hint\tonly derived',
+    'owner\terror: `f`', 'goal\t23\tbare\tz',
+    'owner\terror: `f`', 'source\t/input/app/src/other.rt:5:1', 'goal\t0\tforeign\tx',
+  ].join('\n');
+  const all = readGoals(text, 'f', file);
+  assert.deepEqual(all.map((g) => [g.line, g.name, g.hints, g.given]), [
+    [7, 'site', [], ['first : A']], [0, 'derived', ['only derived'], ['first : A']], [0, 'bare', [], []],
+  ]);
+  let calls = 0;
+  const service = new ProofGoals(async () => { calls++; return all });
+  const query = (line: number | string, cached = false) =>
+    service.query('/project', sources(), file, 'f', false, line, undefined, cached);
+  assert.equal((await query('derived', true)).goals.length, 0);
+  assert.equal(calls, 0);
+  const r = await query(7);
+  assert.deepEqual(r.lines, [7]);
+  assert.equal(r.unlocated, 2);
+  assert.equal(r.goals.length, 3);
+  assert.equal((await query('derived', true)).goals[0].name, 'derived');
+  assert.equal((await query('bare', true)).goals.length, 0);
+  assert.equal(calls, 1);
+});

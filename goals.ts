@@ -8,9 +8,10 @@ import { snapshot } from './compiler';
 import { dependencies, sameSnapshot } from './workspace';
 import { toolchainIdentity, TrialSession } from './trialSession';
 
-type Goal = {
+export type Goal = {
   name: string;
   line: number;
+  missingSource?: boolean;
   claim: string;
   facts: string[];
   given: string[];
@@ -20,13 +21,14 @@ type Result = {
   status: string;
   goals: Goal[];
   lines?: number[];
+  unlocated?: number;
   reused?: boolean;
   timeline?: ReturnType<typeof timeline>;
 };
 
 function timeline(goals: Goal[]) {
   let previous: Set<string> | undefined;
-  return goals.slice().sort((a, b) => a.line - b.line).map(({ line, name, facts, given }) => {
+  return goals.slice().sort((a, b) => (a.line || Infinity) - (b.line || Infinity)).map(({ line, name, facts, given }) => {
     const names = new Set(facts.map((fact) => fact.split(' : ', 1)[0]));
     const added = previous ? [...names].filter((key) => !previous!.has(key)) : [];
     const removed = previous ? [...previous].filter((key) => !names.has(key)) : [];
@@ -38,26 +40,29 @@ function timeline(goals: Goal[]) {
 export function readGoals(text: string, prefix: string, file: string) {
   const goals: Goal[] = [];
   let owner = false,
-    source = false;
+    source: boolean | undefined;
   let given: string[] = [];
   let current: Goal | undefined;
   for (const row of text.split('\n')) {
     const [kind, value, name, ...claim] = row.split('\t');
     if (kind === 'owner') {
       owner = value.split('`')[1] === prefix;
-      source = false;
+      source = undefined;
       given = [];
       current = undefined;
     } else if (owner && kind === 'source') {
       current = undefined;
+      given = [];
       source = value.replace(/:\d+:\d+$/, '') === '/input/app/' + file;
-    } else if (source && kind === 'given') given.push(row.slice(6));
-    else if (source && kind === 'goal') {
+    } else if (owner && source !== false && kind === 'given') given.push(row.slice(6));
+    else if (owner && source !== false && kind === 'goal') {
       current = undefined;
-      if (!name || !claim.length || !/^[1-9]\d*$/.test(value)) continue;
+      if (!name || !claim.length || !/^(0|[1-9]\d*)$/.test(value) || !Number.isSafeInteger(+value))
+        continue;
       current = {
         name,
-        line: Number(value),
+        line: source ? Number(value) : 0,
+        ...(source ? {} : { missingSource: true }),
         claim: claim.join('\t'),
         facts: [],
         hints: [],
@@ -190,6 +195,7 @@ export class ProofGoals {
     prefix: string,
     mode: 'generated' | 'remaining' | 'verify',
     panel?: number,
+    cachedOnly = false,
   ) {
     const toolchain = process.env.PROOFLINE_TOOLCHAIN;
     if (
@@ -216,6 +222,7 @@ export class ProofGoals {
       for (const subscribers of this.waiting.values()) subscribers.delete(panel);
     }
     let trial = mode === 'verify' ? undefined : this.cache.get(key);
+    if (cachedOnly && (!trial || !this.completedGenerated.has(trial))) return;
     const reused = !!trial;
     if (trial) {
       this.waiting.get(key)?.add(panel);
@@ -285,29 +292,39 @@ export class ProofGoals {
     file: string,
     prefix: string,
     remaining: boolean,
-    line: number,
+    line: number | string,
     panel?: number,
+    cachedOnly = false,
   ): Promise<Result> {
     try {
-      const { all, reused } = await this.execute(
+      const response = await this.execute(
         root,
         files,
         file,
         prefix,
         remaining ? 'remaining' : 'generated',
         panel,
+        cachedOnly,
       );
-      const goals = all.filter((g) => g.line === line);
+      if (!response) return { status: 'Run :RattleGoals to load the proof context', goals: [] };
+      const { all, reused } = response;
+      const unlocated = all.filter((g) => !g.line);
+      const goals = typeof line === 'number'
+        ? [...all.filter((g) => g.line === line && g.line > 0), ...unlocated]
+        : all.filter((g) => g.name === line && !g.missingSource);
+      if (typeof line === 'string' && goals.length > 1)
+        return { status: 'Ambiguous answer · multiple goals with this name', goals: [] };
+      const where = typeof line === 'number' ? 'line ' + line : 'answer ' + line;
       return {
         status:
           (goals.length ? 'Compiler trial' : 'No goals reported') +
-          ' · line ' +
-          line +
+          ' · ' + where +
           ' · no proof verdict',
         goals,
         reused,
+        unlocated: unlocated.length,
         timeline: timeline(all),
-        lines: [...new Set(all.map((g) => g.line))].sort((a, b) => a - b),
+        lines: [...new Set(all.map((g) => g.line).filter(Boolean))].sort((a, b) => a - b),
       };
     } catch (error) {
       return { status: String(error), goals: [] };
