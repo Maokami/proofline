@@ -23,6 +23,23 @@ pub fn unique(state: u8) -> bool
     state != 0 && state != 255
 }
 
+// One distinct term, with its multiplicity in each snapshot.
+#[total]
+pub fn diff_counts(base: usize, current: usize) -> (usize, usize, usize)
+    ensures common { result.0 ≡ min base current }
+    ensures added { result.1 ≡ current - base }
+    ensures removed { result.2 ≡ base - current }
+    ensures before { result.0 + result.2 ≡ base }
+    ensures after { result.0 + result.1 ≡ current }
+    ensures exclusive { (result.1 ≡ 0) ⊎ (result.2 ≡ 0) }
+{
+    if base < current {
+        (base, current - base, 0)
+    } else {
+        (current, 0, base - current)
+    }
+}
+
 // Paths arrive as module::impl Type::method. Keep underscores within words.
 fn generated_name(path: &str) -> String {
     let mut result_name = String::new();
@@ -148,6 +165,17 @@ fn answer(line: &str) {
         println!("0");
         return;
     };
+    if query == "@diff" {
+        if let Some((left, right)) = candidates.split_once('\t') {
+            if let (Ok(base), Ok(current)) = (left.parse::<usize>(), right.parse::<usize>()) {
+                let (common, added, removed) = diff_counts(base, current);
+                println!("{common}\t{added}\t{removed}");
+                return;
+            }
+        }
+        println!("invalid");
+        return;
+    }
     if query == "@guide" {
         guide(candidates);
         return;
