@@ -148,3 +148,32 @@ goal	7	empty	True
 owner	error: `third` has goals that proofs/ doesn't answer
 goal	0	standalone	True
 EXPECTED
+
+# The compiler appends manual obligations after the normal goal list.
+# They take an Entry and have no source line or preceding known record.
+result=$("$1" <<'INPUT'
+error: `f` has goals that proofs/ doesn't answer
+ --> /input/app/src/lib.rt:1:1
+  |
+1 | fn f(n: u8) -> u8 { let mut m = 0; 'step: { m = n; } m }
+  | ^
+    given loop : Type
+      args : { n : ℕ; }
+    goal step-requires, line 1 : f-step.requires { args = { n = args.n; }; n = args.n; m = 0; }
+    by hand f-step : (e : Entry f-subject) → f-step-goal e
+    by hand f-another : (e : Entry f-subject) → f-another-goal e
+    to have the default tactic try every goal, put this line in proofs/Lib.antt:
+      pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+    or answer each goal in proofs/, like this:
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+INPUT
+)
+diff -u <(printf '%s\n' "$result") - <<'EXPECTED'
+owner	error: `f` has goals that proofs/ doesn't answer
+source	/input/app/src/lib.rt:1:1
+given	given loop : Type
+goal	1	step-requires	f-step.requires { args = { n = args.n; }; n = args.n; m = 0; }
+fact	args : { n : ℕ; }
+hand	0	f-step	(e : Entry f-subject) → f-step-goal e
+hand	0	f-another	(e : Entry f-subject) → f-another-goal e
+EXPECTED

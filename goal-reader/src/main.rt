@@ -125,6 +125,12 @@ fn main() {
                 };
                 scope = step(scope, event);
                 if scope.2 { println!("hint\t{hint}"); }
+            } else if let Some(text) = line.strip_prefix("    by hand ") {
+                // A hand proof takes its own Entry, outside the preceding goal's record.
+                scope = step(scope, Event::Begin(true));
+                if let Some((name, claim)) = text.split_once(" : ") {
+                    println!("hand\t0\t{name}\t{claim}");
+                }
             } else if let Some(text) = line.strip_prefix("    goal ") {
                 scope = step(scope, Event::Break);
                 let Some((key, claim)) = text.split_once(" : ") else { continue; };

@@ -60,18 +60,19 @@ export function readGoals(text: string, prefix: string, file: string) {
       given = [];
       source = value.replace(/:\d+:\d+$/, '') === '/input/app/' + file;
     } else if (owner && source !== false && kind === 'given') given.push(row.slice(6));
-    else if (owner && source !== false && kind === 'goal') {
+    else if (owner && source !== false && (kind === 'goal' || kind === 'hand')) {
+      const manual = kind === 'hand';
       current = undefined;
       if (!name || !claim.length || !/^(0|[1-9]\d*)$/.test(value) || !Number.isSafeInteger(+value))
         continue;
       current = {
         name,
-        line: source ? Number(value) : 0,
+        line: source && !manual ? Number(value) : 0,
         ...(source ? {} : { missingSource: true }),
         claim: claim.join('\t'),
         facts: [],
-        hints: [],
-        given: [...given],
+        hints: manual ? [`by hand ${name}`] : [],
+        given: manual ? [] : [...given],
       };
       goals.push(current);
     } else if (kind === 'fact' && current) current.facts.push(row.slice(5));
