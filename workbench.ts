@@ -1,10 +1,10 @@
 import path from 'node:path';
 import { URI } from 'vscode-uri';
 import type { Location, Position } from 'vscode-languageserver/node';
-import { Compiler, snapshot } from './compiler';
-import { dependencies, sameSnapshot } from './workspace';
+import { Compiler, driverProject, sameProject, snapshot } from './compiler';
+import { sameSnapshot } from './workspace';
 import { focus, operationAt, type Graph } from './navigation';
-import { operations, operationAtCursor, type Operation } from './operations';
+import { operations, operationAtCursor, stepsFor, type Operation } from './operations';
 import { fieldAt, proofField } from './proofRefs';
 import { projectionCompletions } from './proofContext';
 import type { ProofGoals } from './goals';
@@ -25,18 +25,22 @@ function target(root: string, graph: Graph, file: Source, position: Position) {
 // Reuse typed bodies across cursor moves and proof edits. Dependency changes
 // restart the driver. A failed driver never prevents a separate theorem trial.
 export class Workbench {
-  private checked?: { src: Map<string, string>; deps: Map<string, string>; rows: Promise<string[]> };
+  private checked?: {
+    src: Map<string, string>;
+    project: ReturnType<typeof driverProject>;
+    rows: Promise<string[]>;
+  };
 
   constructor(private trials: ProofGoals, private compiler?: Compiler) {}
 
   private async steps(root: string, graph: Graph) {
-    if (!this.compiler) return [];
+    if (!this.compiler || !process.env.PROOFLINE_TOOLCHAIN) return [];
     const src = snapshot(root, graph.files);
-    const deps = dependencies(root);
+    const project = driverProject(root, src);
     const old = this.checked;
-    if (old && sameSnapshot(old.src, src) && sameSnapshot(old.deps, deps)) return old.rows;
-    const rows = this.compiler.check(src, deps);
-    this.checked = { src, deps, rows };
+    if (old && sameSnapshot(old.src, src) && sameProject(old.project, project)) return old.rows;
+    const rows = this.compiler.check(src, project);
+    this.checked = { src, project, rows };
     try {
       const result = await rows;
       if (result.at(-1) !== 'ok' && this.checked?.rows === rows) this.checked = undefined;
@@ -55,35 +59,48 @@ export class Workbench {
     };
     const { owner, name, prefix, at, field } = selected;
     const doc = owner.file.doc;
-    const [result, rows] = await Promise.all([
-      this.trials.query(root, graph.files, name, prefix, remaining, field?.name ?? position.line + 1, panel),
-      this.steps(root, graph).catch(() => []),
-    ]);
+    const rows = await this.steps(root, graph).catch(() => []);
+    const steps = rows.at(-1) === 'ok' ? stepsFor(rows, name, owner) : [];
+    const hit = file.rt && !file.inProof(at) && /\S/.test(file.text[at] ?? '')
+      ? operationAtCursor(steps, position) : undefined;
+    const line = field?.name ?? (hit?.range.start.line ?? position.line) + 1;
+    const result = await this.trials.query(root, graph.files, name, prefix, remaining, line, panel);
+    if (steps.length) {
+      const checked = this.checked;
+      if (!checked || await checked.rows !== rows ||
+          !sameProject(checked.project, driverProject(root, checked.src)))
+        return { status: 'Compiler inputs changed, retry', goals: [] };
+    }
     const issues = result.issues?.map((issue) => ({
       ...issue, uri: URI.file(path.join(root, issue.file)).toString(), range: issue.diagnostic.range,
     }));
     const scope = { start: doc.positionAt(owner.fn.at), end: doc.positionAt(owner.fn.until + 1) };
-    const ops = rows.at(-1) === 'ok' && result.timeline
-      ? operations(rows, name, owner, result.timeline)
-      : [];
-    const hit = file.rt && !file.inProof(at) && /\S/.test(file.text[at] ?? '')
-      ? operationAtCursor(ops, position) : undefined;
+    const ops = operations(steps, result.timeline ?? []);
+    const focused = hit ? ops.find((op) => op.range === hit.range)
+      : ops.find((op) => field && op.goals.includes(field.name));
     const names = result.goals.filter((g) => g.line).map((g) => g.name);
     const suggested = !field && !hit ? operationAt(owner, at, names) : undefined;
-    const preferred = field?.name ?? hit?.goals[0] ?? suggested;
+    const preferred = field?.name ?? focused?.goals[0] ?? suggested;
+    const step = hit ?? focused;
+    const selectedStep = step && result.timeline ? {
+      kind: step.kind, label: step.label, range: step.range, count: focused?.goals.length ?? 0,
+      state: result.issues?.length ? 'diagnostics' : remaining ? 'remaining' : 'generated',
+    } : undefined;
     const source = (line: number, op?: Operation): Location | undefined => {
       if (line <= scope.start.line || line > scope.end.line + 1) return;
       const start = { line: line - 1, character: 0 };
       return { uri: doc.uri, range: op?.range ?? { start, end: start } };
     };
-    const links = (goal: { name: string; line: number }) => {
+    const links = (goal: { name: string; line: number; missingSource?: boolean }) => {
+      if (goal.missingSource) return {};
       const op = ops.find((item) => item.goals.includes(goal.name));
       return { source: source(goal.line, op), proof: proofField(owner, goal.name)?.loc, step: op?.label };
     };
-    const goals = result.goals.map((g) => ({ ...g, ...(g.missingSource ? {} : links(g)) }));
+    const goals = result.goals.map((g) => ({ ...g, ...links(g) }));
     return {
       ...result, issues, goals, preferred, scope, operations: ops,
-      focus: hit?.goals ?? (field ? [field.name] : []),
+      selectedStep,
+      focus: field ? [field.name] : focused?.goals ?? [],
       timeline: result.timeline?.map((g) => ({ ...g, ...links(g) })),
       answer: field?.name, owner: owner.path,
     };
@@ -91,15 +108,14 @@ export class Workbench {
 
   async pair(root: string, graph: Graph, file: Source, position: Position) {
     const result = await this.query(root, graph, file, position, false);
-    if (!result.goals.length || !('focus' in result)) return { status: result.status };
+    if (!('focus' in result) || !result.goals.length) return { status: result.status };
     const choices = result.goals.filter((g) => result.focus?.includes(g.name));
-    if (!choices.length && result.preferred)
-      choices.push(...result.goals.filter((g) => g.name === result.preferred));
-    if (!choices.length && result.goals.length === 1) choices.push(result.goals[0]);
+    if (!choices.length && result.preferred && !result.selectedStep)
+      choices.push(...result.goals.filter((g) => !g.step && g.name === result.preferred));
     const pairs = choices.flatMap((g) => 'source' in g && g.source && g.proof
       ? [{ label: g.name, source: g.source, proof: g.proof }] : []);
     if (pairs.length === 1) return pairs[0];
-    return { status: 'Select an operation with a unique proof field', pairs };
+    return { status: pairs.length ? 'Choose a proof obligation' : 'No matching proof field at the cursor', pairs };
   }
 
   // Only explicit goal requests start trials. Ordinary LSP completion and

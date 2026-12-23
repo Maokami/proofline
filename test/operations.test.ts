@@ -3,7 +3,7 @@ import test from 'node:test';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { scan } from '../language';
 import { index } from '../navigation';
-import { operations, operationAtCursor } from '../operations';
+import { operations as match, operationAtCursor, stepsFor } from '../operations';
 
 const source = '// 𝓁한\r\nfn f() { n += child(a); n += child(b); }';
 const file = 'src/lib.rt';
@@ -16,6 +16,9 @@ const rows = [
   step('child(a)', 'child'), step('child(b)', 'child-2'),
   step('n += child(b)', 'overflow_add-n-2', 'compute'),
 ];
+function operations(input: string[], file: string, fn: typeof owner, goals: { name: string; line: number }[]) {
+  return match(stepsFor(input, file, fn), goals);
+}
 const goals = ['child-requires', 'child-2-requires', 'child-2-smaller', 'overflow_add-n-2']
   .map((name) => ({ line: 2, name }));
 
