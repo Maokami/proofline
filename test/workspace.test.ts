@@ -52,3 +52,29 @@ test('source dependencies follow literal local labels in build order within the 
   symlinkSync(join(tmp, 'outside.rt'), join(base, 'lib/src/link.rt'));
   assert.throws(() => dependencies(app, base), /Unsupported/);
 });
+
+test('trials keep direct edges distinct from transitive and sibling dependencies', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'proofline-graph-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  function rule(name: string, deps: string) {
+    mkdirSync(join(dir, name, 'src'), { recursive: true });
+    writeFileSync(join(dir, name, 'src/lib.rt'), '');
+    writeFileSync(join(dir, name, 'BUILD'), `rattle_library(name = "${name}", deps = ${deps})`);
+  }
+  rule('app', '["//left", "//right"]');
+  rule('left', '["//leaf"]');
+  rule('leaf', '[]');
+  rule('right', '["//library/std"]');
+  const meta = { crate: 'app', graph: new Map<string, string[]>() };
+  const read = () => dependencies(join(dir, 'app'), dir, new Map(), meta);
+  read();
+  assert.deepEqual([...meta.graph], [
+    ['leaf', []], ['left', ['leaf']], ['right', []], ['app', ['left', 'right']],
+  ]);
+  rule('app', '["//left"] + EXTRA');
+  assert.throws(read, /literal dependencies/);
+  rule('app', 'select({})');
+  assert.throws(read, /computed BUILD/);
+  rule('app', '[], crate_features = ["custom"]');
+  assert.throws(read, /Unsupported proof BUILD/);
+});

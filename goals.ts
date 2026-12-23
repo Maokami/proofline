@@ -6,6 +6,7 @@ import { URI } from 'vscode-uri';
 import type { Source } from './language';
 import { snapshot } from './compiler';
 import { dependencies, sameSnapshot } from './workspace';
+import { toolchainIdentity, TrialSession } from './trialSession';
 
 type Goal = {
   name: string;
@@ -70,9 +71,11 @@ export function readGoals(text: string, prefix: string, file: string) {
 }
 
 function inputs(root: string, files: Source[]) {
-  const meta = { crate: 'app' };
+  const meta = { crate: 'app', graph: new Map<string, string[]>() };
   const data = dependencies(root, process.env.PROOFLINE_WORKSPACE, new Map(), meta);
   const deps = [...new Set([...data.keys()].map((k) => k.split('/')[1]))];
+  for (const [name, direct] of meta.graph)
+    data.set('graph/' + name, direct.map((dep) => dep + '\n').join(''));
   for (const [name, text] of snapshot(root, files)) data.set('app/' + name, text);
   for (const file of files) {
     const uri = URI.parse(file.doc.uri);
@@ -94,6 +97,8 @@ function generatedInputs(data: Map<string, string>) {
   return selected;
 }
 
+const session = new TrialSession();
+
 async function run(
   toolchain: string,
   data: Map<string, string>,
@@ -112,12 +117,17 @@ async function run(
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, text);
     }
+    const collect = session.prepare(toolchain, data, args, dir);
     return await new Promise<Goal[]>((resolve, reject) => {
       const stop = () => child.kill();
       const child = execFile(
         path.join(__dirname, '../tools/run-proof-trial.sh'),
         [toolchain, dir, ...args],
-        { timeout: verify ? 300000 : 120000, maxBuffer: 8 * 1024 * 1024 },
+        {
+          timeout: verify ? 300000 : 120000,
+          maxBuffer: (collect ? 25 : 8) * 1024 * 1024,
+          env: { ...process.env, PROOFLINE_EXPORT: collect ? '1' : '0' },
+        },
         (error, stdout, stderr) => {
           signal.removeEventListener('abort', stop);
           if (signal.aborted) return reject(Error('Trial superseded'));
@@ -131,6 +141,7 @@ async function run(
               );
             return resolve([]);
           }
+          if (collect && (!error || error.code === 1)) stdout = collect(stdout);
           const goals = readGoals(stdout, prefix, file);
           if (error && (error.code !== 1 || !goals.length))
             return reject(
@@ -147,8 +158,7 @@ async function run(
 }
 
 function identity(root: string, toolchain: string, args: string[]) {
-  const reader = fs.statSync(path.join(toolchain, 'goal-reader'));
-  return JSON.stringify([root, toolchain, reader.ino, reader.mtimeMs, ...args]);
+  return JSON.stringify([root, toolchainIdentity(toolchain), ...args]);
 }
 
 export class ProofGoals {

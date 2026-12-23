@@ -6,7 +6,7 @@ export function dependencies(
   root: string,
   workspace = process.env.PROOFLINE_WORKSPACE,
   locations = new Map<string, string>(),
-  trial?: { crate: string },
+  trial?: { crate: string; graph?: Map<string, string[]> },
 ) {
   const sources = new Map<string, string>();
   if (!workspace || !path.isAbsolute(workspace)) return sources;
@@ -66,7 +66,11 @@ export function dependencies(
     const rules = [
       ...text.matchAll(/\b(?:rattle_library|rattle_binary|program_test)\s*\(([^()]*)\)/g),
     ].map((m) => m[1]);
-    if (!rules.length && !requested) return;
+    if (!rules.length && !requested) {
+      if (trial && /\b(?:rattle_library|rattle_binary|program_test)\s*\(/.test(text))
+        throw Error('Unsupported computed BUILD rule in ' + dir);
+      return;
+    }
     const rule = requested
       ? rules.find((r) => r.match(/\bname\s*=\s*"([\w-]+)"/)?.[1] === requested)
       : rules.length === 1
@@ -75,7 +79,13 @@ export function dependencies(
     if (!rule) throw Error('Ambiguous or unsupported BUILD rule in ' + dir);
     if (trial && !requested)
       trial.crate = rule.match(/\bname\s*=\s*"([\w-]+)"/)?.[1] ?? trial.crate;
-    const list = rule.match(/\bdeps\s*=\s*\[([^\]]*)\]/)?.[1];
+    if (
+      trial &&
+      /\b(?:crate_features|crate_name|const_eval|axioms|sliced|srcs|specs|proofs|lemmas|unproved|proved)\s*=/.test(rule)
+    )
+      throw Error('Unsupported proof BUILD settings in ' + dir);
+    const direct = new Set<string>();
+    const list = rule.match(/\bdeps\s*=\s*\[([^\]]*)\]\s*(?:,|$)/)?.[1];
     if (list === undefined && /\bdeps\s*=/.test(rule)) throw Error('Expected literal dependencies');
     for (const label of (list ?? '')
       .split(',')
@@ -86,8 +96,10 @@ export function dependencies(
       if (/^library\/(core|os|std|heap|global|access|alloc)$/.test(match[1])) continue;
       const name = match[2] ?? path.basename(match[1]);
       if (!/^\w+$/.test(name)) throw Error('Invalid crate name');
+      direct.add(name);
       visit(path.join(base, match[1]), name);
     }
+    if (trial?.graph) trial.graph.set(requested ?? trial.crate, [...direct]);
     active.delete(id);
     if (requested) {
       if (crates.has(requested)) throw Error('Duplicate crate name ' + requested);

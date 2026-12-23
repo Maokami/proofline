@@ -70,19 +70,58 @@ collect_specs() {
   done
 }
 
+# The pinned library is common to all crates. Each crate sees only its own
+# direct local dependencies, whose .contracts.below carries transitive inputs.
+direct_inputs() {
+  local file=$snapshot/graph/$1 dep
+  flags=("${base[@]}")
+  deps=("${interfaces[@]}")
+  if [[ ! -f $file ]]; then
+    (( ${#seen[@]} == 1 )) || fail "missing dependency graph for $1"
+    return
+  fi
+  while IFS= read -r dep; do
+    [[ $dep =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ && -s $tmp/$dep.rti && -s $tmp/$dep.contracts ]] ||
+      fail "missing direct dependency for $1"
+    deps+=(--interface "$tmp/$dep.rti")
+    flags+=(--interface "$tmp/$dep.rti" --contracts "$tmp/$dep.contracts")
+  done < "$file"
+}
+
+artifacts=()
 for name in "$@"; do
-  dep=$snapshot/deps/$name
-  src=$dep/src/lib.rt
-  [[ -f $src ]] || fail "missing library source for $name"
-  "$tool" interface --crate-name "$name" --output "$tmp/$name.rti" "${interfaces[@]}" "$src"
-  collect_specs "$dep" --antt
-  # As in upstream bazel/proofs.bzl, these contracts are supplied to every
-  # step directly. Do not re-export them through each dependency's .below.
-  "$tool" contracts --library-crates "$libraries" --crate-name "$name" --output "$tmp/$name.contracts" \
-    "${base[@]}" "${specs[@]}" "$src"
-  interfaces+=(--interface "$tmp/$name.rti")
-  base+=(--interface "$tmp/$name.rti" --contracts "$tmp/$name.contracts")
+  artifacts+=("$name.rti" "$name.contracts" "$name.contracts.below")
 done
+if [[ $mode != verify && -d $snapshot/artifacts ]]; then
+  for file in "${artifacts[@]}"; do
+    cp "$snapshot/artifacts/$file" "$tmp/$file"
+  done
+else
+  for name in "$@"; do
+    dep=$snapshot/deps/$name
+    src=$dep/src/lib.rt
+    [[ -f $src ]] || fail "missing library source for $name"
+    direct_inputs "$name"
+    "$tool" interface --crate-name "$name" --output "$tmp/$name.rti" "${deps[@]}" "$src"
+    collect_specs "$dep" --antt
+    "$tool" contracts --library-crates "$libraries" --crate-name "$name" --output "$tmp/$name.contracts" \
+      "${flags[@]}" "${specs[@]}" "$src"
+  done
+  if [[ $mode != verify && ${PROOFLINE_EXPORT:-} == 1 && $# -gt 0 ]]; then
+    bytes=0
+    for file in "${artifacts[@]}"; do
+      bytes=$((bytes + $(stat -c %s "$tmp/$file")))
+    done
+    if (( bytes <= 12 * 1024 * 1024 )); then
+      for file in "${artifacts[@]}"; do
+        printf 'artifact\t%s\t' "$file" >&3
+        base64 -w0 "$tmp/$file" >&3
+        echo >&3
+      done
+    fi
+  fi
+fi
+direct_inputs "$crate"
 
 app=$snapshot/app
 roots=("$app"/src/{lib,main}.rt)
@@ -107,7 +146,7 @@ if [[ $mode != verify ]]; then
   selection=(--trial --only "$prefix" --no-callees)
 fi
 "$tool" theorem --crate-name "$crate" --output "$tmp/$crate.theorem" \
-  "${base[@]}" "${extra[@]}" "${selection[@]}" "$src"
+  "${flags[@]}" "${extra[@]}" "${selection[@]}" "$src"
 if [[ $mode == verify && ! -s $tmp/$crate.theorem ]]; then
   fail "the compiler produced no crate theorem"
 fi
