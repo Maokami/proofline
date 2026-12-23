@@ -1,3 +1,34 @@
+local function inspectTerms()
+  local actions, requested, preview = {}, {}, nil
+  local window, buffer = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
+  local client = { request = function(_, _, params) table.insert(requested, params.query); return true end }
+  local panel = {
+    source = window, win = window, selected = 1,
+    goals = { { name = 'goal', facts = { 'args : { x : ℕ; }' }, given = {} } },
+    result = { origin = { buf = buffer, client = client, params = {} } },
+  }
+  require('proofline.explore').attach(panel, function(key, action) actions[key] = action end)
+  local original = vim.lsp.util.open_floating_preview
+  vim.lsp.util.open_floating_preview = function(lines) preview = lines[2] end
+  local function inspect(value, key)
+    vim.api.nvim_buf_set_lines(buffer, 0, -1, false, { value })
+    panel.result.origin.tick = vim.api.nvim_buf_get_changedtick(buffer)
+    vim.api.nvim_win_set_cursor(window, { 1, (value:find('args', 1, true) or 1) - 1 })
+    preview = nil
+    actions[key]()
+  end
+  inspect('foo?', 'gd')
+  inspect("foo'", 'gd')
+  inspect('foo…', 'gd')
+  assert(vim.deep_equal(requested, { 'foo?', "foo'" }))
+  inspect('⟦args.x < 200⟧', 'K')
+  assert(preview == 'args : { x : ℕ; }')
+  inspect('known.args.x', 'K')
+  assert(preview == 'args : { x : ℕ; }')
+  vim.lsp.util.open_floating_preview = original
+  vim.cmd('enew!')
+end
+
 local function check()
   local tmp = vim.fn.tempname() .. ' language tools'
   local function write(file, lines)
@@ -48,8 +79,66 @@ local function check()
     vim.ui.select = old
     assert(found, command .. ' missing ' .. expected)
   end
+  local function shortcuts()
+    local api = vim.api
+    local source = api.nvim_get_current_win()
+    local leader = vim.g.maplocalleader or '\\'
+    local select, preview = vim.ui.select, vim.lsp.util.open_floating_preview
+    local shown, chosen
+    vim.lsp.util.open_floating_preview = function(lines) shown = table.concat(lines, '\n') end
+    vim.ui.select = function(items, opts, choose)
+      for _, item in ipairs(items) do
+        assert(item.command ~= 'RattleMenu')
+        if item.command == 'RattleFocus' then
+          chosen = opts.format_item(item)
+          choose(item)
+          return
+        end
+      end
+    end
+    api.nvim_feedkeys(leader .. '?', 'x', false)
+    assert(shown and shown:find(':RattleGoals!', 1, true) and shown:find('<Space>', 1, true), shown)
+    api.nvim_feedkeys(leader .. ' ', 'x', false)
+    assert(chosen and chosen:find(':RattleFocus') and vim.bo.filetype == 'proofline')
+    local panel = api.nvim_get_current_win()
+    api.nvim_feedkeys(vim.keycode('<Tab>'), 'x', false)
+    assert(api.nvim_get_current_win() == source)
+    api.nvim_feedkeys(leader .. 'o', 'x', false)
+    assert(api.nvim_get_current_win() == panel)
+    api.nvim_feedkeys('?', 'x', false)
+    for _, key in ipairs({ 'gd', 'K', 'S', 't', 'd', 'r', '<Tab>' }) do
+      local desc = vim.fn.maparg(key, 'n', false, true).desc
+      assert(desc and shown:find(desc:gsub('^Proofline · ', ''), 1, true), key)
+    end
+    api.nvim_feedkeys('q', 'x', false)
+    assert(api.nvim_get_current_win() == source)
+    local buf = api.nvim_create_buf(false, true)
+    local old, enabled = vim.g.maplocalleader, vim.g.proofline_mappings
+    vim.g.maplocalleader = ','
+    api.nvim_buf_call(buf, function()
+      vim.keymap.set('n', ',?', '<Nop>', { buffer = buf })
+      require('proofline.keys').attach(buf)
+      assert(vim.fn.maparg(',?', 'n') == '<Nop>')
+      assert(vim.fn.maparg(',<Space>', 'n'):find('RattleMenu'))
+      vim.cmd.RattleKeys()
+      assert(shown:find('—%s+:RattleKeys') and not shown:find('RattleGoals'))
+    end)
+    api.nvim_buf_delete(buf, { force = true })
+    vim.g.proofline_mappings = false
+    buf = api.nvim_create_buf(false, true)
+    api.nvim_buf_call(buf, function()
+      require('proofline.keys').attach(buf)
+      assert(vim.fn.maparg(',?', 'n') == '' and vim.fn.maparg(',<Space>', 'n') == '')
+      vim.cmd.RattleKeys()
+      assert(shown:find('—%s+:RattleMenu'))
+    end)
+    api.nvim_buf_delete(buf, { force = true })
+    vim.g.maplocalleader, vim.g.proofline_mappings = old, enabled
+    vim.ui.select, vim.lsp.util.open_floating_preview = select, preview
+  end
   local rt, rb = edit(src, 'rattle_lsp')
   assert(vim.bo.filetype == 'rattle')
+  shortcuts()
   assert(rt('documentSymbol')[1].name == 'id')
   assert(vim.uri_to_fname(rt('definition', 1, 30)[1].uri) == vim.uv.fs_realpath(spec))
   assert(rt('hover', 1, 30).contents.value:find('ℕ'))
@@ -169,6 +258,8 @@ local function check()
     diagnostic(nb, false)
     print('Native AnTT passed')
   end
+  vim.cmd('enew!')
+  inspectTerms()
   vim.fn.delete(tmp, 'rf')
 end
 local ok, err = xpcall(check, debug.traceback)

@@ -15,7 +15,24 @@ type Goal = {
   given: string[];
   hints: string[];
 };
-type Result = { status: string; goals: Goal[]; lines?: number[] };
+type Result = {
+  status: string;
+  goals: Goal[];
+  lines?: number[];
+  reused?: boolean;
+  timeline?: ReturnType<typeof timeline>;
+};
+
+function timeline(goals: Goal[]) {
+  let previous: Set<string> | undefined;
+  return goals.slice().sort((a, b) => a.line - b.line).map(({ line, name, facts, given }) => {
+    const names = new Set(facts.map((fact) => fact.split(' : ', 1)[0]));
+    const added = previous ? [...names].filter((key) => !previous!.has(key)) : [];
+    const removed = previous ? [...previous].filter((key) => !names.has(key)) : [];
+    previous = names;
+    return { line, name, facts: facts.length, given: given.length, added, removed };
+  });
+}
 
 export function readGoals(text: string, prefix: string, file: string) {
   const goals: Goal[] = [];
@@ -64,6 +81,17 @@ function inputs(root: string, files: Source[]) {
       data.set('app/' + name, file.doc.getText().replaceAll('\r\n', '\n'));
   }
   return { data, args: [meta.crate, ...deps] };
+}
+
+// Mirror collect_specs and generated --antt selection in tools/proof-trial.sh.
+// Omit answers from the actual trial directory as well as its reuse key.
+function generatedInputs(data: Map<string, string>) {
+  const selected = new Map(data);
+  for (const name of data.keys()) {
+    if (name.startsWith('app/proofs/') && !/^app\/proofs\/(Impls|Invariants)(\.antt$|\/)/.test(name))
+      selected.delete(name);
+  }
+  return selected;
 }
 
 async function run(
@@ -126,7 +154,8 @@ function identity(root: string, toolchain: string, args: string[]) {
 export class ProofGoals {
   private queue = Promise.resolve();
   private snapshot?: { id: string; data: Map<string, string>; controller: AbortController };
-  // Only the current snapshot is reusable. Insertion order tracks recent requests.
+  private generated?: { id: string; data: Map<string, string> };
+  private completedGenerated = new WeakSet<Promise<Goal[]>>();
   private cache = new Map<string, Promise<Goal[]>>();
 
   // Each live panel follows only its latest function. Explicit callers stay subscribed.
@@ -134,10 +163,13 @@ export class ProofGoals {
 
   constructor(private readonly trial = run) {}
 
-  invalidate() {
+  invalidate(keepGenerated = false) {
     this.snapshot?.controller.abort();
     this.snapshot = undefined;
-    this.cache.clear();
+    if (!keepGenerated) this.generated = undefined;
+    for (const [key, trial] of this.cache) {
+      if (!keepGenerated || !this.completedGenerated.has(trial)) this.cache.delete(key);
+    }
     this.waiting.clear();
   }
 
@@ -148,7 +180,7 @@ export class ProofGoals {
     prefix: string,
     mode: 'generated' | 'remaining' | 'verify',
     panel?: number,
-  ): Promise<Goal[]> {
+  ) {
     const toolchain = process.env.PROOFLINE_TOOLCHAIN;
     if (
       !toolchain ||
@@ -161,16 +193,20 @@ export class ProofGoals {
     const { data, args } = inputs(root, files);
     const id = identity(root, toolchain, args);
     if (!this.snapshot || this.snapshot.id !== id || !sameSnapshot(this.snapshot.data, data)) {
-      this.invalidate();
+      const selected = generatedInputs(data);
+      this.invalidate(this.generated?.id === id && sameSnapshot(this.generated.data, selected));
+      this.generated = { id, data: selected };
       this.snapshot = { id, data, controller: new AbortController() };
     }
     if (!data.has('app/' + file)) throw Error('Open a Rattle file under src/');
     const snapshot = this.snapshot;
+    const trialData = mode === 'generated' ? this.generated!.data : snapshot.data;
     const key = JSON.stringify([file, prefix, mode]);
     if (panel !== undefined) {
       for (const subscribers of this.waiting.values()) subscribers.delete(panel);
     }
     let trial = mode === 'verify' ? undefined : this.cache.get(key);
+    const reused = !!trial;
     if (trial) {
       this.waiting.get(key)?.add(panel);
       this.cache.delete(key);
@@ -186,7 +222,7 @@ export class ProofGoals {
           throw Error('Trial superseded');
         return this.trial(
           toolchain,
-          snapshot.data,
+          trialData,
           options,
           file,
           prefix,
@@ -216,7 +252,8 @@ export class ProofGoals {
       this.invalidate();
       throw Error('Trial inputs changed, retry');
     }
-    return all;
+    if (mode === 'generated') this.completedGenerated.add(trial);
+    return { all, reused };
   }
 
   async verify(root: string, files: Source[], file: string) {
@@ -242,7 +279,7 @@ export class ProofGoals {
     panel?: number,
   ): Promise<Result> {
     try {
-      const all = await this.execute(
+      const { all, reused } = await this.execute(
         root,
         files,
         file,
@@ -258,6 +295,8 @@ export class ProofGoals {
           line +
           ' · no proof verdict',
         goals,
+        reused,
+        timeline: timeline(all),
         lines: [...new Set(all.map((g) => g.line))].sort((a, b) => a - b),
       };
     } catch (error) {

@@ -52,6 +52,68 @@ local function check()
     api.nvim_feedkeys(vim.keycode(key), 'x', false)
   end
   api.nvim_set_current_win(panel)
+  local select, input = vim.ui.select, vim.ui.input
+  local function picker(key)
+    local choices
+    vim.ui.select = function(items, opts, choose)
+      choices = { items = items, choose = choose, format = opts.format_item }
+    end
+    press(key)
+    assert(vim.wait(3000, function() return choices ~= nil end), key .. ': ' .. contents())
+    vim.ui.select = select
+    return choices
+  end
+  local refs = picker('r')
+  local projection = vim.tbl_filter(function(x) return x.label == 'known.sum.ensures.value' end, refs.items)
+  assert(#projection == 1 and refs.format(projection[1]):find('Nodes.antt:70', 1, true))
+  local candidates = picker('s')
+  assert(vim.tbl_contains(vim.tbl_map(function(x) return x.label end, candidates.items), 'with_this_child'))
+  vim.ui.input = function(_, done) done('with_this_child') end
+  assert(picker('S').items[1].label == 'with_this_child')
+  vim.ui.input = input
+  local timeline = picker('t')
+  local function entry(name)
+    for _, row in ipairs(timeline.items) do if row.name == name then return row end end
+    error(name)
+  end
+  assert(entry('overflow_add-total').facts == 13 and entry('sum-requires').facts == 12)
+  assert(timeline.format(entry('overflow_add-total')):find('+sum', 1, true))
+  assert(entry('returns').line == 50 and entry('overflow_add-index').line == 48)
+  timeline.choose(entry('sum-requires'))
+  assert(find('▾ Goal sum-requires'))
+  local function on_word(word)
+    for i, line in ipairs(api.nvim_buf_get_lines(api.nvim_win_get_buf(panel), 0, -1, false)) do
+      local col = line:find(word, 1, true)
+      if col then api.nvim_win_set_cursor(panel, { i, col - 1 }); return end
+    end
+    error(word)
+  end
+  on_word('specs.sum')
+  local defs = picker('gd')
+  assert(defs.format(defs.items[1]):find('Node → ℕ', 1, true))
+  on_word('at.result')
+  local preview, shown = vim.lsp.util.open_floating_preview, nil
+  vim.lsp.util.open_floating_preview = function(lines) shown = table.concat(lines, ' ') end
+  press('K')
+  vim.lsp.util.open_floating_preview = preview
+  assert(shown and shown:find('at : { result', 1, true), shown)
+  timeline.choose(entry('overflow_add-total'))
+  assert(find('▾ Goal overflow_add-total'))
+  press('d')
+  assert(find('Base · overflow_add-total') and find('Selected · at-requires'))
+  assert(find('− Base only (2)') and find('Common (11)'))
+  press(']g')
+  assert(find('Selected · sum-requires') and find('− Base only (1)'))
+  assert(find('sum : { result : ℕ') and not find('args : { self'))
+  press('<CR>', 'Common (12)')
+  assert(find('args : { self'))
+  press('d')
+  assert(not find('Base ·') and find('▾ Goal sum-requires'))
+  press('d')
+  press(']g')
+  assert(find('Base · sum-requires') and find('Selected · overflow_add-total'))
+  assert(find('+ Selected only (1)') and not find('− Base only'))
+  press('d')
   press('<CR>', 'Given (')
   assert(find('▾ Given') and find('given loop-index-measure'))
   press('<CR>', 'Assumptions (')
@@ -66,9 +128,20 @@ local function check()
   assert(find('▾ Goal sum-smaller') and find('⊢ (impl-Node-sum-total_if'))
   press('<CR>')
   assert(not find('⊢ '))
+  timeline = picker('t')
+  timeline.choose(entry('overflow_add-index'))
+  await('▾ Goal overflow_add-index')
+  assert(find('reused') and vim.fn.line('.') == 48)
+  move(47)
+  await('▾ Goal overflow_add-total')
+  api.nvim_set_current_win(panel)
+  press('<CR>', 'Goal sum-requires')
+  press('d')
+  assert(find('Base · sum-requires'))
   api.nvim_set_current_win(source)
   move(47, api.nvim_get_current_line():find('at(', 1, true) - 1)
   await('▾ Goal at-requires')
+  assert(not find('Base: '))
   move(47)
   await('▾ Goal overflow_add-total')
   vim.cmd.RattlePin()
@@ -99,7 +172,18 @@ local function check()
   assert(find('remaining goals') and find('Checking line 47'))
   assert(vim.wait(120000, function() return not find('Checking line') end), contents())
   assert(find('remaining goals') and find('No goals reported') and not find('Goal overflow_add-total'), contents())
-  vim.cmd.RattleInfo()
+  vim.cmd.RattleGoals()
+  await('▾ Goal overflow_add-total')
+  api.nvim_set_current_win(panel)
+  local jump = picker('r')
+  for _, item in ipairs(jump.items) do
+    if item.label == 'known.sum.ensures.value' then jump.choose(item); break end
+  end
+  assert(vim.fn.expand('%:t') == 'Nodes.antt' and vim.fn.line('.') == 70)
+  assert(api.nvim_get_current_line():sub(vim.fn.col('.')):match('^known%.sum%.ensures%.value'))
+  api.nvim_win_close(panel, true)
+  api.nvim_win_set_buf(source, vim.fn.bufnr(path))
+  move(47)
   assert(not api.nvim_win_is_valid(panel) and not next(signs()))
   vim.cmd.RattleInfo()
   panel = vim.fn.win_getid(vim.fn.winnr('l'))
