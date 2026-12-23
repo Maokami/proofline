@@ -2,19 +2,25 @@
 
 Proofline에서 가장 유용한 출발점은 코드 한 줄이다. 예를 들어 루프 안의 덧셈 한 줄에서 시작해 그 연산이 안전한 이유를 찾고, 관련 명세를 바꾸면 어떤 증명을 다시 읽어야 하는지 확인할 수 있다.
 
+![Neovim의 왼쪽 위 Rattle 구현, 왼쪽 아래 AnTT 답안, 오른쪽 Infoview](workbench.png)
+
+위 화면은 upstream의 `vec` 예제를 Neovim으로 열고 실제 UI가 보낸 글자와 색을 그린 것이다. 47행에는 목표가 네 개 있다. 커서가 가리키는 덧셈 하나에 해당하는 목표는 그중 한 개다.
+
 ## 구조
 
 ```mermaid
 flowchart TD
   editor["Neovim · .rt와 .antt"] --> ui["Lua · 명령, Infoview, 팝업"]
   ui --> host["TypeScript LSP · 열린 버퍼, 위치 변환, 소스 인덱스"]
-  host --> wasm["Rattle → Wasm · 이름 연결, 의존성 탐색, 증명 안내"]
+  host --> wasm["Rattle → Wasm · 이름 연결, 영향 탐색, 목표 비교"]
   wasm --> links["소스에서 추정한 계약과 증명 위치"]
   host -->|명시적 검사| driver["Rattle · Linux 증분 컴파일러 세션"]
   host -->|RattleGoals| trial["Docker · Rattle theorem --trial"]
+  host -->|RattleVerify, RattleTry| theorem["새로운 crate 정리 검사"]
+  theorem --> outcome["현재 입력의 결과 또는 임시 답안의 결과"]
   trial --> reader["Rattle goal-reader · 목표별 가정 복원"]
   reader --> view
-  driver --> facts["타입 오류, 호출 대상, 매크로 확장"]
+  driver --> facts["타입 오류, 호출 대상, 연산 범위, 매크로 확장"]
   editor -->|독립 antt-project.json| checker["upstream antt lsp"]
   checker --> goals["현재 줄의 목표와 진단"]
   links --> view["Infoview와 정의 이동"]
@@ -26,6 +32,8 @@ flowchart TD
 | --- | --- | --- |
 | 이 함수는 무엇을 요구하고 보장하나 | `:RattleInfo` | CONTRACT 아래의 실제 사전·사후조건을 읽는다. |
 | 이 줄의 증명 후보는 무엇인가 | `:RattlePeek` | 한 번만 팝업으로 본다. ▶는 해당 연산과 이름이 유일하게 연결된 후보다. |
+| 구현과 증명을 같이 볼 수 있나 | `:RattleWorkbench` | 대응하는 두 파일과 Infoview를 나란히 연다. |
+| 구멍을 채울 식이 맞는지 궁금하다 | `:RattleTry` | 임시 복사본의 구멍을 채워 정리를 검사한다. |
 | 지금 어떤 식을 증명해야 하나 | `:RattleGoals` | 컴파일러가 이 줄에 생성한 목표와 각 목표에서 쓸 수 있는 가정을 본다. |
 | 작성한 증명을 적용하면 무엇이 남나 | `:RattleGoals!` | 기존 증명까지 넣고 다시 검사해 이 줄에서 보고된 목표를 본다. |
 | 증명이나 루프 조건으로 갈 수 있나 | `:RattleProof`, `:RattleInvariant` | 한 곳이면 바로 이동하고 여러 곳이면 선택한다. |
@@ -57,13 +65,23 @@ nvim +47 ~/projects/rattle/rattle/tests/programs/vec/app/src/main.rt
 ```sh
 npm ci --ignore-scripts --include=dev
 npm run build
+docker pull --platform linux/amd64 debian:bookworm-slim
 export PROOFLINE_TOOLCHAIN="$HOME/.local/share/rattle-lsp/toolchains/3237c1496"
 bash tools/install-goals.sh "$PROOFLINE_TOOLCHAIN"
 export PROOFLINE_WORKSPACE="$HOME/projects/rattle/rattle"
 nvim -u "$PWD/nvim.lua" +47 "$PROOFLINE_WORKSPACE/tests/programs/vec/app/src/main.rt"
 ```
 
-설치 스크립트는 Linux x86-64용 도구 모음의 체크섬을 확인하고 Rattle로 작성한 `goal-reader`를 빌드한다. `PROOFLINE_WORKSPACE`는 외부 crate를 디스크에서 읽을 때 기준이 되는 신뢰할 수 있는 Bazel 작업 공간이다. 이 예제에서는 `app`의 의존성인 `vec`을 찾는 데 쓴다. 평소 Neovim 설정으로 사용할 때도 두 환경 변수를 설정한 셸에서 Neovim을 시작한다. 목표 조회에는 `PROOFLINE_DRIVER`가 필요 없다.
+설치 스크립트는 Linux x86-64용 도구 모음의 체크섬을 확인하고 Rattle로 작성한 `goal-reader`를 빌드한다. `PROOFLINE_WORKSPACE`는 외부 crate를 디스크에서 읽을 때 기준이 되는 신뢰할 수 있는 Bazel 작업 공간이다. 이 예제에서는 `app`의 의존성인 `vec`을 찾는 데 쓴다. 평소 Neovim 설정으로 사용할 때도 두 환경 변수를 설정한 셸에서 Neovim을 시작한다. 행 단위 목표는 이 설정만으로도 볼 수 있다. 정확한 연산 범위까지 보려면 [같은 버전의 드라이버](design.md#compiler-session)를 설정한다. 구버전에서 올릴 때는 호스트를 빌드하고 `tools/install-goals.sh`를 다시 실행해 진단 리더도 갱신한다.
+
+### 구현과 증명을 나란히 두기
+
+1. `src/main.rt` 47행의 `+=`에 커서를 놓고 `\w`를 누른다. 위쪽에 구현, 아래쪽에 `proofs/Nodes.antt` 70행, 오른쪽에 Infoview가 열린다. 첫 계산에는 시간이 걸릴 수 있다.
+2. 48행 `index += 1`로 이동한다. 아래쪽 창은 그 연산에 대응하는 71행을 가리킨다. 다시 47행에서 `.sum()`에 커서를 놓으면 재귀 호출의 조건을 읽을 수 있다. 한 호출에 여러 답안이 연결될 때 `\w`로 새 작업 화면을 열면 답안을 고르는 목록이 나온다.
+3. `Ctrl-w j`로 증명 창에 내려간다. `sum-requires`와 `overflow_add-total` 사이를 오가면 원래 구현의 대응 연산도 따라 움직인다. 자동 이동은 Proofline이 만든 쌍에서 현재 열려 있는 두 파일 사이에만 적용된다.
+4. `\p`로 현재 패널을 고정하면 따라가기를 멈춘다. `\w`를 다시 누르면 Proofline이 연 창들을 정리한다. 기존 창, 고정한 패널과 저장하지 않은 편집 내용은 유지한다.
+
+연산 위치나 답안이 모호하면 자동 이동을 생략할 수 있다. 먼저 `\g`로 해당 함수의 목표를 확인하고 `\f`로 답안 후보를 찾아본다.
 
 ### 실습 1 이어서 · 같은 줄에 있는 네 가지 목표 읽기
 
@@ -85,6 +103,31 @@ nvim -u "$PWD/nvim.lua" +47 "$PROOFLINE_WORKSPACE/tests/programs/vec/app/src/mai
 
 두 모드 모두 창을 닫을 때까지 커서를 따라간다. `:RattlePin`으로 잠시 고정하거나 `:RattleInfo`로 닫는다. 다시 `:RattleInfo`를 열면 소스 탐색만 켜진다. `Trial failed`가 뜨면 패널의 오류 내용과 Docker 상태를 확인하고 의존성을 수정했다면 저장한 뒤 다시 실행한다.
 
+### 답안에서 가정과 목표 확인하기
+
+`proofs/Nodes.antt`에서 70행 `overflow_add-total`의 본문으로 이동해 `\g`를 누른다. 이때 사용할 수 있는 가정은 13개다. 65행 `sum-requires`에는 12개만 있다. 재귀 호출을 하기 전에는 결과에 대한 `sum` 가정을 아직 쓸 수 없기 때문이다.
+
+답안을 편집하면서 `known.` 뒤에서 자동 완성 목록을 연다. Neovim 기본 완성은 삽입 모드에서 `Ctrl-x Ctrl-o`다. 70행에서 `known.sum.ensures.`까지 입력하면 `value`가 후보로 나온다. 필드에서 `K`를 누르면 타입을 볼 수 있다. 이 기능은 이미 계산한 해당 목표의 가정만 읽는다. 완성이나 hover만으로 컨테이너를 시작하지 않는다.
+
+#### 구멍 하나를 직접 채우기
+
+다음 실습에서는 원본을 저장할 필요가 없다. 70행의 `λ known.` 다음부터 세미콜론 직전까지를 `?goal`로 교체한다.
+
+```text
+overflow_add-total = λ known. ?goal;
+```
+
+1. `?goal`에서 `\G`를 누른다. 검사기가 요구하는 식은 `known.loop-index.total + known.sum.result < 256`이다. 가정 이름은 현재 답안의 바인더인 `known` 아래에 있다.
+2. `:RattleTry refl`을 실행한다. 이 식으로 부등식을 증명할 수 없으므로 검사가 실패한다. 입력하던 구멍은 그대로 남는다.
+3. `\T`를 누르고 아래의 식을 한 줄로 입력한다. 임시 복사본에서 이 식을 넣고 crate 정리를 새로 검사한다.
+
+   ```text
+   omega only (with_this_child known.at-sum-requires, known.requires, known.sum.ensures.value)
+   ```
+
+4. 통과한 식을 적용하려면 `:RattleTry!`를 실행해 같은 식을 넣는다. 다시 통과해야 현재 버퍼의 구멍만 교체한다. 파일 저장은 직접 한다. 응답이 오기 전에 파일, 커서 또는 LSP 연결이 바뀌면 편집을 버린다.
+5. 다른 구멍이나 오류가 있으면 식이 적합해도 전체 검사가 실패할 수 있다. 임시 입력으로 받은 결과는 원래 버퍼의 검증 표시로 쓰지 않는다.
+
 ### 패널에서 증명 근거 찾기
 
 47행에서 `:RattleGoals`를 다시 실행하고 `Ctrl-w l`로 패널에 들어간다. 아래 키는 패널 안에서만 동작한다.
@@ -96,10 +139,13 @@ nvim -u "$PWD/nvim.lua" +47 "$PROOFLINE_WORKSPACE/tests/programs/vec/app/src/mai
 | 패널 키 | 47행에서 해 볼 일 |
 | --- | --- |
 | `t` | 함수의 목표를 소스 순서로 보고 하나를 선택한다. `+sum`은 직전 항목에 없던 이름이 나타났다는 뜻이다. 50행에서는 루프 안에서만 쓰던 가정이 사라진다. |
+| `D` | 의존성 트리를 열고 `with_this_child`가 참조하는 `known.loop-index.invariant`와 `sum_from-next`를 따라간다. Enter로 해당 위치를 연다. |
 | `r` | `overflow_add-total`을 펼친 뒤 `known.sum.ensures.value`를 고르면 `proofs/Nodes.antt` 70행의 해당 참조로 이동한다. |
 | `K` | `sum-requires`의 `at.result`에 커서를 놓으면 `at` 레코드 전체를 확인할 수 있다. |
 | `gd` | `specs.sum`에서 실행해 `specs/Lib.antt`의 `sum : Node → ℕ` 선언을 찾는다. 같은 이름의 후보가 여러 개면 직접 고른다. |
 | `s`, `S` | `s`는 현재 목표와 단어를 공유하는 선언을 찾는다. `S`를 누르고 `with_this_child`를 입력하면 이름이나 서명에 해당 문자열이 들어가는 선언을 찾는다. |
+
+`S`에서 `type: Node → ℕ`을 입력하면 `specs/Lib.antt`의 `sum`을 찾는다. `conclusion: _ ≡ sum _`은 화살표 뒤의 결론 모양을 비교해 `with_this_child`를 찾는다. `_`는 임의의 부분식이고 `?x ≡ ?x`처럼 같은 이름을 반복하면 같은 구조가 양쪽에 나와야 한다. 검색은 소스에 쓰인 타입의 일부 구문을 분석한다. 정의를 펼쳐 동등성을 판정하거나 찾아낸 보조정리의 적용을 보장하지 않는다.
 
 `t`의 순서는 소스 행 기준이며 같은 행 안에서는 컴파일러 출력 순서를 따른다. 실행 경로나 증명 완료 순서를 뜻하지 않는다. `r`은 하나의 답안 필드를 식별할 수 있을 때 소스에 적힌 `known.*`와 이름으로 찾은 도우미 후보를 표시한다. 전술이 내부에서 선택한 근거나 커널의 의존성은 알 수 없다. 검색은 현재 crate의 AnTT 선언을 대상으로 하며, 후보가 목표에 적용되는지는 따로 확인해야 한다.
 
@@ -115,6 +161,7 @@ nvim -u "$PWD/nvim.lua" +47 "$PROOFLINE_WORKSPACE/tests/programs/vec/app/src/mai
 | --- | --- |
 | `\?`, `\<Space>`, `\o` | 현재 단축키, 실행 메뉴, 패널로 이동 |
 | `\i`, `\p`, `\k` | Infoview 열기·닫기, 고정·해제, 팝업 |
+| `\w`, `\T` | 구현·증명 창 열기와 닫기, 구멍에 넣을 식 미리 검사하기 |
 | `\g`, `\G`, `\v` | 생성된 목표, 풀이 적용 후 남은 목표, crate 정리 검사 |
 | `\[`, `\]` | 같은 함수에서 목표가 있는 이전 줄, 다음 줄 |
 | `\r`, `\f`, `\l` | 관련 선언, 증명, 루프 불변식 |
@@ -123,9 +170,9 @@ nvim -u "$PWD/nvim.lua" +47 "$PROOFLINE_WORKSPACE/tests/programs/vec/app/src/mai
 
 소스 창에서 `\]`를 누르면 47행에서 48행으로, 한 번 더 누르면 50행으로 이동한다. `\[`로 이전 목표가 있는 줄에 돌아간다. 같은 줄에 목표가 여러 개면 패널의 `]g`와 `[g`로 골라 읽는다.
 
-47행의 `+=`, `at`, `sum` 사이에서 커서를 옮기면 해당 연산의 목표를 우선 표시한다. 컴파일러가 보고하는 위치는 행 단위이므로 연산 선택에는 이름과 소스 위치를 함께 사용한다. 같은 연산이 반복되어 구별할 수 없거나 커서가 공백이나 주석에 있으면 특정 연산을 추정하지 않는다. `Ctrl-w l`로 패널에 들어가 `]g`와 `[g`로 목표를 바꾼다. Enter로 긴 식이나 가정 목록을 펼친다. 컴파일러가 반례를 주면 목표 아래에 표시한다.
+47행의 `+=`, `at`, `sum` 사이에서 커서를 옮기면 해당 연산의 목표를 우선 표시한다. 타입 검사를 거친 연산의 위치와 컴파일러가 보고한 목표의 파일·함수·행·이름이 일치하면 해당 범위에 밑줄이 생긴다. 줄 끝의 `1 generated`는 이 연산에서 생성된 목표가 하나라는 뜻이다. `none reported with answers`는 답안을 포함한 시험에서 해당 연산의 목표가 보고되지 않았다는 뜻이다. 행이 없는 목표와 `by hand` 증명 의무도 패널에 남기며, 행 번호를 임의로 붙이지 않는다. 같은 연산이 반복되어 구별할 수 없거나 커서가 공백이나 주석에 있으면 특정 연산을 추정하지 않는다. `Ctrl-w l`로 패널에 들어가 `]g`와 `[g`로 목표를 바꾼다. Enter로 긴 식이나 가정 목록을 펼친다. 컴파일러가 반례를 주면 목표 아래에 표시한다.
 
-왼쪽 막대는 테마의 진단 색을 따른다. 경고색은 검사 요청 중인 범위, 정보색은 목표가 생성된 줄, 오류색은 풀이를 적용해도 목표가 남은 줄이다. `src/main.rt` 또는 `src/lib.rt`에서 `\v`를 누르면 `:RattleVerify`가 새 정리 파일을 실제로 생성한 뒤에만 성공색이 나타난다. 이 표시는 해당 시점의 crate 전체에 대한 결과다. 외부 의존성의 계약을 가정하며, 계약이 없는 함수 등 컴파일러가 제외한 코드와 최종 실행 파일은 보증하지 않는다. 외부에서 파일을 바꿨다면 다시 검사한다.
+왼쪽 막대는 테마의 진단 색을 따른다. 경고색은 검사 요청 중인 범위, 정보색은 목표가 생성된 줄, 오류색은 풀이를 적용해도 목표가 남은 줄이다. `src/main.rt` 또는 `src/lib.rt`에서 `\v`를 누르면 `:RattleVerify`가 새 정리 파일을 실제로 생성한 뒤에만 성공색이 나타난다. 이 표시는 해당 시점의 crate 전체에 대한 결과다. 외부 의존성의 계약을 가정하며, 계약이 없는 함수 등 컴파일러가 제외한 코드와 최종 실행 파일은 보증하지 않는다. 외부에서 파일을 바꿨다면 다시 검사한다. 신뢰한 작업 공간 밖의 `detached snapshot`은 BUILD 설정과 지역 의존성을 읽지 않으며 성공색도 표시하지 않는다. 지원하는 BUILD 규칙과 캐시는 [의존성 안내](trial-dependencies.md)에서 확인할 수 있다.
 
 ## 실습 2 · 명세 변경 전 영향 확인
 

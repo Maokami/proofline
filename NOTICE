@@ -7,3 +7,6 @@ for the upstream notices and third-party license texts.
 
 The optional proofline-driver includes the upstream Rattle compiler and
 library, Copyright 2026 Anthropic PBC, under Apache-2.0.
+
+docs/workbench.png shows excerpts of the Rattle vec example and AnTT proofs,
+Copyright 2026 Anthropic PBC, under Apache-2.0.

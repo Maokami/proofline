@@ -5,11 +5,27 @@
 
 **Development preview** · [한국어 실습](docs/neovim.ko.md) · [Install](#install) · [Try it](#try-it) · [Design and proofs](docs/design.md) · [Limits](#limits)
 
-![Proofline. Jump from overflow_add-total in the AnTT proof to the addition in Rattle.](docs/social-preview.png)
+![Proofline in Neovim with the Rattle addition, its AnTT answer and a compiler goal](docs/workbench.png)
+
+*Rendered from Neovim's live UI grid with the upstream [vec example](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/programs/vec/app). The selected addition has one obligation. The entire line has four.*
 
 Which addition does this proof discharge? Where is the invariant used by this loop? Proofline connects a Rattle function, its contract and the AnTT files that explain it.
 
 The [resolver is written in Rattle](engine/src/main.rt). Its [AnTT specification](engine/specs/Lib.antt) explains why two matching owners must stay ambiguous, even when a third candidate appears. The TypeScript language server uses Node.js to run the bundled WebAssembly module. You can use it without building Rattle.
+
+## Work on a proof
+
+With the [goal toolchain](#compiler-goals) and [matching driver](docs/design.md#compiler-session) configured, open `vec/app/src/main.rt` at line 47. Put the cursor on `+=` and press `\w`. Proofline opens the corresponding AnTT answer below the implementation and the Infoview on the right. Try moving to `index += 1`. The answer follows in the paired window. Move back and select `sum()` to inspect its two obligations.
+
+| Question | In Neovim |
+| --- | --- |
+| Why is the addition safe? | Read the bound in the panel. Expand **Assumptions**, then press `D` for the source dependency tree. |
+| What changed after the call? | Compare `sum-requires` with `overflow_add-total` using `d` and `]g`. The extra `sum` record supplies the result and postcondition. |
+| What can I use here? | In an answer, load generated goals with `\g` and complete `known.` or `known.sum.ensures.`. Hover a field for its type. |
+| Which lemmas might help? | In the panel, press `S` and enter `conclusion: _ ≡ sum _`. Select a candidate to read it. |
+| Will this term check? | Run `\G` on an AnTT hole. Use `\T` to try a term on a temporary copy. Only `:RattleTry!` applies a successful replacement to the unsaved buffer. |
+
+Press `\w` again to close the splits Proofline created. A pre-existing window or pinned panel stays open. If the call has several matching answers, the workbench asks which to open. A missing or ambiguous link never creates a proof file.
 
 ## Keyboard shortcuts
 
@@ -21,6 +37,7 @@ The prefix follows `<LocalLeader>` (default `\`). Existing mappings take precede
 | --- | --- |
 | `\?` · `\<Space>` · `\o` | Show keys, choose an action, focus Infoview |
 | `\i` · `\p` · `\k` | Toggle Infoview, pin or resume, preview |
+| `\w` · `\T` | Pair implementation and proof, preview a term at a reported proof hole |
 | `\g` · `\G` · `\v` | Generated goals, remaining goals, fresh crate theorem check |
 | `\[` · `\]` | Jump to the previous or next goal line in the current function |
 | `\r` · `\f` · `\l` | Related code, proof, loop invariant |
@@ -79,7 +96,7 @@ Add this plugin spec to your [lazy.nvim](https://github.com/folke/lazy.nvim) con
 ```lua
 {
   "Maokami/proofline",
-  tag = "v0.4.0",
+  tag = "v0.5.0",
   ft = { "rattle", "antt" },
   build = "npm ci --ignore-scripts --include=dev && npm run build",
 }
@@ -90,7 +107,7 @@ Filetype detection loads before the plugin, so opening a `.rt` or `.antt` file s
 ### Manual installation
 
 ```sh
-git clone --branch v0.4.0 https://github.com/Maokami/proofline.git ~/projects/proofline
+git clone --branch v0.5.0 https://github.com/Maokami/proofline.git ~/projects/proofline
 cd ~/projects/proofline
 npm ci --ignore-scripts --include=dev && npm run build
 ```
@@ -118,29 +135,35 @@ This adapter needs one root, `src/lib.rt` or `src/main.rt`. The driver can load 
 For trusted projects, install the pinned Linux x86-64 toolchain and the [Rattle diagnostic reader](goal-reader/src/main.rt). This uses Docker, curl, zstd and several GB of disk. The installer verifies the [third-party release](https://github.com/mikamika06/rattleup/releases/tag/rattle-3237c1496) against the same SHA-256 as CI.
 
 ```sh
+docker pull --platform linux/amd64 debian:bookworm-slim
 bash tools/install-goals.sh
 export PROOFLINE_TOOLCHAIN="${XDG_DATA_HOME:-$HOME/.local/share}/rattle-lsp/toolchains/3237c1496"
 export PROOFLINE_WORKSPACE="$HOME/projects/rattle/rattle"
 nvim "$PROOFLINE_WORKSPACE/tests/programs/vec/app/src/main.rt" +47
 ```
 
-Run `:RattleGoals` on the addition. The panel shows four obligations on that line, including `(loop-index.total + sum.result) < (2 ^ 8)`. Press `\]` to jump to line 48 for the index bound and again for the return on line 50. At the return the local fact about `sum` has left scope. The compiler reports lines, so the panel uses inferred source links to prioritize a matching operation and keeps other goals visible.
+When upgrading, rebuild the TypeScript host, install the matching driver and rerun `bash tools/install-goals.sh` to update the reader. A detached snapshot outside the trusted workspace ignores BUILD settings and receives no green gutter mark. See [supported inputs](docs/trial-dependencies.md#supported-build-inputs).
+
+Run `:RattleGoals` on the addition. The panel shows four obligations on that line, including `(loop-index.total + sum.result) < (2 ^ 8)`. Press `\]` to jump to line 48 for the index bound and again for the return on line 50. At the return the local fact about `sum` has left scope. The optional driver supplies typed step ranges. Matching a unique step in the same file, function and line distinguishes repeated calls and highlights the selected operation. Without a match, line-level goals and inferred links remain available. Goals with no line are listed separately from located goals and receive no gutter mark.
 
 To compare the recursive call with the addition, expand `sum-requires` and press `d`. Select `overflow_add-total` with `]g`. The two goals share 12 assumptions. Only the addition has the `sum` record with its result, postcondition and range. Enter expands shared entries and long terms. Comparison matches exact text within each group, including duplicates. It shows what is available, without tracing proof dependencies. A new goal response clears the comparison. Pinning with `p` freezes the whole view.
 
 | Panel key | Action |
 | --- | --- |
 | `t` | Pick a goal in the current function. Rows follow source lines, with compiler order on ties. Plus and minus mark fact names entering or leaving the list since the preceding row. |
+| `D` | Expand or hide source dependencies. Follow a helper, loop invariant or contract with Enter. |
 | `r` | Jump to an explicit `known.*` occurrence or possible helper in the selected goal's proof source. |
 | `K` | Inspect the local fact or given under the cursor, including the full record for a projection such as `at.result`. Falls back to declaration lookup. |
 | `gd` | List AnTT declarations matching the last component of a name such as `specs.sum`. |
-| `s` / `S` | Rank local AnTT declarations by words shared with the goal, or filter signatures by text. Choose a candidate to visit its source. |
+| `s` / `S` | Rank local AnTT declarations by the goal, or filter signatures by text, `type: Node → ℕ` or `conclusion: ?x ≡ ?x`. Choose a candidate to visit its source. |
 
-Try `r` on `overflow_add-total` to visit `known.sum.ensures.value` in Nodes.antt. The reference list requires a unique matching record field and shows source occurrences only. It cannot identify every dependency introduced by elaboration or tactics. The timeline describes reported obligations in source order. Search returns up to 30 lexical candidates without checking scope or applicability.
+Try `r` on `overflow_add-total` to visit `known.sum.ensures.value` in Nodes.antt. The reference list requires a unique record field or named answer and shows source occurrences only. It cannot identify every dependency introduced by elaboration or tactics. The timeline describes reported obligations in source order. Search returns up to 30 source candidates. In type patterns `_` matches a subterm, and repeated `?x` matches the same written structure. This bounded parser does no elaboration or proof search. The source tree flags cycles and ambiguous declarations.
+
+In an answer under `proofs/`, `:RattleGoals!` can report the expected type of a hole such as `?goal`. Place the cursor on it and run `:RattleTry <term>` to check a single-line expression on a temporary snapshot. The command runs the full crate theorem step, so an unrelated error can block a replacement. `:RattleTry! <term>` checks again and applies the edit only on success while the buffer and cursor still match. It never writes to disk or marks the original crate as verified.
 
 - `:RattleGoals` runs a trial with specs and invariant definitions, omitting ordinary proof answers.
 - `:RattleGoals!` includes the project's answers. An empty line result says only that the trial reported no goals there. It cannot certify the function or its callees.
-- The first request can take tens of seconds. A read-only Docker container with networking disabled runs `theorem --trial --only … --no-callees` on a temporary copy. The server caches up to eight function and mode combinations. A reused label marks a shared or cached trial. Completed generated goals can survive edits to ordinary proof answers. Changes to Invariants, Impls, specs, lemmas, Rattle inputs or dependencies invalidate them. Explicit crate verification always runs afresh. Only saved dependency files and literal local BUILD labels under the trusted workspace are supported. Save external AnTT edits before requesting a new trial.
+- The first request can take tens of seconds. A read-only Docker container with networking disabled runs `theorem --trial --only … --no-callees` on a temporary copy. The server caches up to eight function and mode combinations and reuses a bounded [dependency bundle](docs/trial-dependencies.md) between trials. A reused label marks a shared or cached trial. Completed generated goals can survive edits to ordinary proof answers. Changes to Invariants, Impls, specs, lemmas, Rattle inputs or dependencies invalidate them. Explicit crate verification always runs afresh. Only saved dependency files and literal local BUILD labels under the trusted workspace are supported. Save external AnTT edits before requesting a new trial.
 
 Run `:RattleVerify` from `src/main.rt` or `src/lib.rt` to request a fresh theorem for compiler-selected obligations under dependency contracts. Save external edits first. This command requires successful completion and a nonempty theorem artifact. The pinned compiler can exclude functions without contracts. Use the upstream build for dependency proofs and a final executable verdict. See [evidence boundaries](docs/design.md#compiler-evidence).
 
@@ -198,7 +221,7 @@ In AnTT or a contract, complete `\to`, `\mapsto`, `\eq`, `\nat`, `\le`, `\lambda
 
 - Rattle needs generated modules for checking proofs. The source index does **no type checking, borrow checking, or proof verification**. A structural diagnostic-free buffer gives no verdict. Use the upstream Bazel build for verification. Upstream AnTT LSP also allows holes during editing.
 - References match spellings. Nested shadowing, overloads, imports, multiline signatures, visibility and generated names are approximate. Simple `-needs` and `-given` jumps target a source declaration. A missing or ambiguous result is possible.
-- The nearest BUILD.bazel, BUILD or antt-project.json determines the root, otherwise the buffer directory. The index reads open buffers first, then root files and src, specs, proofs and lemmas up to depth 12, skipping symlinks and nested projects. Limits per query are 300 candidate files, 512 KiB per disk file and 4 MiB total. Workspace symbol search returns at most 200 results.
+- The nearest BUILD.bazel, BUILD or antt-project.json determines the root, otherwise the buffer directory. The index reads open buffers first, then root files and src, specs, proofs and lemmas up to depth 12, skipping symlinks and nested projects. Strict compiler requests reject nested packages and unsupported inputs. Their active-crate limits are 300 files, 512 KiB per file and 4 MiB overall, including unsaved buffers. Workspace symbol search returns at most 200 results.
 - Standalone AnTT uses the upstream project's resolver. Imports are read from disk. Save imported edits before relying on dependent diagnostics. Large libraries can take time and memory on first open.
 
 ## Tests

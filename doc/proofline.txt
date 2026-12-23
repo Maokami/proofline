@@ -5,6 +5,7 @@ available in this buffer. The panel has its own keys. Press ? there.
 
 Try this in a Rattle function with the goal toolchain configured: >
 
+    \w      Pair implementation and answer alongside the panel
     \g      Show generated goals for the current line
     \o      Focus the panel
     ]g      Select the next goal
@@ -28,6 +29,8 @@ to keep the commands without installing source mappings.
   \p         :RattlePin              Pin or resume
   \k         :RattlePeek             Preview at cursor
 
+  \w         :RattleWorkbench        Toggle the paired implementation and proof
+  \T         :RattleTry              Preview a term at an AnTT hole
   \g         :RattleGoals            Generate goals
   \G         :RattleGoals!           Check remaining goals with answers
   \[         :RattlePrevGoal         Previous goal line in function
@@ -56,14 +59,37 @@ Infoview                                                  *proofline-panel*
   [g / ]g    Select previous / next goal on this line
   d          Set comparison base and advance, or clear comparison
   t          Select a goal in source order (+ and - track fact names)
+  D          Toggle source dependencies of the selected answer
   r          Find references in the selected proof field
   K          Inspect the record or given under the cursor
   gd         Find local AnTT declarations by name
-  s / S      Search declarations by goal / by text
+  s / S      Search by goal / by text, type: or conclusion:
+
+Use S with "type: Node → ℕ" or "conclusion: _ ≡ sum _". A lone underscore
+matches any subterm. Repeated ?x variables require the same written structure.
+The tree and search results are source candidates. Enter visits a location.
 
 Use \g or \G in the source buffer for goal actions. References show explicit
 source occurrences and possible helpers. Search candidates are unchecked.
-A reused trial can share pending work or use cached goals. Only \v runs a
-fresh crate theorem check. An empty goal list gives no proof verdict.
+A reused trial can share pending work or use cached goals. An empty goal list
+gives no proof verdict. Use \v at the crate root for a fresh theorem check.
+
+==============================================================================
+Editing a Rattle proof                                    *proofline-edit*
+
+On an operation with a matching answer, \w opens the other file alongside
+the Infoview. Select a field when several match. Move in either buffer to
+follow that pair. Pin with \p to pause. Press \w again to close owned splits.
+An underline marks the typed step and its label reports trial counts.
+
+In an AnTT answer, \g loads facts for completion of known. and nested fields.
+Use |i_CTRL-X_CTRL-O| for completion. Hover a field to inspect its type.
+Run \G to get diagnostics for proof holes such as ?goal.
+
+Use :RattleTry [term] at a reported hole to check a single-line term in a
+temporary copy. Omit the term for a prompt. This checks the crate theorem,
+so other errors can block it. :RattleTry! [term] checks again and replaces
+the hole in this buffer only on success. It leaves the edit unsaved.
+A detached snapshot ignores BUILD settings and gets no green gutter mark.
 
 vim:tw=78:ts=8:noet:ft=help:norl:
