@@ -75,25 +75,49 @@ function M.open()
   local params = vim.lsp.util.make_position_params(origin, client.offset_encoding)
   local state = { origin = origin }
   active[tab] = state
-  local sent = client:request('proofline/pair', params, function(err, pair)
-    if active[tab] ~= state then return end
+  local function current()
+    if active[tab] ~= state then return false end
     if api.nvim_get_current_tabpage() ~= tab or api.nvim_get_current_win() ~= origin
       or api.nvim_get_current_buf() ~= buf or api.nvim_buf_get_changedtick(buf) ~= tick
       or not vim.deep_equal(api.nvim_win_get_cursor(origin), cursor) then
       active[tab] = nil
-      return
+      return false
     end
-    if type(pair) ~= 'table' then pair = {} end
+    return true
+  end
+  local pending = true
+  vim.defer_fn(function()
+    if pending and current() then vim.notify('Proofline · finding the matching proof…') end
+  end, 500)
+  local function show(pair)
+    if not current() then return end
+    if not pair then active[tab] = nil; return end
     local target = pair[from_source and 'proof' or 'source']
-    if err or type(target) ~= 'table' then
-      active[tab] = nil
-      return vim.notify('Proofline · ' .. (err and err.message or pair.status or 'No unique pair'))
-    end
     local ok, why = pcall(layout, tab, state, target, from_source and 'below' or 'above', client.offset_encoding)
     if not ok then
       close(tab, state)
       vim.notify('Proofline · ' .. tostring(why), vim.log.levels.WARN)
+      return
     end
+    local panel = info.panel()
+    if from_source and pair.label and panel and not panel.pinned then
+      panel.target = { name = pair.label, line = pair.source.range.start.line + 1 }
+    end
+  end
+  local sent = client:request('proofline/pair', params, function(err, pair)
+    pending = false
+    if not current() then return end
+    if type(pair) ~= 'table' then pair = {} end
+    if not err and pair.pairs and #pair.pairs > 1 then
+      return vim.ui.select(pair.pairs, {
+        prompt = pair.status, format_item = function(item) return item.label end,
+      }, show)
+    end
+    if err or not pair.proof or not pair.source then
+      active[tab] = nil
+      return vim.notify('Proofline · ' .. (err and err.message or pair.status or 'No unique pair'))
+    end
+    show(pair)
   end, buf)
   if not sent then
     active[tab] = nil

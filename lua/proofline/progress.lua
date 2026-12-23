@@ -1,6 +1,7 @@
 local api = vim.api
 local M = {}
 local trial = api.nvim_create_namespace('proofline.trial')
+local operation = api.nvim_create_namespace('proofline.operation')
 local theorem = api.nvim_create_namespace('proofline.theorem')
 local locations = {}
 local active = { [trial] = {}, [theorem] = {} }
@@ -18,7 +19,10 @@ local group = api.nvim_create_augroup('ProoflineProgress', { clear = true })
 api.nvim_create_autocmd('ColorScheme', { group = group, callback = colors })
 
 local function clear(ns, buf)
-  if ns == trial then locations[buf] = nil end
+  if ns == trial then
+    locations[buf] = nil
+    if api.nvim_buf_is_loaded(buf) then api.nvim_buf_clear_namespace(buf, operation, 0, -1) end
+  end
   active[ns][buf] = nil
   if api.nvim_buf_is_loaded(buf) then api.nvim_buf_clear_namespace(buf, ns, 0, -1) end
 end
@@ -47,6 +51,35 @@ local function begin(ns, buf)
   end
 end
 
+function M.describe(step)
+  if step.state == 'diagnostics' then return 'trial diagnostics', 'DiagnosticWarn' end
+  if step.count == 0 then
+    return step.state == 'remaining' and 'none reported with answers' or 'no matched goal', 'Comment'
+  end
+  return ('%d %s'):format(step.count, step.state),
+    step.state == 'remaining' and 'ProoflineRemaining' or 'ProoflineGenerated'
+end
+
+local function highlight(buf, step)
+  if not step or vim.g.proofline_progress == false then return end
+  local first, last = step.range.start, step.range['end']
+  if last.line >= api.nvim_buf_line_count(buf) or first.line > last.line then return end
+  local function byte(pos)
+    local line = api.nvim_buf_get_lines(buf, pos.line, pos.line + 1, true)[1]
+    return vim.str_byteindex(line, 'utf-16', pos.character, true)
+  end
+  local row = first.line
+  local stop = last
+  if step.kind == 'loop' and last.line > row then
+    stop = { line = row, character = vim.str_utfindex(api.nvim_buf_get_lines(buf, row, row + 1, true)[1], 'utf-16') }
+  end
+  local label, color = M.describe(step)
+  api.nvim_buf_set_extmark(buf, operation, row, byte(first), {
+    end_row = stop.line, end_col = byte(stop), hl_group = 'Underlined', hl_mode = 'combine',
+    virt_text = { { ('  %s · %s'):format(step.label, label), color } }, priority = 80,
+  })
+end
+
 function M.start(buf, line, remaining, params)
   local current = begin(trial, buf)
   local position = params or vim.lsp.util.make_position_params(0, 'utf-16')
@@ -65,6 +98,7 @@ function M.start(buf, line, remaining, params)
     if not current() then return end
     M.clear(buf)
     if err or not reply or not reply.lines then return end
+    highlight(buf, reply.selectedStep)
     locations[buf] = { tick = api.nvim_buf_get_changedtick(buf), lines = reply.lines, scope = reply.scope }
     for _, n in ipairs(reply.lines) do
       mark(trial, buf, n, n, remaining and 'Remaining' or 'Generated')
@@ -105,7 +139,7 @@ function M.verify(buf, client)
   local function finish(err, result)
     if not current() then return end
     clear(theorem, buf)
-    if result and result.verified then
+    if result and result.verified and not result.detached then
       mark(theorem, buf, 1, api.nvim_buf_line_count(buf), 'Theorem')
     end
     local status = err and err.message or result.status

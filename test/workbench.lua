@@ -106,6 +106,26 @@ local function check()
   assert(#windows() == 1)
   pending(nil, { status = 'Ambiguous answer' })
   assert(#windows() == 1 and notice:find('Ambiguous answer'))
+  api.nvim_win_set_buf(origin, source)
+  local choose
+  vim.ui.select = function(items, opts, callback)
+    assert(#items == 2 and opts.format_item(items[2]) == 'sum-smaller')
+    choose = function() callback(items[2]) end
+  end
+  local choices = { pairs = {
+    { label = 'sum-requires', source = rt, proof = antt },
+    { label = 'sum-smaller', source = rt, proof = antt },
+  } }
+  vim.cmd.RattleWorkbench()
+  pending(nil, choices)
+  api.nvim_win_set_cursor(origin, { 2, 2 })
+  choose()
+  assert(#windows() == 1, 'stale picker opened a pair')
+  vim.cmd.RattleWorkbench()
+  pending(nil, choices)
+  choose()
+  assert(#windows() == 3 and info.panel().target.name == 'sum-smaller')
+  vim.cmd.RattleWorkbench()
   print('Proofline workbench layout, ownership, pins, stale replies and unsaved buffers passed')
 end
 local ok, err = xpcall(check, debug.traceback)

@@ -40,6 +40,9 @@ local function draw(panel, rows, diagnostics, native, result)
   end
   if panel and panel.result ~= result then
     panel.result, panel.base = result, nil
+    if result and result.selectedStep and result.selectedStep.count == 0 and not result.answer then
+      panel.selected = 0
+    end
   end
   if result then
     panel.baseLines = {}
@@ -49,6 +52,14 @@ local function draw(panel, rows, diagnostics, native, result)
     for _, line in ipairs(vim.split(result.status, '\n', { plain = true })) do add(line, nil, 'Comment') end
     if result.owner then
       add(result.owner .. (result.answer and ('  ·  ' .. result.answer) or ''), nil, 'Function')
+    end
+    local step = result.selectedStep
+    if step then
+      local state, color = require('proofline.progress').describe(step)
+      add(('  %s  ·  %s  ·  %s'):format(step.kind, step.label, state), nil, color)
+      if #result.goals > 0 and step.count == 0 and not result.answer then
+        add('  Other goals on this line or without a line', nil, 'Comment')
+      end
     end
     if (result.unlocated or 0) > 0 then
       add(('  ! %d without a source line in this function'):format(result.unlocated), nil, 'DiagnosticWarn')
@@ -63,7 +74,7 @@ local function draw(panel, rows, diagnostics, native, result)
       end
     end
     local goals = vim.list_slice(result.goals)
-    local preferred = result.preferred or (current and current.label)
+    local preferred = result.preferred or (not step and current and current.label)
     for i, g in ipairs(goals) do
       if g.name == preferred then
         table.insert(goals, 1, table.remove(goals, i))
