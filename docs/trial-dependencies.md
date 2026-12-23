@@ -44,3 +44,25 @@ edit. The benchmark checks the same four full goal records at line 47 of
 `vec/app`, requires a cache hit only on the second request, then verifies both
 `vec/app` and `separate/c` from scratch. Timings include Docker startup and
 vary with host load and filesystem caches.
+
+## Supported BUILD inputs
+
+Inside an absolute `PROOFLINE_WORKSPACE`, each participating package must have
+one literal rule in `BUILD.bazel` or `BUILD`. Libraries use `rattle_library`
+with `src/lib.rt`. An active binary uses `rattle_binary` or `program_test`
+with `src/main.rt`. The optional upstream `load` may import that rule from
+`//bazel:rules.bzl` or, for `program_test`, `//tests:defs.bzl`. Proofline
+reads the expected rule names without loading or checking macro definitions.
+
+Use a double-quoted crate identifier for `name`, an optional literal `deps`
+list of local labels such as `"//examples/lib"`, and, if specified, the
+canonical `root` for the rule. `program_test` also accepts literal numeric
+`status` and boolean `optimize_too`. These control upstream test variants.
+Proofline runs only the pinned theorem step. Unknown attributes, alternate
+roots, multiple targets, computed expressions and missing BUILD files stop
+the request. The pinned library contracts are always available.
+
+Outside the configured workspace, or when it is unset, a detached snapshot
+uses just the active crate's conventional entry point and the pinned library.
+Its result describes that snapshot alone. It does not establish that a
+project's BUILD target, custom settings or dependencies were checked.

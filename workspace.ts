@@ -1,18 +1,89 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+export type TrialMeta = {
+  crate: string;
+  graph?: Map<string, string[]>;
+  detached?: boolean;
+  root?: 'src/lib.rt' | 'src/main.rt';
+};
+
+// Consume the entire BUILD file. A partial match could silently select a
+// different crate or drop compiler options from the theorem request.
+function proofRule(text: string, dir: string, requested: string | undefined, meta: TrialMeta) {
+  const input = text.replace(/"[^"\\\n]*"|#[^\n]*/g, (s) => (s.startsWith('#') ? '' : s)).trim();
+  const call = input.match(
+    /^(?:load\s*\(([^()]*)\)\s*)?(rattle_library|rattle_binary|program_test)\s*\(([^()]*)\)$/,
+  );
+  if (!call) throw Error('Unsupported or computed BUILD rule in ' + dir);
+  const [, imports, kind, body] = call;
+  if (imports !== undefined) {
+    const module = kind === 'program_test' ? '//tests:defs.bzl' : '//bazel:rules.bzl';
+    if (
+      imports
+        .replace(/,\s*$/, '')
+        .split(',')
+        .map((s) => s.trim())
+        .join(',') !== `"${module}","${kind}"`
+    )
+      throw Error('Unsupported BUILD load in ' + dir);
+  }
+  if (requested && kind !== 'rattle_library') throw Error('Expected library dependency in ' + dir);
+  const root = kind === 'rattle_library' ? 'src/lib.rt' : 'src/main.rt';
+  const attrs = new Map<string, string>();
+  const arg = /\s*(\w+)\s*=\s*(\[[^\]]*\]|"[^"\\\n]*"|\w+)\s*(?:,|$)/y;
+  const end = body.trimEnd().length;
+  for (let i = 0; i < end; i = arg.lastIndex) {
+    arg.lastIndex = i;
+    const match = arg.exec(body);
+    if (!match) throw Error('Expected literal dependencies and BUILD attributes in ' + dir);
+    const [, key, value] = match;
+    if (attrs.has(key)) throw Error('Duplicate BUILD attribute ' + key);
+    attrs.set(key, value);
+    if (key === 'name' && /^"[a-zA-Z_]\w*"$/.test(value)) continue;
+    if (key === 'deps' && /^\[[^\]]*\]$/.test(value)) continue;
+    if (key === 'root' && value === '"' + root + '"') continue;
+    if (kind === 'program_test' && key === 'status' && /^\d+$/.test(value)) continue;
+    if (kind === 'program_test' && key === 'optimize_too' && /^(True|False)$/.test(value)) continue;
+    throw Error('Unsupported proof BUILD setting ' + key + ' in ' + dir);
+  }
+  const name = attrs.get('name')?.slice(1, -1);
+  if (!name || (requested && name !== requested)) throw Error('Missing BUILD target in ' + dir);
+  for (const file of ['src/main.rt', 'src/lib.rt', 'src/main.rs', 'src/lib.rs']) {
+    if (file !== root && fs.existsSync(path.join(dir, file)))
+      throw Error('Unsupported or ambiguous crate root in ' + dir);
+  }
+  if (!requested) {
+    meta.crate = name;
+    meta.root = root;
+  }
+  const list = (attrs.get('deps') ?? '[]').slice(1, -1).trim();
+  if (/^,|,\s*,/.test(list)) throw Error('Expected literal dependencies');
+  return list;
+}
+
 // Only literal local labels in a trusted Bazel workspace. Never evaluate Starlark.
 export function dependencies(
   root: string,
   workspace = process.env.PROOFLINE_WORKSPACE,
   locations = new Map<string, string>(),
-  trial?: { crate: string; graph?: Map<string, string[]> },
+  trial?: TrialMeta,
 ) {
   const sources = new Map<string, string>();
-  if (!workspace || !path.isAbsolute(workspace)) return sources;
+  if (trial) {
+    trial.detached = true;
+    trial.graph?.clear();
+    delete trial.root;
+  }
+  if (!workspace) return sources;
+  if (!path.isAbsolute(workspace)) {
+    if (trial) throw Error('Expected an absolute PROOFLINE_WORKSPACE');
+    return sources;
+  }
   const base = fs.realpathSync(workspace);
   const inside = (file: string) => file === base || file.startsWith(base + path.sep);
   if (!inside(fs.realpathSync(root))) return sources;
+  if (trial) trial.detached = false;
   let budget = 8 * 1024 * 1024;
   const seen = new Set<string>();
   const active = new Set<string>();
@@ -29,7 +100,17 @@ export function dependencies(
     if (!inside(fs.realpathSync(source)) || fs.lstatSync(source).isSymbolicLink())
       throw Error('Invalid dependency source');
     for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
-      if (!/^[\w.-]+$/.test(entry.name) || entry.name.startsWith('.')) continue;
+      const invalid = !/^[\w.-]+$/.test(entry.name) || entry.name.startsWith('.');
+      if (
+        trial &&
+        ((entry.isSymbolicLink() && !entry.name.endsWith(tree === 'src' ? '.rt' : '.antt')) ||
+          ['BUILD', 'BUILD.bazel'].includes(entry.name) ||
+          (entry.isDirectory() && (invalid || sub.split('/').length >= 11)) ||
+          (invalid && /\.(rt|antt)$/.test(entry.name)) ||
+          entry.name.endsWith('.rs'))
+      )
+        throw Error('Unsupported dependency entry ' + path.join(source, entry.name));
+      if (invalid) continue;
       const file = path.join(sub, entry.name);
       if (entry.isDirectory() && file.split('/').length < 12) walk(dir, name, file, tree);
       if (
@@ -59,43 +140,44 @@ export function dependencies(
       .map((n) => path.join(dir, n))
       .find((p) => fs.existsSync(p));
     if (!build) {
-      if (requested) throw Error('Missing BUILD for ' + requested);
+      if (trial || requested) throw Error('Missing BUILD for ' + (requested ?? dir));
       return;
     }
-    const text = read(build).replace(/#.*$/gm, '');
-    const rules = [
-      ...text.matchAll(/\b(?:rattle_library|rattle_binary|program_test)\s*\(([^()]*)\)/g),
-    ].map((m) => m[1]);
-    if (!rules.length && !requested) {
-      if (trial && /\b(?:rattle_library|rattle_binary|program_test)\s*\(/.test(text))
-        throw Error('Unsupported computed BUILD rule in ' + dir);
-      return;
+    let list: string | undefined;
+    if (trial) {
+      list = proofRule(read(build), dir, requested, trial);
+    } else {
+      const text = read(build).replace(/#.*$/gm, '');
+      const rules = [
+        ...text.matchAll(/\b(?:rattle_library|rattle_binary|program_test)\s*\(([^()]*)\)/g),
+      ].map((m) => m[1]);
+      if (!rules.length && !requested) return;
+      const rule = requested
+        ? rules.find((r) => r.match(/\bname\s*=\s*"([\w-]+)"/)?.[1] === requested)
+        : rules.length === 1
+          ? rules[0]
+          : undefined;
+      if (!rule) throw Error('Ambiguous or unsupported BUILD rule in ' + dir);
+      list = rule.match(/\bdeps\s*=\s*\[([^\]]*)\]\s*(?:,|$)/)?.[1];
+      if (list === undefined && /\bdeps\s*=/.test(rule))
+        throw Error('Expected literal dependencies');
     }
-    const rule = requested
-      ? rules.find((r) => r.match(/\bname\s*=\s*"([\w-]+)"/)?.[1] === requested)
-      : rules.length === 1
-        ? rules[0]
-        : undefined;
-    if (!rule) throw Error('Ambiguous or unsupported BUILD rule in ' + dir);
-    if (trial && !requested)
-      trial.crate = rule.match(/\bname\s*=\s*"([\w-]+)"/)?.[1] ?? trial.crate;
-    if (
-      trial &&
-      /\b(?:crate_features|crate_name|const_eval|axioms|sliced|srcs|specs|proofs|lemmas|unproved|proved)\s*=/.test(rule)
-    )
-      throw Error('Unsupported proof BUILD settings in ' + dir);
     const direct = new Set<string>();
-    const list = rule.match(/\bdeps\s*=\s*\[([^\]]*)\]\s*(?:,|$)/)?.[1];
-    if (list === undefined && /\bdeps\s*=/.test(rule)) throw Error('Expected literal dependencies');
     for (const label of (list ?? '')
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean)) {
       const match = label.match(/^"\/\/([\w-]+(?:\/[\w-]+)*)(?::(\w+))?"$/);
       if (!match) throw Error('Unsupported dependency ' + label);
-      if (/^library\/(core|os|std|heap|global|access|alloc)$/.test(match[1])) continue;
+      if (/^library\/(core|os|std|heap|global|access|alloc)$/.test(match[1])) {
+        if (trial && match[2] && match[2] !== path.basename(match[1]))
+          throw Error('Unsupported pinned dependency ' + label);
+        continue;
+      }
       const name = match[2] ?? path.basename(match[1]);
       if (!/^\w+$/.test(name)) throw Error('Invalid crate name');
+      if (trial && (direct.has(name) || name === trial.crate))
+        throw Error('Duplicate crate name ' + name);
       direct.add(name);
       visit(path.join(base, match[1]), name);
     }
