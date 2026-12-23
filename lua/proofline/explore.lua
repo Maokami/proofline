@@ -3,9 +3,16 @@ local M = {}
 
 local function token()
   local text = api.nvim_get_current_line()
-  local pos = api.nvim_win_get_cursor(0)[2] + 1
-  for start, word, stop in text:gmatch('()([%w_%.%-\128-\255]+)()') do
-    if start <= pos and pos < stop then return word:gsub('^%.+', ''):gsub('%.*$', '') end
+  local pos, from = api.nvim_win_get_cursor(0)[2], 0
+  while from <= pos do
+    local word, start, stop = unpack(vim.fn.matchstrpos(text, [[[^[:space:](){}⦃⦄⟦⟧,;:@"…]\+]], from))
+    if start < 0 or start > pos then return end
+    if pos < stop then
+      if text:sub(stop + 1, stop + 3) == '…' then return end
+      local name = word:gsub('^%.+', ''):gsub('%.*$', '')
+      if name ~= '' then return name end
+    end
+    from = stop
   end
 end
 
@@ -66,7 +73,7 @@ local function inspect(panel)
   local goal = panel.result and panel.goals[panel.selected]
   if panel.base and panel.baseLines[api.nvim_win_get_cursor(panel.win)[1]] then goal = panel.base end
   if not word or not goal then return end
-  local name = word:match('^[^.]+')
+  local name = word:gsub('^known%.', ''):match('^[^.]+')
   local matches = {}
   for _, list in ipairs({ goal.facts, goal.given }) do
     for _, entry in ipairs(list) do

@@ -38,3 +38,11 @@ test('missing, ambiguous and nested proof fields do not supply references', () =
     assert.deepEqual(proofRefs(graph, graph.functions[0], 'returns'), []);
   }
 });
+
+test('AnTT helper names retain question marks and primes', () => {
+  const file = scan(TextDocument.create('file:///proofs/Lib.antt', 'antt', 1,
+    "foo : Type\nfoo? : Type\nfoo' : Type\npub sum : sum-needs\nsum = record { returns = λ known. foo? (foo' known.args); }"));
+  const graph = index([source, file]);
+  const refs = proofRefs(graph, graph.functions[0], 'returns');
+  assert.deepEqual(refs.map((r) => file.doc.getText(r.range)), ['foo?', "foo'", 'known.args']);
+});

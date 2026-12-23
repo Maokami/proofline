@@ -38,7 +38,7 @@ export function proofRefs(graph: Graph, owner: Owner, name: string): Reference[]
     for (const s of src.symbols) helpers.set(s.name, (helpers.get(s.name) ?? 0) + 1);
   }
   const refs: Reference[] = [];
-  for (const m of body.matchAll(/[\p{L}\p{N}_'-]+(?:\.[\p{L}\p{N}_'-]+)*/gu)) {
+  for (const m of body.matchAll(/[^\s(){}⦃⦄⟦⟧.,;:@"]+(?:\.[^\s(){}⦃⦄⟦⟧.,;:@"]+)*/gu)) {
     const label = m[0];
     const projection = label.startsWith('known.');
     if (!projection && helpers.get(label) !== 1) continue;

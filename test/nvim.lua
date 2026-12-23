@@ -1,3 +1,34 @@
+local function inspectTerms()
+  local actions, requested, preview = {}, {}, nil
+  local window, buffer = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
+  local client = { request = function(_, _, params) table.insert(requested, params.query); return true end }
+  local panel = {
+    source = window, win = window, selected = 1,
+    goals = { { name = 'goal', facts = { 'args : { x : ℕ; }' }, given = {} } },
+    result = { origin = { buf = buffer, client = client, params = {} } },
+  }
+  require('proofline.explore').attach(panel, function(key, action) actions[key] = action end)
+  local original = vim.lsp.util.open_floating_preview
+  vim.lsp.util.open_floating_preview = function(lines) preview = lines[2] end
+  local function inspect(value, key)
+    vim.api.nvim_buf_set_lines(buffer, 0, -1, false, { value })
+    panel.result.origin.tick = vim.api.nvim_buf_get_changedtick(buffer)
+    vim.api.nvim_win_set_cursor(window, { 1, (value:find('args', 1, true) or 1) - 1 })
+    preview = nil
+    actions[key]()
+  end
+  inspect('foo?', 'gd')
+  inspect("foo'", 'gd')
+  inspect('foo…', 'gd')
+  assert(vim.deep_equal(requested, { 'foo?', "foo'" }))
+  inspect('⟦args.x < 200⟧', 'K')
+  assert(preview == 'args : { x : ℕ; }')
+  inspect('known.args.x', 'K')
+  assert(preview == 'args : { x : ℕ; }')
+  vim.lsp.util.open_floating_preview = original
+  vim.cmd('enew!')
+end
+
 local function check()
   local tmp = vim.fn.tempname() .. ' language tools'
   local function write(file, lines)
@@ -227,6 +258,8 @@ local function check()
     diagnostic(nb, false)
     print('Native AnTT passed')
   end
+  vim.cmd('enew!')
+  inspectTerms()
   vim.fn.delete(tmp, 'rf')
 end
 local ok, err = xpcall(check, debug.traceback)
