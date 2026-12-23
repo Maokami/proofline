@@ -124,3 +124,52 @@ export function guide(operation: string, fields: string[]) {
   if (hints.length !== fields.length) throw Error('Incomplete proof guide');
   return { focus: Number(position) - 1, hints };
 }
+
+// Send only multiplicities. Exact string keys, including embedded delimiters, stay in the host.
+export function compareTerms(base: string[], current: string[]) {
+  const counts = new Map<string, { base: number; current: number }>();
+  function tally(terms: string[], side: 'base' | 'current') {
+    for (const term of terms) {
+      let count = counts.get(term);
+      if (!count) {
+        count = { base: 0, current: 0 };
+        counts.set(term, count);
+      }
+      count[side]++;
+    }
+  }
+  tally(base, 'base');
+  tally(current, 'current');
+  const entries = [...counts.values()];
+  const rows = batch(entries.map((c) => ['@diff', String(c.base), String(c.current)]));
+  rows.forEach((row, i) => {
+    const c = entries[i];
+    const [common, added, removed] = row.split('\t').map(Number);
+    if (
+      !/^\d+\t\d+\t\d+$/.test(row) ||
+      common + removed !== c.base ||
+      common + added !== c.current ||
+      (added !== 0 && removed !== 0)
+    )
+      throw Error('Invalid Proofline term counts');
+    // Pair the first common occurrences on each side. Later copies are the surplus.
+    c.base = common;
+    c.current = common;
+  });
+  const common: string[] = [],
+    added: string[] = [],
+    removed: string[] = [];
+  for (const term of current) {
+    const count = counts.get(term)!;
+    if (count.current > 0) {
+      count.current--;
+      common.push(term);
+    } else added.push(term);
+  }
+  for (const term of base) {
+    const count = counts.get(term)!;
+    if (count.base > 0) count.base--;
+    else removed.push(term);
+  }
+  return { common, added, removed };
+}

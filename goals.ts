@@ -5,62 +5,78 @@ import path from 'node:path';
 import { URI } from 'vscode-uri';
 import type { Source } from './language';
 import { snapshot } from './compiler';
-import { dependencies, sameSnapshot } from './workspace';
+import { project, sameSnapshot } from './workspace';
+import { trialIssues, type TrialIssue } from './trialIssues';
+import { toolchainIdentity, TrialSession } from './trialSession';
 
-type Goal = {
+export type Goal = {
   name: string;
   line: number;
+  missingSource?: boolean;
   claim: string;
   facts: string[];
   given: string[];
   hints: string[];
 };
+type Candidate = { file: string; text: string };
+type Report = { all: Goal[]; issues?: TrialIssue[] };
 type Result = {
+  issues?: TrialIssue[];
   status: string;
   goals: Goal[];
   lines?: number[];
+  unlocated?: number;
   reused?: boolean;
+  detached?: boolean;
+  crate?: string;
   timeline?: ReturnType<typeof timeline>;
 };
 
 function timeline(goals: Goal[]) {
   let previous: Set<string> | undefined;
-  return goals.slice().sort((a, b) => a.line - b.line).map(({ line, name, facts, given }) => {
+  return goals.slice().sort((a, b) => (a.line || Infinity) - (b.line || Infinity)).map(({ line, name, facts, given, missingSource }) => {
     const names = new Set(facts.map((fact) => fact.split(' : ', 1)[0]));
     const added = previous ? [...names].filter((key) => !previous!.has(key)) : [];
     const removed = previous ? [...previous].filter((key) => !names.has(key)) : [];
     previous = names;
-    return { line, name, facts: facts.length, given: given.length, added, removed };
+    return { line, name, ...(missingSource ? { missingSource } : {}), facts: facts.length, given: given.length, added, removed };
   });
 }
 
 export function readGoals(text: string, prefix: string, file: string) {
   const goals: Goal[] = [];
   let owner = false,
-    source = false;
+    source: boolean | undefined;
   let given: string[] = [];
   let current: Goal | undefined;
   for (const row of text.split('\n')) {
     const [kind, value, name, ...claim] = row.split('\t');
     if (kind === 'owner') {
       owner = value.split('`')[1] === prefix;
-      source = false;
+      source = undefined;
       given = [];
       current = undefined;
+    } else if (owner && kind === 'scope') {
+      current = undefined;
+      given = [];
     } else if (owner && kind === 'source') {
       current = undefined;
+      given = [];
       source = value.replace(/:\d+:\d+$/, '') === '/input/app/' + file;
-    } else if (source && kind === 'given') given.push(row.slice(6));
-    else if (source && kind === 'goal') {
+    } else if (owner && source !== false && kind === 'given') given.push(row.slice(6));
+    else if (owner && source !== false && (kind === 'goal' || kind === 'hand')) {
+      const manual = kind === 'hand';
       current = undefined;
-      if (!name || !claim.length || !/^[1-9]\d*$/.test(value)) continue;
+      if (!name || !claim.length || !/^(0|[1-9]\d*)$/.test(value) || !Number.isSafeInteger(+value))
+        continue;
       current = {
         name,
-        line: Number(value),
+        line: source && !manual ? Number(value) : 0,
+        ...(source ? {} : { missingSource: true }),
         claim: claim.join('\t'),
         facts: [],
-        hints: [],
-        given: [...given],
+        hints: manual ? [`by hand ${name}`] : [],
+        given: manual ? [] : [...given],
       };
       goals.push(current);
     } else if (kind === 'fact' && current) current.facts.push(row.slice(5));
@@ -70,17 +86,20 @@ export function readGoals(text: string, prefix: string, file: string) {
 }
 
 function inputs(root: string, files: Source[]) {
-  const meta = { crate: 'app' };
-  const data = dependencies(root, process.env.PROOFLINE_WORKSPACE, new Map(), meta);
+  const src = snapshot(root, files);
+  const meta = project(root, src);
+  const data = meta.deps;
   const deps = [...new Set([...data.keys()].map((k) => k.split('/')[1]))];
-  for (const [name, text] of snapshot(root, files)) data.set('app/' + name, text);
+  for (const [name, direct] of meta.graph)
+    data.set('graph/' + name, direct.map((dep) => dep + '\n').join(''));
+  for (const [name, text] of src) data.set('app/' + name, text);
   for (const file of files) {
     const uri = URI.parse(file.doc.uri);
     const name = path.relative(root, uri.fsPath);
     if (uri.scheme === 'file' && /^(proofs|specs|lemmas)\/.+\.antt$/.test(name))
       data.set('app/' + name, file.doc.getText().replaceAll('\r\n', '\n'));
   }
-  return { data, args: [meta.crate, ...deps] };
+  return { data, args: [meta.crate, ...deps], detached: meta.detached };
 }
 
 // Mirror collect_specs and generated --antt selection in tools/proof-trial.sh.
@@ -93,6 +112,8 @@ function generatedInputs(data: Map<string, string>) {
   }
   return selected;
 }
+
+const session = new TrialSession();
 
 async function run(
   toolchain: string,
@@ -112,12 +133,17 @@ async function run(
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, text);
     }
-    return await new Promise<Goal[]>((resolve, reject) => {
+    const collect = session.prepare(toolchain, data, args, dir);
+    return await new Promise<Report>((resolve, reject) => {
       const stop = () => child.kill();
       const child = execFile(
         path.join(__dirname, '../tools/run-proof-trial.sh'),
         [toolchain, dir, ...args],
-        { timeout: verify ? 300000 : 120000, maxBuffer: 8 * 1024 * 1024 },
+        {
+          timeout: verify ? 300000 : 120000,
+          maxBuffer: (collect ? 25 : 8) * 1024 * 1024,
+          env: { ...process.env, PROOFLINE_EXPORT: collect ? '1' : '0' },
+        },
         (error, stdout, stderr) => {
           signal.removeEventListener('abort', stop);
           if (signal.aborted) return reject(Error('Trial superseded'));
@@ -129,14 +155,16 @@ async function run(
                     (stderr.trim() || error?.message || 'Missing compiler evidence').slice(0, 800),
                 ),
               );
-            return resolve([]);
+            return resolve({ all: [] });
           }
+          if (collect && (!error || error.code === 1)) stdout = collect(stdout);
           const goals = readGoals(stdout, prefix, file);
-          if (error && (error.code !== 1 || !goals.length))
+          const issues = trialIssues(stderr, data);
+          if (error && (error.code !== 1 || (!goals.length && !issues.length)))
             return reject(
               Error('Trial failed · ' + (stderr.trim() || error.message).slice(0, 800)),
             );
-          resolve(goals);
+          resolve({ all: goals, issues });
         },
       );
       signal.addEventListener('abort', stop, { once: true });
@@ -146,17 +174,16 @@ async function run(
   }
 }
 
-function identity(root: string, toolchain: string, args: string[]) {
-  const reader = fs.statSync(path.join(toolchain, 'goal-reader'));
-  return JSON.stringify([root, toolchain, reader.ino, reader.mtimeMs, ...args]);
+function identity(root: string, toolchain: string, args: string[], detached: boolean) {
+  return JSON.stringify([root, toolchainIdentity(toolchain), detached, ...args]);
 }
 
 export class ProofGoals {
   private queue = Promise.resolve();
   private snapshot?: { id: string; data: Map<string, string>; controller: AbortController };
   private generated?: { id: string; data: Map<string, string> };
-  private completedGenerated = new WeakSet<Promise<Goal[]>>();
-  private cache = new Map<string, Promise<Goal[]>>();
+  private completedGenerated = new WeakSet<Promise<Report>>();
+  private cache = new Map<string, Promise<Report>>();
 
   // Each live panel follows only its latest function. Explicit callers stay subscribed.
   private waiting = new Map<string, Set<number | undefined>>();
@@ -180,6 +207,8 @@ export class ProofGoals {
     prefix: string,
     mode: 'generated' | 'remaining' | 'verify',
     panel?: number,
+    cachedOnly = false,
+    candidate?: Candidate,
   ) {
     const toolchain = process.env.PROOFLINE_TOOLCHAIN;
     if (
@@ -190,8 +219,8 @@ export class ProofGoals {
       this.invalidate();
       throw Error('Run tools/install-goals.sh and set PROOFLINE_TOOLCHAIN');
     }
-    const { data, args } = inputs(root, files);
-    const id = identity(root, toolchain, args);
+    const { data, args, detached } = inputs(root, files);
+    const id = identity(root, toolchain, args, detached);
     if (!this.snapshot || this.snapshot.id !== id || !sameSnapshot(this.snapshot.data, data)) {
       const selected = generatedInputs(data);
       this.invalidate(this.generated?.id === id && sameSnapshot(this.generated.data, selected));
@@ -200,12 +229,20 @@ export class ProofGoals {
     }
     if (!data.has('app/' + file)) throw Error('Open a Rattle file under src/');
     const snapshot = this.snapshot;
-    const trialData = mode === 'generated' ? this.generated!.data : snapshot.data;
+    let trialData = mode === 'generated' ? this.generated!.data : snapshot.data;
+    if (candidate) {
+      const key = 'app/' + candidate.file;
+      if (mode !== 'verify' || !key.startsWith('app/proofs/') || !snapshot.data.has(key))
+        throw Error('Expected a proof file in the current snapshot');
+      trialData = new Map(snapshot.data);
+      trialData.set(key, candidate.text.replaceAll('\r\n', '\n'));
+    }
     const key = JSON.stringify([file, prefix, mode]);
     if (panel !== undefined) {
       for (const subscribers of this.waiting.values()) subscribers.delete(panel);
     }
     let trial = mode === 'verify' ? undefined : this.cache.get(key);
+    if (cachedOnly && (!trial || !this.completedGenerated.has(trial))) return;
     const reused = !!trial;
     if (trial) {
       this.waiting.get(key)?.add(panel);
@@ -242,26 +279,28 @@ export class ProofGoals {
       this.cache.delete(oldest);
       this.waiting.delete(oldest);
     }
-    const all = await trial;
+    const report = await trial;
     if (snapshot !== this.snapshot) throw Error('Trial superseded');
     const latest = inputs(root, files);
     if (
       !sameSnapshot(snapshot.data, latest.data) ||
-      id !== identity(root, toolchain, latest.args)
+      id !== identity(root, toolchain, latest.args, latest.detached)
     ) {
       this.invalidate();
       throw Error('Trial inputs changed, retry');
     }
     if (mode === 'generated') this.completedGenerated.add(trial);
-    return { all, reused };
+    return { ...report, reused, detached, crate: args[0] };
   }
 
-  async verify(root: string, files: Source[], file: string) {
+  async verify(root: string, files: Source[], file: string, candidate?: Candidate) {
     try {
-      await this.execute(root, files, file, 'crate', 'verify');
+      const result = await this.execute(root, files, file, 'crate', 'verify', undefined, false, candidate);
       return {
         status:
-          'Crate theorem checked for compiler-selected obligations under dependency contracts · no executable verdict',
+          'Crate theorem checked for compiler-selected obligations under dependency contracts · no executable verdict' +
+          (result?.detached ? ' · detached snapshot, BUILD not used' : ''),
+        detached: result?.detached,
         verified: true,
       };
     } catch (error) {
@@ -275,29 +314,43 @@ export class ProofGoals {
     file: string,
     prefix: string,
     remaining: boolean,
-    line: number,
+    line: number | string,
     panel?: number,
+    cachedOnly = false,
   ): Promise<Result> {
     try {
-      const { all, reused } = await this.execute(
+      const response = await this.execute(
         root,
         files,
         file,
         prefix,
         remaining ? 'remaining' : 'generated',
         panel,
+        cachedOnly,
       );
-      const goals = all.filter((g) => g.line === line);
+      if (!response) return { status: 'Run :RattleGoals to load the proof context', goals: [] };
+      const { all, reused, issues } = response;
+      const unlocated = all.filter((g) => !g.line);
+      const goals = typeof line === 'number'
+        ? [...all.filter((g) => g.line === line && g.line > 0), ...unlocated]
+        : all.filter((g) => g.name === line && !g.missingSource);
+      if (typeof line === 'string' && goals.length > 1)
+        return { status: 'Ambiguous answer · multiple goals with this name', goals: [] };
+      const where = typeof line === 'number' ? 'line ' + line : 'answer ' + line;
       return {
         status:
-          (goals.length ? 'Compiler trial' : 'No goals reported') +
-          ' · line ' +
-          line +
-          ' · no proof verdict',
+          (issues?.length ? 'Trial diagnostics' : goals.length ? 'Compiler trial' : 'No goals reported') +
+          ' · ' + where +
+          ' · no proof verdict' +
+          (response.detached ? ' · detached snapshot, BUILD not used' : ''),
         goals,
+        detached: response.detached,
+        crate: response.crate,
+        issues,
         reused,
+        unlocated: unlocated.length,
         timeline: timeline(all),
-        lines: [...new Set(all.map((g) => g.line))].sort((a, b) => a - b),
+        lines: [...new Set(all.map((g) => g.line).filter(Boolean))].sort((a, b) => a - b),
       };
     } catch (error) {
       return { status: String(error), goals: [] };

@@ -1,5 +1,6 @@
 import type { Source, Token, Hit } from './language';
 import type {
+  Diagnostic,
   Position,
   ReferenceParams,
   TextDocumentPositionParams,
@@ -11,11 +12,14 @@ import path from 'node:path';
 import { URI } from 'vscode-uri';
 import { createConnection, TextDocuments, TextDocumentSyncKind } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
-import { Compiler, byteRange, compilerDiagnostics, snapshot } from './compiler';
-import { dependencies, sameSnapshot } from './workspace';
+import { Compiler, byteRange, compilerDiagnostics, driverProject, sameProject, snapshot } from './compiler';
+import { project } from './workspace';
 import * as navigation from './navigation';
 import { scan, complete, docs } from './language';
 
+import { compareTerms } from './engine/host';
+import { Workbench } from './workbench';
+import { proofTree } from './proofTree';
 import { proofRefs } from './proofRefs';
 import { proofSearch, termDefinitions } from './proofSearch';
 import { ProofGoals } from './goals';
@@ -47,37 +51,48 @@ connection.onInitialize((params) => {
 
 type CheckedCrate = {
   graph: navigation.Graph;
-  deps: Map<string, string>;
-  locations: Map<string, string>;
+  target: ReturnType<typeof driverProject>;
   rows: string[];
   input: Map<string, string>;
 };
 let crate: CheckedCrate | undefined;
-const checked = new Set<string>();
-function clearChecks() {
+const checked = new Map<string, Diagnostic[]>();
+const proofDiagnostics = new Map<string, Diagnostic[]>();
+
+function publish(uri: string) {
+  const source = opened.get(uri);
+  if (!source || companion) return;
+  connection.sendDiagnostics({
+    uri,
+    version: source.doc.version,
+    diagnostics: [...source.diagnostics, ...(checked.get(uri) ?? []), ...(proofDiagnostics.get(uri) ?? [])],
+  });
+}
+
+function clearChecks(includeProof = true) {
   crate = undefined;
-  for (const uri of checked) {
-    const source = opened.get(uri);
-    if (source)
-      connection.sendDiagnostics({
-        uri,
-        version: source.doc.version,
-        diagnostics: source.diagnostics,
-      });
-  }
+  const dirty = new Set([...checked.keys(), ...(includeProof ? proofDiagnostics.keys() : [])]);
   checked.clear();
+  if (includeProof) proofDiagnostics.clear();
+  dirty.forEach(publish);
+}
+
+function publishTrial(base: string, issues: { file: string; diagnostic: Diagnostic }[]) {
+  for (const uri of opened.keys()) {
+    const name = path.relative(base, URI.parse(uri).fsPath);
+    const messages = issues.filter((issue) => issue.file === name).map((issue) => issue.diagnostic);
+    if (JSON.stringify(proofDiagnostics.get(uri) ?? []) === JSON.stringify(messages)) continue;
+    if (messages.length) proofDiagnostics.set(uri, messages);
+    else proofDiagnostics.delete(uri);
+    publish(uri);
+  }
 }
 documents.onDidChangeContent(({ document }) => {
   if (opened.has(document.uri)) trials.invalidate(true);
   clearChecks();
   const file = scan(document);
   opened.set(document.uri, file);
-  if (!companion)
-    connection.sendDiagnostics({
-      uri: document.uri,
-      version: document.version,
-      diagnostics: file.diagnostics,
-    });
+  publish(document.uri);
 });
 documents.onDidClose(({ document }) => {
   trials.invalidate(true);
@@ -98,31 +113,39 @@ function* sources(dir: string, depth = 0, strict = false): Generator<string> {
   for (const entry of entries) {
     const name = path.join(dir, entry.name);
     const inTree = depth > 0 || ['src', 'proofs', 'specs', 'lemmas'].includes(entry.name);
-    if (strict && inTree && (entry.isSymbolicLink() || (entry.isDirectory() && depth >= 12)))
+    if (strict && inTree && (entry.isSymbolicLink() || entry.name.endsWith('.rs') ||
+        (entry.isDirectory() && (depth >= 12 || entry.name.startsWith('.')))))
       throw Error('Unsupported proof input path ' + name);
     if (entry.isDirectory() && depth < 12 && !entry.name.startsWith('.') && inTree) {
-      if (
-        !fs.existsSync(path.join(name, 'BUILD.bazel')) &&
-        !fs.existsSync(path.join(name, 'antt-project.json'))
-      )
-        yield* sources(name, depth + 1, strict);
+      if (['BUILD', 'BUILD.bazel', 'antt-project.json'].some((marker) => fs.existsSync(path.join(name, marker)))) {
+        if (strict) throw Error('Nested package under active crate: ' + name);
+        continue;
+      }
+      yield* sources(name, depth + 1, strict);
     } else if (entry.isFile() && /\.(rt|antt)$/.test(name)) yield name;
   }
 }
 
 function* files(current?: Source, strict = false) {
-  if (current) yield current;
-  for (const f of opened.values()) if (f !== current) yield f;
-  if (!root || companion || root === path.parse(root).root) return;
   let budget = 4 * 1024 * 1024,
     count = 0;
+  if (current) yield current;
+  for (const f of opened.values()) {
+    if (strict) {
+      const size = Buffer.byteLength(f.doc.getText());
+      if (++count > 300 || size > 512 * 1024 || (budget -= size) < 0)
+        throw Error('Open inputs exceed the trial snapshot limit');
+    }
+    if (f !== current) yield f;
+  }
+  if (!root || companion || root === path.parse(root).root) return;
   for (const name of sources(root, 0, strict)) {
+    const uri = URI.file(name).toString();
+    if (opened.has(uri)) continue;
     if (++count > 300) {
       if (strict) throw Error('Crate exceeds the 300 file limit');
       return;
     }
-    const uri = URI.file(name).toString();
-    if (opened.has(uri)) continue;
     try {
       const { mtimeMs, size } = fs.statSync(name);
       if (size > 512 * 1024 || size > budget) {
@@ -131,10 +154,14 @@ function* files(current?: Source, strict = false) {
       }
       budget -= size;
       const stamp = mtimeMs + ':' + size;
-      if (disk.get(uri)?.stamp !== stamp) {
-        const lang = name.endsWith('.rt') ? 'rattle' : 'antt';
-        const doc = TextDocument.create(uri, lang, 0, fs.readFileSync(name, 'utf8'));
-        disk.set(uri, { stamp, file: scan(doc) });
+      const old = disk.get(uri);
+      if (strict || old?.stamp !== stamp) {
+        const text = fs.readFileSync(name, 'utf8');
+        if (old && old.file.doc.getText() === text) old.stamp = stamp;
+        else {
+          const lang = name.endsWith('.rt') ? 'rattle' : 'antt';
+          disk.set(uri, { stamp, file: scan(TextDocument.create(uri, lang, 0, text)) });
+        }
       }
       yield disk.get(uri)!.file;
     } catch (error) {
@@ -178,6 +205,7 @@ function graph(file: Source, strict = false) {
 
 const executable = process.env.PROOFLINE_DRIVER;
 const compiler = executable && path.isAbsolute(executable) ? new Compiler(executable) : undefined;
+const bench = new Workbench(trials, compiler);
 connection.onShutdown(() => {
   trials.invalidate();
   compiler?.stop();
@@ -192,40 +220,35 @@ connection.onRequest(
       ? 'Linux compiler configured · explicit checks'
       : 'portable only · set PROOFLINE_DRIVER to an absolute executable path for compiler checks';
     if (p.action === 'status' || !root || companion || !compiler) return status;
-    const before = graph(file);
+    const before = graph(file, true);
     const input = snapshot(root, before.files);
     const name = path.relative(root, URI.parse(file.doc.uri).fsPath);
     const source = input.get(name);
     if (source === undefined) return 'Open a Rattle file under src/';
     try {
-      const locations = new Map<string, string>();
-      const deps = dependencies(root, process.env.PROOFLINE_WORKSPACE, locations);
-      const rows = await compiler.check(input, deps);
+      const target = driverProject(root, input);
+      const rows = await compiler.check(input, target);
       if (
         opened.get(file.doc.uri) !== file ||
-        graph(file) !== before ||
-        !sameSnapshot(deps, dependencies(root))
+        graph(file, true) !== before ||
+        !sameProject(target, driverProject(root, input))
       )
         return 'Source changed · retry';
       const outcome = rows.pop();
-      clearChecks();
+      clearChecks(false);
       if (outcome === 'failed') {
-        for (const [uri, current] of opened) {
+        for (const uri of opened.keys()) {
           const pathName = path.relative(root, URI.parse(uri).fsPath);
           const text = input.get(pathName);
           if (text === undefined) continue;
           const messages = compilerDiagnostics(rows, pathName, text);
           if (!messages.length) continue;
-          checked.add(uri);
-          connection.sendDiagnostics({
-            uri,
-            version: current.doc.version,
-            diagnostics: [...current.diagnostics, ...messages],
-          });
+          checked.set(uri, messages);
+          publish(uri);
         }
       }
       if (outcome !== 'ok') return [outcome, ...rows].join('\n');
-      crate = { graph: before, deps, locations, rows, input };
+      crate = { graph: before, target, rows, input };
       if (p.action === 'check')
         return (
           'Compiler check passed · ' +
@@ -313,55 +336,88 @@ connection.onRequest('proofline/verify', async (p: { textDocument: TextDocumentI
 });
 
 connection.onRequest(
+  'proofline/try',
+  async (p: TextDocumentPositionParams & { term: string }) => {
+    const file = active(p);
+    const { doc } = file;
+    if (!root || companion || file.rt) return { status: 'Open an AnTT proof in a Rattle crate' };
+    if (!p.term.trim() || p.term.length > 8192 || /[\r\n\0]/.test(p.term))
+      return { status: 'Enter one proof expression on a single line' };
+    const at = doc.offsetAt(p.position);
+    const holes = proofDiagnostics.get(doc.uri)?.filter(({ code, range }) =>
+      code === 'hole' && doc.offsetAt(range.start) <= at && at < doc.offsetAt(range.end));
+    if (holes?.length !== 1) return { status: 'Run :RattleGoals! and place the cursor on a reported hole' };
+    const { range } = holes[0];
+    const original = doc.getText(range);
+    if (!/^\?[\p{L}\p{M}\p{N}_'?-]*$/u.test(original))
+      return { status: 'Expected a single named hole' };
+    const before = graph(file, true);
+    const proof = path.relative(root, URI.parse(doc.uri).fsPath);
+    const text = doc.getText();
+    const input = text.slice(0, doc.offsetAt(range.start)) + p.term + text.slice(doc.offsetAt(range.end));
+    const result = await trials.verify(root, before.files, proof, { file: proof, text: input });
+    if (opened.get(doc.uri) !== file || graph(file, true) !== before)
+      return { status: 'Sources changed, retry' };
+    return {
+      status: 'Temporary proof candidate · ' + result.status,
+      edit: result.verified ? { range, newText: p.term } : undefined,
+    };
+  },
+);
+
+connection.onRequest(
   'proofline/goals',
   async (p: TextDocumentPositionParams & { remaining?: boolean; panel?: number }) => {
     const file = active(p);
-    if (!root || companion || !file.rt) return { status: 'Open a Rattle crate', goals: [] };
+    if (!root || companion) return { status: 'Open a Rattle crate', goals: [] };
     const before = graph(file, true);
-    const owner = navigation.focus(before, file, file.doc.offsetAt(p.position));
-    if (!owner) return { status: 'Place the cursor inside a function', goals: [] };
-    const prefix = before.keys[before.functions.indexOf(owner)];
-    const name = path.relative(root, URI.parse(file.doc.uri).fsPath);
-    const result = await trials.query(
-      root,
-      before.files,
-      name,
-      prefix,
-      p.remaining === true,
-      p.position.line + 1,
+    const result = await bench.query(root, before, file, p.position, p.remaining === true,
       Number.isSafeInteger(p.panel) ? p.panel : undefined,
-    );
+      () => opened.get(file.doc.uri) === file && graph(file, true) === before);
     if (opened.get(file.doc.uri) !== file || graph(file, true) !== before)
       return { status: 'Sources changed, retry', goals: [] };
-    const preferred = navigation.operationAt(
-      owner,
-      file.doc.offsetAt(p.position),
-      result.goals.map((g) => g.name),
-    );
-    const scope = {
-      start: file.doc.positionAt(owner.fn.at),
-      end: file.doc.positionAt(owner.fn.until + 1),
-    };
-    return { ...result, preferred, scope, revision };
+    if (p.remaining && 'issues' in result && result.issues) publishTrial(root, result.issues);
+    return { ...result, revision };
   },
 );
+
+connection.onRequest('proofline/pair', async (p: TextDocumentPositionParams) => {
+  const file = active(p);
+  if (!root || companion) return { status: 'Open a Rattle crate' };
+  const before = graph(file, true);
+  const result = await bench.pair(root, before, file, p.position,
+    () => opened.get(file.doc.uri) === file && graph(file, true) === before);
+  if (opened.get(file.doc.uri) !== file || graph(file, true) !== before)
+    return { status: 'Sources changed, retry' };
+  return result;
+});
+
+type Terms = { facts: string[]; given: string[] };
+connection.onRequest('proofline/compare', (p: { base: Terms; selected: Terms }) => ({
+  facts: compareTerms(p.base.facts, p.selected.facts),
+  given: compareTerms(p.base.given, p.selected.given),
+}));
 
 connection.onRequest(
   'proofline/explore',
   (p: TextDocumentPositionParams & {
     revision: number;
-    action: 'references' | 'search' | 'definition';
+    action: 'references' | 'search' | 'definition' | 'tree';
     name: string;
     claim: string;
     query?: string;
   }) => {
     const file = active(p);
-    if (!root || companion || !file.rt) return { items: [] };
+    if (!root || companion) return { items: [] };
     const current = graph(file, true);
     if (revision !== p.revision) return { items: [], status: 'Sources changed, refresh goals' };
     const owner = navigation.focus(current, file, file.doc.offsetAt(p.position));
     if (!owner) return { items: [] };
     switch (p.action) {
+      case 'tree': {
+        const target = project(root, snapshot(root, current.files));
+        return { items: proofTree(current, owner, p.name, target.detached ? undefined : target.crate) };
+      }
       case 'references':
         return { items: proofRefs(current, owner, p.name) };
       case 'search':
@@ -415,15 +471,32 @@ connection.onWorkspaceSymbol(({ query }) => {
   }
   return result;
 });
-connection.onCompletion((p) => {
+async function projections(file: Source, position: Position) {
+  if (!root || companion || file.rt || !file.doc.uri.includes('/proofs/')) return;
+  try {
+    const before = graph(file, true);
+    const items = await bench.projections(root, before, file, position);
+    return opened.get(file.doc.uri) === file && graph(file, true) === before ? items : [];
+  } catch {
+    return;
+  }
+}
+connection.onCompletion(async (p) => {
   const file = active(p);
+  const fields = await projections(file, p.position);
+  if (fields) return fields;
   return complete(file, file.doc.offsetAt(p.position), symbols(file));
 });
 function typedCall(file: Source, token: Token) {
   if (!file.rt || !crate || !root || file.inProof(token.at)) return;
   if (!/^\s*(?:\(|::\s*<)/.test(file.text.slice(token.at + token.name.length))) return;
   const name = path.relative(root, URI.parse(file.doc.uri).fsPath);
-  if (!crate.input.has(name) || graph(file) !== crate.graph) return;
+  if (!crate.input.has(name)) return;
+  try {
+    if (graph(file, true) !== crate.graph || !sameProject(crate.target, driverProject(root, crate.input))) return;
+  } catch {
+    return;
+  }
   const offset = Buffer.byteLength(file.doc.getText().slice(0, token.at).replaceAll('\r\n', '\n'));
   const spellings = new Set([token.name]);
   for (const use of file.uses.get(token.name) ?? []) {
@@ -446,16 +519,9 @@ function typedCall(file: Source, token: Token) {
   );
   if (matches.length !== 1) return { target };
   const [, dest, start, length] = matches[0].split('\t');
-  const source = crate.input.get(dest) ?? crate.deps.get(dest);
-  const external = crate.locations.get(dest);
+  const source = crate.input.get(dest) ?? crate.target.deps.get(dest);
+  const external = crate.target.locations.get(dest);
   if (source === undefined) return { target };
-  if (external) {
-    try {
-      if (!sameSnapshot(crate.deps, dependencies(root))) return;
-    } catch {
-      return;
-    }
-  }
   const range = byteRange(source, Number(start), Number(start) + Number(length));
   const uri = URI.file(external ?? path.join(root, dest)).toString();
   return { target, location: { uri, range } };
@@ -469,10 +535,18 @@ connection.onDefinition((p) => {
   const targets = origin(file, t);
   return targets.length ? targets : resolve(file, t).map(location);
 });
-connection.onHover((p) => {
+connection.onHover(async (p) => {
   const file = active(p),
     t = word(file, p.position);
   if (!t) return null;
+  const fields = await projections(file, t.range.end);
+  if (fields) {
+    const field = fields.find((item) => item.label === t.name);
+    return field ? {
+      contents: { kind: 'plaintext', value: 'Rattle generated assumption · ' + field.label + ' : ' + field.detail },
+      range: t.range,
+    } : null;
+  }
   const call = typedCall(file, t);
   if (call)
     return {

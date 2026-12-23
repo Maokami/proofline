@@ -8,7 +8,7 @@ Ship the cross-language resolver as [Rattle source](../engine/src/main.rt) and a
 
 1. The host masks comments and literals, pairs delimiters and collects functions from the crate and unsaved buffers. In vec/app it sends the path `impl Node::sum` to the Rattle program.
 2. Rattle normalizes that path to `impl-Node-sum`. The host passes proof signatures and potential owner prefixes, preserving duplicate sites. Rattle matches whole suffixes, including `-needs`, `-given`, helper requirements and named goals. It folds matching candidates with `decide`. Zero means absent, 255 ambiguous. Only a unique result creates an owner edge.
-3. Inside that proof, Rattle classifies `overflow_add-total` as an addition to `total`. The host searches the associated function for a single matching compound assignment. Two matching statements give no inferred jump. Invariant lookup similarly scopes fields to the associated given record. Proof fields are recognized from simple lambda assignments.
+3. Inside that proof, Rattle classifies `overflow_add-total` as an addition to `total`. The host searches the associated function for a single matching compound assignment. Two matching statements give no inferred jump. Invariant lookup similarly scopes fields to the associated given record. The source index recognizes simple answer records and unique named answers. With a matching compiler session, the workbench also distinguishes repeated operations by typed range.
 4. Standard definition and hover expose inferred origins. The custom requests `proofline/related` and `proofline/impact` take TextDocumentPositionParams and return Location arrays extended with `kind` and `label`. The latter follows direct references into Rattle contracts and lists the corresponding proof candidates. It does not traverse a call graph.
 
 The [host](../engine/host.ts) exposes byte streams for batches of tab-separated names and a few runtime operations. The guest has no workspace handle. The host invalidates its graph when a scanned document changes. The source index is bounded and lexical. Missing files, different compiler naming rules and shadowing can all affect results.
@@ -36,25 +36,25 @@ The [build script](../tools/build-engine.sh) pins the [Rattle revision](https://
 
 ## Compiler session
 
-Use the driver from the [matching preview](https://github.com/Maokami/proofline/releases/tag/v0.4.0). The following commands use GitHub CLI from the Proofline checkout. Stop if the checksum fails.
+Use the driver from the [matching preview](https://github.com/Maokami/proofline/releases/tag/v0.5.0). The following commands use GitHub CLI from the Proofline checkout. Stop if the checksum fails.
 
 ```sh
 (
   set -e
-  dest="$HOME/.local/share/rattle-lsp/drivers/v0.4.0"
+  dest="$HOME/.local/share/rattle-lsp/drivers/v0.5.0"
   mkdir -p "$dest"
   cd "$dest"
-  gh release download v0.4.0 --repo Maokami/proofline \
-    --pattern proofline-driver-v0.4.0-linux-amd64.tar.gz --pattern SHA256SUMS
+  gh release download v0.5.0 --repo Maokami/proofline \
+    --pattern proofline-driver-v0.5.0-linux-amd64.tar.gz --pattern SHA256SUMS
   shasum -a 256 -c SHA256SUMS
-  tar -xzf proofline-driver-v0.4.0-linux-amd64.tar.gz
+  tar -xzf proofline-driver-v0.5.0-linux-amd64.tar.gz
 )
 ```
 
 On Linux x86-64 set these variables before starting Neovim. On macOS follow [the Docker steps](#mac-with-docker) instead. Neither setup installs the separate [goal toolchain](../README.md#compiler-goals).
 
 ```sh
-export PROOFLINE_DRIVER="$HOME/.local/share/rattle-lsp/drivers/v0.4.0/proofline-driver"
+export PROOFLINE_DRIVER="$HOME/.local/share/rattle-lsp/drivers/v0.5.0/proofline-driver"
 export PROOFLINE_STDLIB="$(dirname "$PROOFLINE_DRIVER")/stdlib"
 ```
 
@@ -78,9 +78,9 @@ For a small source dependency, use an executable wrapper such as the following. 
 exec /absolute/path/proofline-driver helper=/absolute/path/helper/src/lib.rt
 ```
 
-The active crate is named `app`. All listed dependencies are visible to it. A concrete implementation witness selects the explicitly implemented method when available. Generic and dynamic calls retain the trait declaration. Indirect calls, full nested expansion mapping, build features and generated sources remain outside this adapter.
+In a standalone wrapper the default crate name is `app` and every dependency passed this way is visible. With a configured workspace the host passes the BUILD crate name and a direct dependency list for each target. The Rattle driver selects both interfaces and layouts along those edges. Changing a direct edge invalidates the session even if all source files are byte-identical. Avoid combining wrapper dependencies with a workspace. A concrete implementation witness selects the explicitly implemented method when available. Generic and dynamic calls retain the trait declaration. Indirect calls, full nested expansion mapping, build features and generated sources remain outside this adapter.
 
-Set `PROOFLINE_WORKSPACE` to a trusted absolute Bazel workspace root to load dependencies from disk. For the vec demo use `export PROOFLINE_WORKSPACE="$HOME/projects/rattle/rattle"`. The host recognizes simple literal double-quoted local labels in one active rattle_library, rattle_binary or program_test rule. It never evaluates Starlark. Dependencies are loaded in build order with a 64-crate, 500-file and 8 MiB budget. Dependency edits take effect on disk at the next explicit check. In-tree source symlinks are allowed. The server sends only selected sources and the open crate snapshot to the driver. The runtime standard interfaces must match compiler ID `178810e5606b0129` from the pinned release.
+Set `PROOFLINE_WORKSPACE` to a trusted absolute Bazel workspace root to load dependencies from disk. For the vec demo use `export PROOFLINE_WORKSPACE="$HOME/projects/rattle/rattle"`. The host recognizes simple literal double-quoted local labels in one active rattle_library, rattle_binary or program_test rule. It never evaluates Starlark. Dependencies are loaded in build order with a 64-crate, 500-file and 8 MiB budget. Dependency edits take effect on disk at the next explicit check. A dependency file may resolve through a symlink inside the workspace. The active crate rejects symlinks, nested packages and ambiguous roots. See the [supported BUILD subset](trial-dependencies.md#supported-build-inputs). The server sends only selected sources and the open crate snapshot to the driver. The runtime standard interfaces must match compiler ID `178810e5606b0129` from the pinned release.
 
 ### Mac with Docker
 
@@ -88,7 +88,7 @@ Extract the driver as above or adjust the path for your own build. With a runnin
 
 ```sh
 docker pull --platform linux/amd64 debian:bookworm-slim
-export PROOFLINE_LINUX_BINARY="$HOME/.local/share/rattle-lsp/drivers/v0.4.0/proofline-driver"
+export PROOFLINE_LINUX_BINARY="$HOME/.local/share/rattle-lsp/drivers/v0.5.0/proofline-driver"
 chmod +x "$PROOFLINE_LINUX_BINARY"
 export PROOFLINE_DRIVER="$PWD/tools/driver-docker.sh"
 ```
@@ -103,13 +103,19 @@ The TypeScript index builds edges from source positions and import paths. The Ra
 
 The Infoview keeps several kinds of evidence separate.
 
-- Source ranges come from the masked lexical index. During a trial the gutter shows the selected function's range while its request is outstanding. The compiler emits goal lines, without operation columns. Matching a unique call or compound assignment to a reported goal name affects presentation only. The user can inspect every goal on the line.
-- The [reader](../goal-reader/src/main.rt) reconstructs facts from the compiler's deltas. Its total withdrawal function implements an [AnTT stable filter](../goal-reader/specs/Lib.antt) with a [loop invariant](../goal-reader/proofs/Invariants.antt). The contracts cover removing a list of names and replacing a fact after decoding. The spec proves that removing one name twice is idempotent and that two consecutive updates to one name keep only the latest value. Parsing, label extraction, multi-name splitting, counterexample interpretation and I/O remain outside that contract.
-- Trials run in a serialized queue with an eight-entry cache keyed by file, owner and mode for the current inputs. Snapshot changes invalidate queued and running trials. Generated trials omit ordinary app proof answers from both the directory and cache key. Only completed generated trials may survive an edit, after comparing the remaining inputs and toolchain identity. The Invariants and Impls files and subtrees stay in the key. Remaining-goal trials include answers. Explicit verification bypasses the cache. When a panel moves to another function, a queued trial can be skipped unless another panel or explicit caller still needs it. A cold request still builds dependency interfaces and contracts. The contracts step uses only the pinned standard library names from the toolchain, following upstream `bazel/proofs.bzl`. Workspace names cannot shadow these libraries. A trial may omit callees and never produces a success bar.
+- The portable index supplies inferred links and function ranges. The [Rattle driver](../driver/src/main.rt) reads the typed body, solves borrows and asks the upstream derivation for named compute, call and loop steps. It maps expansion sites back to source where possible. [The host](../operations.ts) accepts a step only when source path, function header, unique goal name, reported line and a valid UTF-8 range agree. It converts spans to UTF-16, chooses the innermost operation at the cursor, and finds a return position that selects that same operation. Unmatched, unnamed, closure, coroutine and ambiguous steps may have only a line or no position. A count is the number reported for that step in this trial.
+- The [reader](../goal-reader/src/main.rt) reconstructs facts from the compiler's deltas. Its total withdrawal function implements an [AnTT stable filter](../goal-reader/specs/Lib.antt) with a [loop invariant](../goal-reader/proofs/Invariants.antt). The contracts cover removing a list of names and replacing a fact after decoding. The spec proves that removing one name twice is idempotent and that two consecutive updates to one name keep only the latest value. The `step` contract and AnTT replay lemmas also cover owner isolation, latest replacement, withdrawals and the counterexample continuation state. Parsing, label extraction, multi-name splitting, counterexample interpretation and I/O remain outside those contracts. Protocol v2 retains goals without source lines and manual Entry obligations. Missing-source reports cannot supply automatic links.
+- Trials run in a serialized queue with an eight-entry cache keyed by file, owner and mode for the current inputs. Snapshot changes invalidate queued and running trials. Generated trials omit ordinary app proof answers from both the directory and cache key. Only completed generated trials may survive an edit, after comparing the remaining inputs and toolchain identity. The Invariants and Impls files and subtrees stay in the key. Remaining-goal trials include answers. Explicit verification bypasses the cache. When a panel moves to another function, a queued trial can be skipped unless another panel or explicit caller still needs it. A cold request builds dependency interfaces and contracts. Later trials can reuse one [bounded bundle](trial-dependencies.md) across active-crate edits. Each theorem process runs in a separate sandbox. The contracts step uses only the pinned standard library names from the toolchain, following upstream `bazel/proofs.bzl`. Workspace names cannot shadow these libraries. A trial may omit callees and never produces a success bar.
 - Verification runs the pinned theorem step without trial or function filters and requires a fresh nonempty theorem file. The output is temporary. The result is conditional on the supplied contracts, standard artifacts and compiler selection. It does not verify the dependencies, every source line or the final executable. Editor changes clear the bars. Changes outside Neovim are checked on the next request.
 
 ### Goal exploration
 
-`proofline/goals` returns the current line, a compact list of obligations in source order and a graph revision. The timeline compares fact names between adjacent entries. The panel compares full text with multiplicity for two goals in one response. Neither order implies runtime control flow.
+`proofline/goals` returns the current line, a compact list of obligations in source order and a graph revision. The timeline compares fact names between adjacent entries. The panel compares full text with multiplicity for two goals in one response. The TypeScript host groups equal strings and preserves display order. The Rattle Wasm engine splits each pair of multiplicities. The native `diff_counts` contract and [AnTT uniqueness lemma](../engine/specs/Lib.antt) constrain common, added and removed counts. The host checks conservation and exclusivity. Those proofs do not cover how the host groups strings, or native-to-Wasm equivalence. Neither order implies runtime control flow.
 
-`proofline/explore` checks the revision before looking up source references, declaration names or search candidates. Local fact inspection uses the trial text. Source references need a unique matching record field in the resolved owner. Search scores shared words in current-crate declarations and prioritizes exact names for explicit queries. These operations never promote a trial to a proof verdict.
+`proofline/explore` checks the revision before looking up source references, declaration names or search candidates. Local fact inspection uses the trial text. Source references need a unique matching record field or named answer in the resolved owner. The dependency tree follows written references, limits recursion and labels ambiguity and cycles. It does not reconstruct a kernel proof term. Search ranks current-crate declarations and matches a bounded fragment of written types, without normalization or unification. These operations never promote a trial to a proof verdict.
+
+## Proof editing
+
+`proofline/pair` opens an existing answer or the corresponding source location. Within a created pair, the inactive window follows matching goals in the same file. Pinning freezes updates. Completion and hover for an answer binder use a completed, matching generated trial only. They never start Docker on their own. Nested record projections come from the goal's reconstructed facts. Ambiguous fields and possible shadowing suppress suggestions.
+
+`proofline/goals` in remaining mode can publish a checker diagnostic when the path, line excerpt and Unicode marker agree with the submitted snapshot. `proofline/try` requires exactly one reported hole under the cursor. It overlays one candidate on an in-memory copy and runs a fresh crate theorem check. It shares no proof verdict with the original buffer. Success permits one optional editor change. A renamed buffer, stale request, detached client or changed cursor discards the edit. A new verification of the edited crate is still explicit.

@@ -21,6 +21,7 @@ type Answer = {
   loc: Location;
   fields: Site[];
   owner?: Owner;
+  ownerKey?: string;
   kind?: number;
 };
 export type Graph = ReturnType<typeof index>;
@@ -103,7 +104,9 @@ function declarations(file: Source) {
   }
   for (const item of items) {
     const next = file.symbols.find((s) => file.doc.offsetAt(s.selectionRange.start) > item.at);
-    item.until = next ? file.doc.offsetAt(next.selectionRange.start) : file.text.length;
+    item.until = next
+      ? file.doc.offsetAt({ line: next.selectionRange.start.line, character: 0 })
+      : file.text.length;
 
     const section = file.text.slice(item.at, item.until);
     for (const m of section.matchAll(/(?:^|\{|;)\s*([\w-]+)\s*=\s*λ/gm)) {
@@ -133,6 +136,7 @@ export function index(files: Source[]) {
     if (!name) return;
     item.owner = byKey.get(name);
     item.kind = kind;
+    item.ownerKey = name;
     item.owner?.answers.push(item);
   });
   return { functions, keys, byKey, items, files };

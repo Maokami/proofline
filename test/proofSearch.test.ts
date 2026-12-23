@@ -46,3 +46,32 @@ test('exact term lookup keeps ambiguous locations and follows a replaced graph',
   assert.deepEqual(termDefinitions(index([b]), 'α-next').map((m) => m.uri), [b.doc.uri]);
   assert.equal(proofSearch(graph, '', 'α-next').length, 2);
 });
+
+test('type and conclusion patterns respect nested application, repeated terms and arrow structure', () => {
+  const graph = index([
+    file(
+      'specs/Shapes.antt',
+      [
+        'pub inside : (A → B) → List A',
+        'pub outside : A → B → List A',
+        'pub same : (n : ℕ) → f (g n) ≡ f (g n)',
+        'pub diff : (n : ℕ) → f (g n) ≡ f (g m)',
+        'pub bound : {a : ℕ} → 0 < a → a < 256',
+        'pub inverted : {a : ℕ} → a < 256 → 0 < a',
+        'pub misleading : Type',
+        'misleading = x < 256',
+      ].join('\n'),
+    ),
+  ]);
+  const names = (q: string) => proofSearch(graph, '', q).map((x) => x.label);
+  assert.deepEqual(names('type: (A → B) → List _'), ['inside']);
+  assert.deepEqual(names('type: A → B → List A'), ['outside']);
+  assert.deepEqual(names('conclusion: ?x ≡ ?x'), ['same']);
+  assert.deepEqual(names('conclusion: f _ ≡ f _'), ['diff', 'same']);
+  assert.deepEqual(names('conclusion: _ < 256'), ['bound']);
+  assert.deepEqual(names('type: (A →'), []);
+  assert.deepEqual(names('type:'), []);
+  const candidates = proofSearch(graph, '⟦n < 256⟧ where n = args.n');
+  assert.equal(candidates[0].label, 'bound');
+  assert.match(candidates[0].detail, /Source shared operand/);
+});

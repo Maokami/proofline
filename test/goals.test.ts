@@ -68,14 +68,14 @@ test('reuse one trial across lines, share pending requests and evict least recen
   const calls: string[] = [];
   const service = new ProofGoals(async (_, __, args) => {
     calls.push(args[1] + '/' + args[2]);
-    return [12, 4, 12].map((line, i) => ({
+    return { all: [12, 4, 12].map((line, i) => ({
       line,
       name: 'x' + i,
       claim: 'y',
       hints: [],
       given: ['given'],
       facts: ['a : T', 'b : T'].slice(0, i),
-    }));
+    })) };
   });
   const query = (prefix: string, line = 1, remaining = false) =>
     service.query('/project', sources(), file, prefix, remaining, line);
@@ -108,7 +108,7 @@ test('discard stale active and queued results on snapshot changes', async (t) =>
       await new Promise<void>((resolve) =>
         signal.addEventListener('abort', () => resolve(), { once: true }),
       );
-    return [];
+    return { all: [] };
   });
   const query = (prefix: string, text = '') =>
     service.query('/project', sources(text), file, prefix, false, 1);
@@ -130,7 +130,7 @@ test('retry errors and run the full theorem check independently on every explici
   const service = new ProofGoals(async (_, __, args) => {
     modes.push(args[2]);
     if (modes.length % 2) throw Error('compiler error');
-    return [];
+    return { all: [] };
   });
   const query = () => service.query('/project', sources(), file, 'add', true, 7);
   assert.ok(!('lines' in (await query())));
@@ -150,7 +150,7 @@ test('skip superseded queued cursor trials while preserving shared and explicit 
   const service = new ProofGoals(async (_, __, args) => {
     calls.push(args[1]);
     if (args[1] === 'a') await busy;
-    return [];
+    return { all: [] };
   });
   const query = (prefix: string, panel?: number) =>
     service.query('/project', sources(), file, prefix, false, 1, panel);
@@ -181,7 +181,7 @@ test('only completed generated trials survive ordinary answer edits', async (t) 
   const service = new ProofGoals(async (_, data, args) => {
     modes.push(args[2]);
     assert.equal(data.has('app/proofs/Nodes.antt'), args[2] !== 'generated');
-    return [];
+    return { all: [] };
   });
   const files = sources();
   const add = (name: string, text: string) =>
@@ -223,11 +223,90 @@ test('saved dependency changes invalidate generated goals', async (t) => {
   fs.writeFileSync(path.join(base, 'lib/BUILD'), 'rattle_library(name = "lib")');
   const dep = path.join(base, 'lib/src/lib.rt');
   fs.writeFileSync(dep, 'first');
-  const service = new ProofGoals(async () => []);
+  const service = new ProofGoals(async () => ({ all: [] }));
   const files = [scan(TextDocument.create('file://' + root + '/' + file, 'rattle', 1, ''))];
   const query = () => service.query(root, files, file, 'f', false, 1);
   assert.equal((await query()).reused, false);
   assert.equal((await query()).reused, true);
   fs.writeFileSync(dep, 'other');
   assert.equal((await query()).reused, false);
+});
+
+test('keep unlocated goals, isolate missing source and never mark line zero', async (t) => {
+  toolchain(t);
+  const text = [
+    'owner\terror: `f`', 'source\t/input/app/src/lib.rt:5:1', 'given\tfirst : A',
+    'goal\t7\tsite\tx', 'goal\t0\tderived\ty', 'hint\tonly derived',
+    'owner\terror: `f`', 'goal\t23\tbare\tz',
+    'owner\terror: `f`', 'source\t/input/app/src/other.rt:5:1', 'goal\t0\tforeign\tx',
+  ].join('\n');
+  const all = readGoals(text, 'f', file);
+  assert.deepEqual(all.map((g) => [g.line, g.name, g.hints, g.given]), [
+    [7, 'site', [], ['first : A']], [0, 'derived', ['only derived'], ['first : A']], [0, 'bare', [], []],
+  ]);
+  let calls = 0;
+  const service = new ProofGoals(async () => { calls++; return { all } });
+  const query = (line: number | string, cached = false) =>
+    service.query('/project', sources(), file, 'f', false, line, undefined, cached);
+  assert.equal((await query('derived', true)).goals.length, 0);
+  assert.equal(calls, 0);
+  const r = await query(7);
+  assert.deepEqual(r.lines, [7]);
+  assert.equal(r.unlocated, 2);
+  assert.equal(r.timeline?.find((g) => g.name === 'bare')?.missingSource, true);
+  assert.equal(r.goals.length, 3);
+  assert.equal((await query('derived', true)).goals[0].name, 'derived');
+  assert.equal((await query('bare', true)).goals.length, 0);
+  assert.equal(calls, 1);
+});
+
+test('detached snapshots disclose scope and configured BUILD roots constrain open buffers', async (t) => {
+  toolchain(t);
+  const root = process.env.PROOFLINE_TOOLCHAIN!;
+  const files = [scan(TextDocument.create('file://' + root + '/' + file, 'rattle', 1, ''))];
+  let calls = 0;
+  const service = new ProofGoals(async () => { calls++; return { all: [] }; });
+  const verify = () => service.verify(root, files, file);
+  assert.match((await verify()).status, /detached/);
+  fs.writeFileSync(path.join(root, 'BUILD'), 'rattle_binary(name = "example")');
+  process.env.PROOFLINE_WORKSPACE = root;
+  assert.equal((await verify()).verified, false);
+  assert.equal(calls, 1);
+  fs.writeFileSync(path.join(root, 'BUILD'), 'rattle_library(name = "example")');
+  assert.equal((await verify()).detached, false);
+  assert.equal(calls, 2);
+});
+
+test('closure contracts and manual Entry obligations do not inherit the previous goal context', () => {
+  const text = [
+    'owner\terror: `f`', 'source\t/input/app/src/lib.rt:3:1', 'given\told : Type',
+    'scope', 'given\tinv : Type', 'goal\t4\tbound\tx < 256', 'fact\tx : ℕ',
+    'hand\t0\tf-step\t(e : Entry f-subject) → f-step-goal e',
+  ].join('\n');
+  const [normal, hand] = readGoals(text, 'f', file);
+  assert.deepEqual(normal.given, ['inv : Type']);
+  assert.deepEqual(hand, {
+    line: 0, name: 'f-step', claim: '(e : Entry f-subject) → f-step-goal e',
+    given: [], facts: [], hints: ['by hand f-step'],
+  });
+});
+
+test('checking a candidate leaves the original trial snapshot and diagnostics reusable', async (t) => {
+  toolchain(t);
+  const proof = 'proofs/Lib.antt';
+  const files = [...sources(), scan(TextDocument.create('file:///project/' + proof, 'antt', 1, '?hole'))];
+  const calls: string[] = [];
+  const service = new ProofGoals(async (_, data, args) => {
+    calls.push(args[2] + ':' + data.get('app/' + proof));
+    return { all: [] };
+  });
+  const query = () => service.query('/project', files, file, 'f', true, 1);
+  assert.equal((await query()).reused, false);
+  const attempt = () => service.verify('/project', files, proof, { file: proof, text: 'refl' });
+  assert.ok((await attempt()).verified);
+  assert.ok((await attempt()).verified);
+  assert.equal((await query()).reused, true);
+  assert.equal(files[1].doc.getText(), '?hole');
+  assert.equal((await service.verify('/project', files, file, { file, text: '' })).verified, false);
+  assert.deepEqual(calls, ['remaining:?hole', 'verify:refl', 'verify:refl']);
 });

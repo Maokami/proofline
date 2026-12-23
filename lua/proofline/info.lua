@@ -3,24 +3,28 @@ local panels = {}
 local M = {}
 local ns = api.nvim_create_namespace('ProoflineInfo')
 
-local function partition(base, selected)
-  local counts, common, left, right = {}, {}, {}, {}
-  for _, value in ipairs(base) do counts[value] = (counts[value] or 0) + 1 end
-  for _, value in ipairs(selected) do
-    if (counts[value] or 0) > 0 then
-      counts[value] = counts[value] - 1
-      table.insert(common, value)
-    else
-      table.insert(right, value)
-    end
-  end
-  for _, value in ipairs(base) do
-    if counts[value] > 0 then
-      counts[value] = counts[value] - 1
-      table.insert(left, value)
-    end
-  end
-  return left, right, common
+function M.panel()
+  return panels[api.nvim_get_current_tabpage()]
+end
+
+local function difference(panel, base, selected)
+  local result = panel.result
+  local cached = result.diffs or {}
+  result.diffs = cached
+  cached[base] = cached[base] or {}
+  if cached[base][selected] then return cached[base][selected] end
+  local entry = {}
+  cached[base][selected] = entry
+  local origin = result.origin
+  local function terms(g) return { given = g.given, facts = g.facts } end
+  local sent = origin.client:request('proofline/compare', { base = terms(base), selected = terms(selected) },
+    function(err, difference)
+      entry.error, entry.diff = err and err.message, difference
+      if api.nvim_win_is_valid(panel.win) and panel.result == result and panel.base == base
+        and panel.goals[panel.selected] == selected then panel.redraw() end
+    end, origin.buf)
+  if not sent then entry.error = 'Could not compare goals' end
+  return entry
 end
 
 local function draw(panel, rows, diagnostics, native, result)
@@ -36,6 +40,9 @@ local function draw(panel, rows, diagnostics, native, result)
   end
   if panel and panel.result ~= result then
     panel.result, panel.base = result, nil
+    if result and result.selectedStep and result.selectedStep.count == 0 and not result.answer then
+      panel.selected = 0
+    end
   end
   if result then
     panel.baseLines = {}
@@ -43,8 +50,31 @@ local function draw(panel, rows, diagnostics, native, result)
     local count = #result.goals > 0 and (' (%d)'):format(#result.goals) or ''
     add('Rattle  ·  ' .. mode .. count .. (result.reused and '  ·  reused' or ''), nil, 'Title')
     for _, line in ipairs(vim.split(result.status, '\n', { plain = true })) do add(line, nil, 'Comment') end
+    if result.owner then
+      add(result.owner .. (result.answer and ('  ·  ' .. result.answer) or ''), nil, 'Function')
+    end
+    local step = result.selectedStep
+    if step then
+      local state, color = require('proofline.progress').describe(step)
+      add(('  %s  ·  %s  ·  %s'):format(step.kind, step.label, state), nil, color)
+      if #result.goals > 0 and step.count == 0 and not result.answer then
+        add('  Other goals on this line or without a line', nil, 'Comment')
+      end
+    end
+    if (result.unlocated or 0) > 0 then
+      add(('  ! %d without a source line in this function'):format(result.unlocated), nil, 'DiagnosticWarn')
+    end
+    for _, issue in ipairs(result.issues or {}) do
+      local hole = issue.diagnostic.code == 'hole'
+      add(('  ↗ %s:%d  ·  %s'):format(issue.file, issue.range.start.line + 1,
+        hole and 'AnTT hole' or 'Compiler diagnostic'), issue, 'DiagnosticError')
+      for _, line in ipairs(vim.split(issue.diagnostic.message, '\n', { plain = true })) do
+        local target = line:match('^this hole needs `(.*)`$')
+        add(target and ('  ⊢ ' .. target) or ('    ' .. line), issue, target and 'Special' or 'Normal')
+      end
+    end
     local goals = vim.list_slice(result.goals)
-    local preferred = result.preferred or (current and current.label)
+    local preferred = result.preferred or (not step and current and current.label)
     for i, g in ipairs(goals) do
       if g.name == preferred then
         table.insert(goals, 1, table.remove(goals, i))
@@ -84,8 +114,11 @@ local function draw(panel, rows, diagnostics, native, result)
       add('  Selected · ' .. g.name, nil, 'DiffAdd')
       add('  ⊢ ' .. g.claim, nil, 'Special')
       for _, hint in ipairs(g.hints or {}) do add('  ! ' .. hint, nil, 'DiagnosticWarn') end
+      local entry = difference(panel, base, g)
+      if not entry.diff then return add(entry.error or 'Comparing…', nil, 'Comment') end
       local function group(label, key)
-        local left, right, common = partition(base[key], g[key])
+        local parts = entry.diff[key]
+        local left, right, common = parts.removed, parts.added, parts.common
         add(label .. ' · exact text', nil, 'Statement')
         local function side(title, values, hl)
           if #values == 0 then return end
@@ -110,6 +143,23 @@ local function draw(panel, rows, diagnostics, native, result)
     end
     local function goal(g)
       add('  ⊢ ' .. g.claim, nil, 'Special')
+      if g.source then
+        local pos = g.source.anchor or g.source.range.start
+        local origin = g.step and ('step ' .. g.step .. '  ·  column ' .. (pos.character + 1)) or 'line only'
+        add(('  ↗ %s:%d  ·  %s'):format(vim.fs.basename(vim.uri_to_fname(g.source.uri)), pos.line + 1, origin),
+          { uri = g.source.uri, range = { start = pos, ['end'] = pos } }, 'Underlined')
+      end
+      if g.proof then
+        add(('  ↗ %s:%d  ·  D dependencies'):format(vim.fs.basename(vim.uri_to_fname(g.proof.uri)),
+          g.proof.range.start.line + 1), g.proof, 'Underlined')
+      end
+      if result.tree and result.tree.goal == g then
+        add('  Dependencies · source candidates', nil, 'Statement')
+        for _, node in ipairs(result.tree.items) do
+          local indent = string.rep('  ', node.depth + 1)
+          add(indent .. '↳ ' .. node.label .. '  ·  ' .. node.detail, node, 'Identifier', #indent + 4 + #node.label)
+        end
+      end
       for _, hint in ipairs(g.hints or {}) do add('  ! ' .. hint, nil, 'DiagnosticWarn') end
       if #g.given > 0 then
         add((panel.expanded.given and '▾ ' or '▸ ') .. ('Given (%d)'):format(#g.given), nil, 'Statement')
@@ -128,12 +178,14 @@ local function draw(panel, rows, diagnostics, native, result)
       end
     end
     panel.goals = goals
+    if result.origin then require('proofline.workbench').follow(panel, goals[panel.selected]) end
     if #goals > 1 then
       add(panel.base and ('Base: ' .. panel.base.name .. '  ·  d clear') or 'd compare selected goal', nil, 'Comment')
     end
     for i, g in ipairs(goals) do
       local selected = panel.selected == i
-      add((selected and '▾ ' or '▸ ') .. 'Goal ' .. g.name, nil, selected and 'Title' or 'Identifier')
+      add((selected and '▾ ' or '▸ ') .. 'Goal ' .. g.name
+        .. (g.line == 0 and (g.missingSource and '  ·  no source' or '  ·  no line') or ''), nil, selected and 'Title' or 'Identifier')
       headings[i] = #lines
       actions[#lines] = function() panel.selected = selected and 0 or i end
       if selected then
@@ -144,8 +196,10 @@ local function draw(panel, rows, diagnostics, native, result)
   end
   add(native and 'AnTT  ·  checker diagnostics' or 'Proofline  ·  inferred links', nil, 'Title')
   for _, d in ipairs(diagnostics) do
-    add('! ' .. (d.source or 'Diagnostic'), nil, 'DiagnosticWarn')
-    for _, line in ipairs(vim.split(d.message, '\n', { plain = true })) do add('  ' .. line) end
+    if d.source ~= 'Rattle theorem' or not (result and result.issues) then
+      add('! ' .. (d.source or 'Diagnostic'), nil, 'DiagnosticWarn')
+      for _, line in ipairs(vim.split(d.message, '\n', { plain = true })) do add('  ' .. line) end
+    end
   end
   if native then
     if #diagnostics == 0 then add('No checker diagnostic on this line') end
@@ -196,7 +250,7 @@ local function ask(panel, win)
   local cursor = api.nvim_win_get_cursor(win)
   local client = vim.lsp.get_clients({ bufnr = source, name = 'rattle_lsp' })[1]
   local native = vim.lsp.get_clients({ bufnr = source, name = 'antt' })[1]
-  local trial = panel and panel.remaining ~= nil and vim.bo[source].filetype == 'rattle' and client
+  local trial = panel and panel.remaining ~= nil and client and api.nvim_buf_get_commands(source, {}).RattleGoals
   if panel and (not trial or panel.progress_buf ~= source) then clear_progress(panel) end
   if native then
     if panel then panel.source = win end
@@ -235,8 +289,11 @@ local function ask(panel, win)
   end
   result = { status = 'Checking line ' .. cursor[1] .. '…', goals = {} }
   render(rows, result)
-  panel.progress_buf = source
-  local finish_progress = require('proofline.progress').start(source, cursor[1], panel.remaining, params)
+  local finish_progress = function() end
+  if vim.bo[source].filetype == 'rattle' then
+    panel.progress_buf = source
+    finish_progress = require('proofline.progress').start(source, cursor[1], panel.remaining, params)
+  end
   local function finish(err, reply)
     finish_progress(err, reply)
     result = err and { status = err.message, goals = {} } or reply
@@ -346,7 +403,17 @@ local function open(remaining)
 end
 
 function M.attach(buf)
-  if vim.bo[buf].filetype == 'rattle' then
+  if vim.bo[buf].filetype == 'rattle' or (vim.bo[buf].filetype == 'antt'
+      and api.nvim_buf_get_name(buf):find('/proofs/', 1, true)
+      and #vim.lsp.get_clients({ bufnr = buf, name = 'antt' }) == 0) then
+    if vim.bo[buf].filetype == 'antt' then
+      api.nvim_buf_create_user_command(buf, 'RattleTry', function(opts)
+        require('proofline.try').run(buf, opts)
+      end, { force = true, bang = true, nargs = '*' })
+    end
+    api.nvim_buf_create_user_command(buf, 'RattleWorkbench', function()
+      require('proofline.workbench').open()
+    end, { force = true })
     api.nvim_buf_create_user_command(buf, 'RattleGoals', function(opts) open(opts.bang) end, { force = true, bang = true })
   end
   api.nvim_buf_create_user_command(buf, 'RattleFocus', function()
@@ -359,7 +426,7 @@ function M.attach(buf)
   for cmd, fn in pairs(cmds) do api.nvim_buf_create_user_command(buf, cmd, fn, { force = true }) end
 end
 
-api.nvim_create_autocmd({ 'CursorMoved', 'BufEnter', 'DiagnosticChanged', 'TextChanged', 'InsertLeave' }, {
+api.nvim_create_autocmd({ 'CursorMoved', 'BufEnter', 'LspAttach', 'DiagnosticChanged', 'TextChanged', 'InsertLeave' }, {
   group = api.nvim_create_augroup('ProoflineInfo', { clear = true }),
   callback = function(event)
     local panel = panels[api.nvim_get_current_tabpage()]

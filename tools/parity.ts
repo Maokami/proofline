@@ -2,6 +2,12 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { load } from '../engine/host';
 const cases = new Map([
+  ['@diff\t0\t0', '0\t0\t0'],
+  ['@diff\t3\t1', '1\t0\t2'],
+  ['@diff\t1\t3', '1\t2\t0'],
+  ['@diff\t2\t2', '2\t0\t0'],
+  ['@diff\tbad\t1', 'invalid'],
+  ['@diff\t1', 'invalid'],
   [
     '@guide\toverflow_add-total\treturns\toverflow_add-total',
     '2\tEstablish the postcondition on normal return.\tShow that the sum fits the result type.',
@@ -45,6 +51,20 @@ for (const owner of ['x', 'impl-Node-sum', 'expr-impl-BinOp-eval', 'loop-index',
       );
     }
   }
+}
+let seed = 71;
+function sample() {
+  seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+  return seed;
+}
+for (let i = 0; i < 128; i++) {
+  const base = sample();
+  const current = sample();
+  const common = Math.min(base, current);
+  cases.set(
+    ['@diff', base, current].join('\t'),
+    [common, current - common, base - common].join('\t'),
+  );
 }
 const input = [...cases.keys()].join('\n') + '\n';
 const expected = [...cases.values()].join('\n') + '\n';

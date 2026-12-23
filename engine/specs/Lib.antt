@@ -1,8 +1,8 @@
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
 from native.Bool use eqb
 from std.Bool use cond
 from std.Path use ◌≡◌
-from std.Logic use ◌≢◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 
 -- 0 is absence, 255 is ambiguity. Even duplicate paths may denote distinct sites.
 abbrev pub merge : ℕ → ℕ → ℕ
@@ -36,3 +36,11 @@ extend edge root seen sound parent child known link =
 
 pub collision-stays : (a b c : ℕ) → a ≢ 0 → b ≢ 0 → merge a (merge b c) ≡ 255
 collision-stays a b c ha hb = grind
+
+-- The two conservation checks and exclusivity in compareTerms determine one split.
+pub diff-unique : (base current common added removed : ℕ)
+  → common + removed ≡ base → common + added ≡ current
+  → (added ≡ 0) ⊎ (removed ≡ 0)
+  → (common ≡ base - (base - current)) × (added ≡ current - base) × (removed ≡ base - current)
+diff-unique base current common added removed before after exclusive =
+  elim exclusive [ inl none ↦ (omega, omega, omega) | inr none ↦ (omega, omega, omega) ]
