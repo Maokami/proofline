@@ -51,7 +51,10 @@ export class Workbench {
     }
   }
 
-  async query(root: string, graph: Graph, file: Source, position: Position, remaining: boolean, panel?: number) {
+  async query(
+    root: string, graph: Graph, file: Source, position: Position, remaining: boolean,
+    panel?: number, current = () => true,
+  ) {
     const selected = target(root, graph, file, position);
     if (!selected) return {
       status: file.rt ? 'Place the cursor inside a unique function' : 'Place the cursor inside a unique proof answer',
@@ -60,6 +63,7 @@ export class Workbench {
     const { owner, name, prefix, at, field } = selected;
     const doc = owner.file.doc;
     const rows = await this.steps(root, graph).catch(() => []);
+    if (!current()) return { status: 'Sources changed, retry', goals: [] };
     const steps = rows.at(-1) === 'ok' ? stepsFor(rows, name, owner) : [];
     const hit = file.rt && !file.inProof(at) && /\S/.test(file.text[at] ?? '')
       ? operationAtCursor(steps, position) : undefined;
@@ -106,8 +110,8 @@ export class Workbench {
     };
   }
 
-  async pair(root: string, graph: Graph, file: Source, position: Position) {
-    const result = await this.query(root, graph, file, position, false);
+  async pair(root: string, graph: Graph, file: Source, position: Position, current?: () => boolean) {
+    const result = await this.query(root, graph, file, position, false, undefined, current);
     if (!('focus' in result) || !result.goals.length) return { status: result.status };
     const choices = result.goals.filter((g) => result.focus?.includes(g.name));
     if (!choices.length && result.preferred && !result.selectedStep)

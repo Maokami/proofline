@@ -113,31 +113,39 @@ function* sources(dir: string, depth = 0, strict = false): Generator<string> {
   for (const entry of entries) {
     const name = path.join(dir, entry.name);
     const inTree = depth > 0 || ['src', 'proofs', 'specs', 'lemmas'].includes(entry.name);
-    if (strict && inTree && (entry.isSymbolicLink() || (entry.isDirectory() && depth >= 12)))
+    if (strict && inTree && (entry.isSymbolicLink() || entry.name.endsWith('.rs') ||
+        (entry.isDirectory() && (depth >= 12 || entry.name.startsWith('.')))))
       throw Error('Unsupported proof input path ' + name);
     if (entry.isDirectory() && depth < 12 && !entry.name.startsWith('.') && inTree) {
-      if (
-        !fs.existsSync(path.join(name, 'BUILD.bazel')) &&
-        !fs.existsSync(path.join(name, 'antt-project.json'))
-      )
-        yield* sources(name, depth + 1, strict);
+      if (['BUILD', 'BUILD.bazel', 'antt-project.json'].some((marker) => fs.existsSync(path.join(name, marker)))) {
+        if (strict) throw Error('Nested package under active crate: ' + name);
+        continue;
+      }
+      yield* sources(name, depth + 1, strict);
     } else if (entry.isFile() && /\.(rt|antt)$/.test(name)) yield name;
   }
 }
 
 function* files(current?: Source, strict = false) {
-  if (current) yield current;
-  for (const f of opened.values()) if (f !== current) yield f;
-  if (!root || companion || root === path.parse(root).root) return;
   let budget = 4 * 1024 * 1024,
     count = 0;
+  if (current) yield current;
+  for (const f of opened.values()) {
+    if (strict) {
+      const size = Buffer.byteLength(f.doc.getText());
+      if (++count > 300 || size > 512 * 1024 || (budget -= size) < 0)
+        throw Error('Open inputs exceed the trial snapshot limit');
+    }
+    if (f !== current) yield f;
+  }
+  if (!root || companion || root === path.parse(root).root) return;
   for (const name of sources(root, 0, strict)) {
+    const uri = URI.file(name).toString();
+    if (opened.has(uri)) continue;
     if (++count > 300) {
       if (strict) throw Error('Crate exceeds the 300 file limit');
       return;
     }
-    const uri = URI.file(name).toString();
-    if (opened.has(uri)) continue;
     try {
       const { mtimeMs, size } = fs.statSync(name);
       if (size > 512 * 1024 || size > budget) {
@@ -364,7 +372,8 @@ connection.onRequest(
     if (!root || companion) return { status: 'Open a Rattle crate', goals: [] };
     const before = graph(file, true);
     const result = await bench.query(root, before, file, p.position, p.remaining === true,
-      Number.isSafeInteger(p.panel) ? p.panel : undefined);
+      Number.isSafeInteger(p.panel) ? p.panel : undefined,
+      () => opened.get(file.doc.uri) === file && graph(file, true) === before);
     if (opened.get(file.doc.uri) !== file || graph(file, true) !== before)
       return { status: 'Sources changed, retry', goals: [] };
     if (p.remaining && 'issues' in result && result.issues) publishTrial(root, result.issues);
@@ -376,7 +385,8 @@ connection.onRequest('proofline/pair', async (p: TextDocumentPositionParams) => 
   const file = active(p);
   if (!root || companion) return { status: 'Open a Rattle crate' };
   const before = graph(file, true);
-  const result = await bench.pair(root, before, file, p.position);
+  const result = await bench.pair(root, before, file, p.position,
+    () => opened.get(file.doc.uri) === file && graph(file, true) === before);
   if (opened.get(file.doc.uri) !== file || graph(file, true) !== before)
     return { status: 'Sources changed, retry' };
   return result;
@@ -481,7 +491,12 @@ function typedCall(file: Source, token: Token) {
   if (!file.rt || !crate || !root || file.inProof(token.at)) return;
   if (!/^\s*(?:\(|::\s*<)/.test(file.text.slice(token.at + token.name.length))) return;
   const name = path.relative(root, URI.parse(file.doc.uri).fsPath);
-  if (!crate.input.has(name) || graph(file) !== crate.graph) return;
+  if (!crate.input.has(name)) return;
+  try {
+    if (graph(file, true) !== crate.graph || !sameProject(crate.target, driverProject(root, crate.input))) return;
+  } catch {
+    return;
+  }
   const offset = Buffer.byteLength(file.doc.getText().slice(0, token.at).replaceAll('\r\n', '\n'));
   const spellings = new Set([token.name]);
   for (const use of file.uses.get(token.name) ?? []) {
@@ -507,13 +522,6 @@ function typedCall(file: Source, token: Token) {
   const source = crate.input.get(dest) ?? crate.target.deps.get(dest);
   const external = crate.target.locations.get(dest);
   if (source === undefined) return { target };
-  if (external) {
-    try {
-      if (!sameProject(crate.target, driverProject(root, crate.input))) return;
-    } catch {
-      return;
-    }
-  }
   const range = byteRange(source, Number(start), Number(start) + Number(length));
   const uri = URI.file(external ?? path.join(root, dest)).toString();
   return { target, location: { uri, range } };

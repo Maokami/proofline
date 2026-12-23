@@ -55,7 +55,7 @@ jobs:
           node dist/test/driverGraph.js
           node dist/test/steps.js
           node dist/test/trialBenchmark.js
-          for suite in driver info vec upstream goals answers feedback; do
+          for suite in driver boundaries info vec upstream goals answers feedback; do
             nvim --headless -i NONE -u nvim.lua -c "luafile test/$suite.lua"
           done
       - run: |
