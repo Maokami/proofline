@@ -51,6 +51,8 @@ const imports = [
   'compiler/cli/header:file_header',
   'compiler/resolve',
   'compiler/body',
+  'compiler/borrowck',
+  'compiler/proving/derivation',
   'compiler/types',
   'compiler/driver',
   'compiler/engine',

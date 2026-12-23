@@ -29,6 +29,7 @@ fn inspect(session: &mut Session, files: &Memory, pool: &Pool, root: &str) {
         println!("failed");
         return;
     }
+    let mut tested = types::Tested::new(session.items());
     for module in session.modules() {
         for (id, written) in session.items_in(module.id()) {
             if let ItemKind::Function(f) = written.item().kind() {
@@ -41,6 +42,37 @@ fn inspect(session: &mut Session, files: &Memory, pool: &Pool, root: &str) {
                 let Ok(Some((typed, expanded))) = session.try_typed_bodies(id) else { continue; };
                 if let Some(expansion) = &expanded {
                     println!("body\t{}\t{}\t{:?}", module.path(), span.start(), expansion.file.source().as_str());
+                }
+                let mut functions = Vec::new();
+                for (key, body) in typed.bodies() {
+                    functions.push((*key, body.function()));
+                }
+                if let Ok(solutions) = borrowck::solve_item(&mut tested, typed.items(), &functions) {
+                    for (position, solution) in solutions {
+                        let (key, body) = &typed.bodies()[position];
+                        if *key != id || body.coroutine().is_some() { continue; }
+                        let mut source = derivation::Source::new(session.items(), typed.items(), body.function());
+                        if let Some(expansion) = &expanded {
+                            source = source.with_macros(expansion.origins.macros());
+                        }
+                        let Ok(derived) = derivation::derive_function(source, &solution, &[]) else { continue; };
+                        for step in derived.steps() {
+                            let Some(label) = step.name() else { continue; };
+                            let kind = match step.rule() {
+                                derivation::Rule::Compute(_) => "compute",
+                                derivation::Rule::Call(_, _) => "call",
+                                derivation::Rule::Loop(_, _) => "loop",
+                                _ => continue,
+                            };
+                            let raw = body.ranged().site(step.point()).span();
+                            if raw.start() == 0 || raw.len() == 0 { continue; }
+                            let site = match &expanded {
+                                Some(expansion) => expansion.place(raw),
+                                None => raw,
+                            };
+                            println!("step\t{}\t{}\t{}\t{}\t{}\t{}", module.path(), span.start(), site.start(), site.len(), kind, label);
+                        }
+                    }
                 }
                 for (_, body) in typed.bodies() {
                     let view = body.ranged();
