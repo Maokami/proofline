@@ -22,6 +22,8 @@ jobs:
       - run: bash tools/install-ci-nvim.sh
       - name: Test Rattle and embedded AnTT in Neovim
         run: nvim --headless -i NONE -u nvim.lua -c 'luafile test/nvim.lua'
+      - name: Check workbench splits, pins and stale requests
+        run: nvim --headless -i NONE -u nvim.lua -c 'luafile test/workbench.lua'
       - name: Check out lazy.nvim for the filetype test
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
