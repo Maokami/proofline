@@ -76,6 +76,12 @@ fn step(scope: Scope, event: Event<'_>) -> Scope
 
 #[unconfined]
 fn main() {
+    for argument in std::env::args().skip(1) {
+        if argument == "--protocol" {
+            println!("proofline-goals-v2");
+            return;
+        }
+    }
     let mut scope: Scope = (Vec::new(), false, false, false);
     let mut first = false;
     let mut bare = false;
@@ -110,6 +116,7 @@ fn main() {
                 scope = step(scope, Event::Begin(true));
                 println!("source\t{site}");
             } else if line.starts_with("    -- the goals of ") {
+                println!("scope");
                 scope = step(scope, Event::Begin(true));
             } else if let Some(names) = line.strip_prefix("      -- no longer known: ") {
                 scope = step(scope, Event::Remove(names.split(", ").collect()));

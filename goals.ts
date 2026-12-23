@@ -55,6 +55,9 @@ export function readGoals(text: string, prefix: string, file: string) {
       source = undefined;
       given = [];
       current = undefined;
+    } else if (owner && kind === 'scope') {
+      current = undefined;
+      given = [];
     } else if (owner && kind === 'source') {
       current = undefined;
       given = [];

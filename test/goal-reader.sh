@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+[[ $("$1" --protocol </dev/null) == proofline-goals-v2 ]]
 result=$("$1" <<'INPUT'
 error: `choose` has goals that proofs/ doesn't answer
    --> /input/app/src/lib.rt:100:1
@@ -20,7 +21,8 @@ error: `choose` has goals that proofs/ doesn't answer
     goal second, line 102 : True
 INPUT
 )
-diff -u <(tail -n 3 <<<"$result") - <<'EXPECTED'
+diff -u <(tail -n 4 <<<"$result") - <<'EXPECTED'
+scope
 goal	101	first	True
 fact	join : { branch : | inl way left : True | inr way right : True }
 goal	102	second	True

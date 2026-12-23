@@ -10,6 +10,10 @@ exec docker run --init --rm --pull=never --platform linux/amd64 --network none \
   --mount "type=bind,source=$snapshot,target=/input,readonly" \
   --mount "type=bind,source=$(cd "$(dirname "$0")" && pwd)/proof-trial.sh,target=/trial.sh,readonly" \
   debian:bookworm-slim bash -c '
+    if [[ $3 != verify && $(/opt/rattle/goal-reader --protocol </dev/null) != proofline-goals-v2 ]]; then
+      echo "Outdated goal reader. Run tools/install-goals.sh" >&2
+      exit 2
+    fi
     code=0
     bash /trial.sh /opt/rattle /input "$@" 3>&1 >/tmp/log 2>&1 || code=$?
     head -c 262144 /tmp/log >&2

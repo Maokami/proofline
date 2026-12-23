@@ -276,3 +276,17 @@ test('detached snapshots disclose scope and configured BUILD roots constrain ope
   assert.equal((await verify()).detached, false);
   assert.equal(calls, 2);
 });
+
+test('closure contracts and manual Entry obligations do not inherit the previous goal context', () => {
+  const text = [
+    'owner\terror: `f`', 'source\t/input/app/src/lib.rt:3:1', 'given\told : Type',
+    'scope', 'given\tinv : Type', 'goal\t4\tbound\tx < 256', 'fact\tx : ℕ',
+    'hand\t0\tf-step\t(e : Entry f-subject) → f-step-goal e',
+  ].join('\n');
+  const [normal, hand] = readGoals(text, 'f', file);
+  assert.deepEqual(normal.given, ['inv : Type']);
+  assert.deepEqual(hand, {
+    line: 0, name: 'f-step', claim: '(e : Entry f-subject) → f-step-goal e',
+    given: [], facts: [], hints: ['by hand f-step'],
+  });
+});
