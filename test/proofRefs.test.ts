@@ -46,3 +46,19 @@ test('AnTT helper names retain question marks and primes', () => {
   const refs = proofRefs(graph, graph.functions[0], 'returns');
   assert.deepEqual(refs.map((r) => file.doc.getText(r.range)), ['foo?', "foo'", 'known.args']);
 });
+
+import { fieldAt, proofField } from '../proofRefs';
+
+test('field lookup identifies the outer answer and its own lambda binder', () => {
+  const file = proof('one = λ v _. record { x = v.args; }; two = λ known. known.sum');
+  const owner = index([source, file]).functions[0];
+  const first = fieldAt(owner, file, file.text.indexOf('v.args'))!;
+  assert.equal(first.name, 'one');
+  assert.equal(first.binder, 'v');
+  assert.equal(file.doc.getText(first.loc.range), 'one');
+  assert.equal(file.text.slice(first.expression, first.end).trim(), 'record { x = v.args; }');
+  assert.equal(proofField(owner, 'two')!.binder, 'known');
+  assert.equal(fieldAt(owner, file, file.text.indexOf('sum-needs')), undefined);
+  const repeated = proof('x = λ k. k.old; x = λ k. k.new');
+  assert.equal(fieldAt(index([source, repeated]).functions[0], repeated, repeated.text.indexOf('k.old')), undefined);
+});

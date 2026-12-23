@@ -4,7 +4,7 @@ import type { Graph } from './navigation';
 type Owner = Graph['functions'][number];
 type Reference = Location & { label: string; detail: string };
 
-function fields(answer: Owner['answers'][number], name: string) {
+function fields(answer: Owner['answers'][number]) {
   const { file, at, until } = answer;
   const record = /^[ \t]*([^\s=]+)\s*=\s*record\s*\{/m.exec(file.text.slice(at, until));
   if (!record || record[1] !== answer.symbol.name) return [];
@@ -20,18 +20,38 @@ function fields(answer: Owner['answers'][number], name: string) {
     }
     const field = file.text.slice(from, i);
     const head = /^\s*([\w-]+)\s*=\s*/.exec(field);
-    if (head?.[1] === name)
-      matches.push({ file, offset: from + head[0].length, body: field.slice(head[0].length) });
+    if (head) {
+      const name = head[1];
+      const start = from + head[0].indexOf(name);
+      const offset = from + head[0].length;
+      const body = file.text.slice(offset, i);
+      const lambda = /^λ\s+([^\s.]+)(?:\s+[^\s.]+)*\s*\./u.exec(body);
+      const loc = { uri: file.doc.uri, range: file.range(start, name.length) };
+      matches.push({ file, offset, body, name, loc, start, end: i,
+        binder: lambda?.[1], expression: offset + (lambda?.[0].length ?? 0) });
+    }
     from = i + 1;
   }
   return matches;
 }
 
+export function proofField(owner: Owner, name: string) {
+  const matches = owner.answers.flatMap(fields).filter((field) => field.name === name);
+  if (matches.length === 1) return matches[0];
+}
+
+export function fieldAt(owner: Owner, file: Owner['file'], cursor: number) {
+  const fieldsHere = owner.answers.flatMap(fields);
+  const found = fieldsHere.filter((f) => f.file === file && f.start <= cursor && cursor <= f.end);
+  if (found.length === 1 && fieldsHere.filter((f) => f.name === found[0].name).length === 1)
+    return found[0];
+}
+
 // Report occurrences in the masked source, not elaborator or kernel dependencies.
 export function proofRefs(graph: Graph, owner: Owner, name: string): Reference[] {
-  const matches = owner.answers.flatMap((answer) => fields(answer, name));
-  if (matches.length !== 1) return [];
-  const { file, offset, body } = matches[0];
+  const field = proofField(owner, name);
+  if (!field) return [];
+  const { file, offset, body, binder } = field;
   const helpers = new Map<string, number>();
   for (const src of graph.files) {
     if (src.rt || !src.doc.uri.includes('/proofs/')) continue;
@@ -40,7 +60,7 @@ export function proofRefs(graph: Graph, owner: Owner, name: string): Reference[]
   const refs: Reference[] = [];
   for (const m of body.matchAll(/[^\s(){}⦃⦄⟦⟧.,;:@"]+(?:\.[^\s(){}⦃⦄⟦⟧.,;:@"]+)*/gu)) {
     const label = m[0];
-    const projection = label.startsWith('known.');
+    const projection = !!binder && binder !== '_' && label.startsWith(binder + '.');
     if (!projection && helpers.get(label) !== 1) continue;
     refs.push({
       label,
