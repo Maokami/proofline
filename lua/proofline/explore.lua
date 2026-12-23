@@ -107,10 +107,7 @@ local function timeline(panel)
   end)
 end
 
-function M.attach(panel)
-  local function map(key, callback)
-    vim.keymap.set('n', key, callback, { buffer = panel.buf })
-  end
+function M.attach(panel, map)
   map('t', function() timeline(panel) end)
   map('K', function() inspect(panel) end)
   map('gd', function()

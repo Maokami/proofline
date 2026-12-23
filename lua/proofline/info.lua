@@ -276,7 +276,7 @@ local function open(remaining)
   end
   local buf = api.nvim_create_buf(false, true)
   local win = api.nvim_open_win(buf, false, { split = 'right', width = math.min(64, math.floor(vim.o.columns * 0.42)) })
-  local panel = { buf = buf, win = win, serial = 0, links = {}, remaining = remaining }
+  local panel = { buf = buf, win = win, source = api.nvim_get_current_win(), serial = 0, links = {}, remaining = remaining }
   panels[tab] = panel
   vim.bo[buf].bufhidden = 'wipe'
   vim.bo[buf].filetype = 'proofline'
@@ -293,10 +293,14 @@ local function open(remaining)
     clear_progress(panel)
     panels[tab] = nil
   end })
-  vim.keymap.set('n', 'q', function() api.nvim_win_close(win, true) end, { buffer = buf })
-  vim.keymap.set('n', 'p', function() pin(panel) end, { buffer = buf })
-  require('proofline.explore').attach(panel)
-  vim.keymap.set('n', 'd', function()
+  local map = require('proofline.keys').panel(buf)
+  map('q', function() api.nvim_win_close(win, true) end)
+  map('p', function() pin(panel) end)
+  map('<Tab>', function()
+    if api.nvim_win_is_valid(panel.source) then api.nvim_set_current_win(panel.source) end
+  end)
+  require('proofline.explore').attach(panel, map)
+  map('d', function()
     if not panel.result or #panel.goals < 2 then return end
     if panel.base then
       panel.base = nil
@@ -308,25 +312,9 @@ local function open(remaining)
     end
     panel.redraw()
     api.nvim_win_set_cursor(win, { panel.headings[panel.selected] or 1, 0 })
-  end, { buffer = buf })
-  vim.keymap.set('n', '?', function()
-    vim.lsp.util.open_floating_preview({
-      'Proofline • Infoview', '',
-      '<CR>  Expand, collapse or jump',
-      ']g    Next goal',
-      '[g    Previous goal',
-      'd     Compare selected goal with others / clear',
-      'r     Proof source references',
-      'K     Inspect a term in the selected goal',
-      'gd    Find AnTT declarations by name',
-      's/S   Search by goal / by text',
-      't     Goal timeline in source order',
-      'p     Pin or resume',
-      'q     Close panel',
-    }, 'markdown', { border = 'rounded' })
-  end, { buffer = buf })
+  end)
   for key, delta in pairs({ [']g'] = 1, ['[g'] = -1 }) do
-    vim.keymap.set('n', key, function()
+    map(key, function()
       if not panel.headings or #panel.headings == 0 then return end
       local line, index = api.nvim_win_get_cursor(win)[1], 0
       for i, heading in ipairs(panel.headings) do
@@ -336,9 +324,9 @@ local function open(remaining)
         or (index + delta - 1) % #panel.headings + 1
       panel.redraw()
       api.nvim_win_set_cursor(win, { panel.headings[panel.selected], 0 })
-    end, { buffer = buf })
+    end)
   end
-  vim.keymap.set('n', '<CR>', function()
+  map('<CR>', function()
     local line = api.nvim_win_get_cursor(win)[1]
     local action = panel.actions and panel.actions[line]
     if action then
@@ -353,7 +341,7 @@ local function open(remaining)
     if not target or not api.nvim_win_is_valid(panel.source) then return end
     api.nvim_set_current_win(panel.source)
     vim.lsp.util.show_document(target, panel.encoding, { focus = true })
-  end, { buffer = buf })
+  end)
   ask(panel)
 end
 
@@ -361,6 +349,11 @@ function M.attach(buf)
   if vim.bo[buf].filetype == 'rattle' then
     api.nvim_buf_create_user_command(buf, 'RattleGoals', function(opts) open(opts.bang) end, { force = true, bang = true })
   end
+  api.nvim_buf_create_user_command(buf, 'RattleFocus', function()
+    local tab = api.nvim_get_current_tabpage()
+    if not panels[tab] then open() end
+    api.nvim_set_current_win(panels[tab].win)
+  end, { force = true })
   local cmds = { RattleInfo = function() open() end, RattlePeek = function() ask(nil) end,
     RattlePin = function() pin(panels[api.nvim_get_current_tabpage()]) end }
   for cmd, fn in pairs(cmds) do api.nvim_buf_create_user_command(buf, cmd, fn, { force = true }) end

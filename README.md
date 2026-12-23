@@ -13,10 +13,13 @@ The [resolver is written in Rattle](engine/src/main.rt). Its [AnTT specification
 
 ## Keyboard shortcuts
 
-In a Rattle buffer, press `\?` for the active shortcuts. The prefix follows `<LocalLeader>` (default `\`). Existing mappings take precedence. Use `vim.g.proofline_mappings = false` or `vim.g.proofline_progress = false` before loading Proofline to opt out.
+In a Rattle buffer, press `\` then Space to choose an action, or `\?` to see active shortcuts. Press `\o` to enter the panel and Tab to return. See the [keymap cheat sheet](doc/proofline.txt) or run `:help proofline`. For a manual checkout, run `:helptags doc` once from the repository root.
+
+The prefix follows `<LocalLeader>` (default `\`). Existing mappings take precedence. Use `vim.g.proofline_mappings = false` or `vim.g.proofline_progress = false` before loading Proofline to opt out.
 
 | Keys | Action |
 | --- | --- |
+| `\?` · `\<Space>` · `\o` | Show keys, choose an action, focus Infoview |
 | `\i` · `\p` · `\k` | Toggle Infoview, pin or resume, preview |
 | `\g` · `\G` · `\v` | Generated goals, remaining goals, fresh crate theorem check |
 | `\[` · `\]` | Jump to the previous or next goal line in the current function |

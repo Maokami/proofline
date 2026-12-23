@@ -1,0 +1,69 @@
+*proofline.txt*       Proofline — Rattle and AnTT in Neovim        *proofline*
+
+Press \ then Space to choose an action. Press \? to see the shortcuts
+available in this buffer. The panel has its own keys. Press ? there.
+
+Try this in a Rattle function with the goal toolchain configured: >
+
+    \g      Show generated goals for the current line
+    \o      Focus the panel
+    ]g      Select the next goal
+    d       Compare with another goal
+    r       Visit a reference in the proof source
+<
+==============================================================================
+Source keys                                                *proofline-keys*
+
+The prefix follows |<LocalLeader>| and defaults to a backslash. Use normal
+mode. The menu includes commands without a shortcut. A dash in the key list
+means the default shortcut is unavailable. Source mappings never replace an
+existing mapping. Set g:proofline_mappings to v:false before opening a file
+to keep the commands without installing source mappings.
+
+  Key        Command                 Action ~
+  \?         :RattleKeys             Show available keys
+  \<Space>   :RattleMenu             Choose an action
+  \o         :RattleFocus            Open or enter the panel
+  \i         :RattleInfo             Toggle panel
+  \p         :RattlePin              Pin or resume
+  \k         :RattlePeek             Preview at cursor
+
+  \g         :RattleGoals            Generate goals
+  \G         :RattleGoals!           Check remaining goals with answers
+  \[         :RattlePrevGoal         Previous goal line in function
+  \]         :RattleNextGoal         Next goal line in function
+  \v         :RattleVerify           Fresh crate theorem check
+
+  \r         :RattleRelated          Related declarations
+  \f         :RattleProof            Jump to proof
+  \l         :RattleInvariant        Jump to invariant
+  \a         :RattleImpact           Direct impact
+  \A         :RattleImpact!          Transitive impact
+  \c         :RattleCheck            Check types
+  \t         :RattleCalls            Call targets
+  \m         :RattleExpandMacro      Expand macro
+  \s         :RattleStatus           Compiler status
+
+==============================================================================
+Infoview                                                  *proofline-panel*
+
+  Key        Action ~
+  ?          Show panel keys
+  <Tab>      Return to source without closing the panel
+  q          Close panel
+  p          Pin or resume
+  <CR>       Expand a term, toggle a section or follow a link
+  [g / ]g    Select previous / next goal on this line
+  d          Set comparison base and advance, or clear comparison
+  t          Select a goal in source order (+ and - track fact names)
+  r          Find references in the selected proof field
+  K          Inspect the record or given under the cursor
+  gd         Find local AnTT declarations by name
+  s / S      Search declarations by goal / by text
+
+Use \g or \G in the source buffer for goal actions. References show explicit
+source occurrences and possible helpers. Search candidates are unchecked.
+A reused trial can share pending work or use cached goals. Only \v runs a
+fresh crate theorem check. An empty goal list gives no proof verdict.
+
+vim:tw=78:ts=8:noet:ft=help:norl:
