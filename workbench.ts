@@ -4,7 +4,7 @@ import type { Location, Position } from 'vscode-languageserver/node';
 import { Compiler, driverProject, sameProject, snapshot } from './compiler';
 import { sameSnapshot } from './workspace';
 import { focus, operationAt, type Graph } from './navigation';
-import { operations, operationAtCursor, stepsFor, type Operation } from './operations';
+import { operations, operationAtCursor, stepAnchor, stepsFor, type Operation } from './operations';
 import { fieldAt, proofField } from './proofRefs';
 import { projectionCompletions } from './proofContext';
 import type { ProofGoals } from './goals';
@@ -90,10 +90,11 @@ export class Workbench {
       kind: step.kind, label: step.label, range: step.range, count: focused?.goals.length ?? 0,
       state: result.issues?.length ? 'diagnostics' : remaining ? 'remaining' : 'generated',
     } : undefined;
-    const source = (line: number, op?: Operation): Location | undefined => {
+    const anchors = new Map(ops.map((op) => [op, stepAnchor(owner, op, steps)]));
+    const source = (line: number, op?: Operation): (Location & { anchor?: Position }) | undefined => {
       if (line <= scope.start.line || line > scope.end.line + 1) return;
       const start = { line: line - 1, character: 0 };
-      return { uri: doc.uri, range: op?.range ?? { start, end: start } };
+      return { uri: doc.uri, range: op?.range ?? { start, end: start }, anchor: op && anchors.get(op) };
     };
     const links = (goal: { name: string; line: number; missingSource?: boolean }) => {
       if (goal.missingSource) return {};
@@ -116,7 +117,7 @@ export class Workbench {
     const choices = result.goals.filter((g) => result.focus?.includes(g.name));
     if (!choices.length && result.preferred && !result.selectedStep)
       choices.push(...result.goals.filter((g) => !g.step && g.name === result.preferred));
-    const pairs = choices.flatMap((g) => 'source' in g && g.source && g.proof
+    const pairs = choices.flatMap((g) => 'source' in g && g.source && g.proof && (!g.step || g.source.anchor)
       ? [{ label: g.name, source: g.source, proof: g.proof }] : []);
     if (pairs.length === 1) return pairs[0];
     return { status: pairs.length ? 'Choose a proof obligation' : 'No matching proof field at the cursor', pairs };

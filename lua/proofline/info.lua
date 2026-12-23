@@ -144,10 +144,10 @@ local function draw(panel, rows, diagnostics, native, result)
     local function goal(g)
       add('  ⊢ ' .. g.claim, nil, 'Special')
       if g.source then
-        local pos = g.source.range.start
+        local pos = g.source.anchor or g.source.range.start
         local origin = g.step and ('step ' .. g.step .. '  ·  column ' .. (pos.character + 1)) or 'line only'
         add(('  ↗ %s:%d  ·  %s'):format(vim.fs.basename(vim.uri_to_fname(g.source.uri)), pos.line + 1, origin),
-          g.source, 'Underlined')
+          { uri = g.source.uri, range = { start = pos, ['end'] = pos } }, 'Underlined')
       end
       if g.proof then
         add(('  ↗ %s:%d  ·  D dependencies'):format(vim.fs.basename(vim.uri_to_fname(g.proof.uri)),
@@ -178,6 +178,7 @@ local function draw(panel, rows, diagnostics, native, result)
       end
     end
     panel.goals = goals
+    if result.origin then require('proofline.workbench').follow(panel, goals[panel.selected]) end
     if #goals > 1 then
       add(panel.base and ('Base: ' .. panel.base.name .. '  ·  d clear') or 'd compare selected goal', nil, 'Comment')
     end

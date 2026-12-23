@@ -122,11 +122,17 @@ local function timeline(panel)
     api.nvim_set_current_win(panel.source)
     if result.answer then
       if row.proof then return vim.lsp.util.show_document(row.proof, panel.encoding, { focus = true }) end
-      if row.source then return vim.lsp.util.show_document(row.source, panel.encoding, { focus = true }) end
+      if row.source then
+        local pos = row.source.anchor or row.source.range.start
+        return vim.lsp.util.show_document({ uri = row.source.uri, range = { start = pos, ['end'] = pos } },
+          panel.encoding, { focus = true })
+      end
       return vim.notify('Proofline · no unique position for this goal')
     end
-    if row.line == 0 then return vim.notify('Proofline · no source line reported') end
-    api.nvim_win_set_cursor(panel.source, { row.line, 0 })
+    if row.line == 0 or not row.source then return vim.notify('Proofline · no source line reported') end
+    local pos = row.source.anchor or row.source.range.start
+    local line = api.nvim_buf_get_lines(result.origin.buf, pos.line, pos.line + 1, true)[1]
+    api.nvim_win_set_cursor(panel.source, { pos.line + 1, vim.str_byteindex(line, panel.encoding, pos.character, true) })
     panel.target = row
     api.nvim_exec_autocmds('CursorMoved', { group = 'ProoflineInfo', buffer = result.origin.buf })
   end)

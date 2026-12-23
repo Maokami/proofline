@@ -24,15 +24,36 @@ local function close(tab, state)
   end
 end
 
+local function locate(buf, target, encoding)
+  local pos = target.anchor or target.range.start
+  local line = api.nvim_buf_get_lines(buf, pos.line, pos.line + 1, true)[1]
+  return { pos.line + 1, vim.str_byteindex(line, encoding, pos.character, true) }
+end
+
+function M.follow(panel, goal)
+  if panel.pinned or not goal then return end
+  local tab = api.nvim_win_get_tabpage(panel.win)
+  local state = active[tab]
+  if not state or not owned(tab, state.win, state.buf) or not owned(tab, state.origin, state.original)
+    or panel.source ~= state.origin and panel.source ~= state.win then return end
+  local win = panel.source == state.origin and state.win or state.origin
+  if api.nvim_get_current_win() == win then return end
+  local buf = api.nvim_win_get_buf(win)
+  local target = vim.bo[buf].filetype == 'rattle' and goal.source or goal.proof
+  if not target or vim.uri_from_bufnr(buf) ~= target.uri then return end
+  local ok, pos = pcall(locate, buf, target, panel.encoding)
+  if ok and not vim.deep_equal(api.nvim_win_get_cursor(win), pos) then
+    api.nvim_win_set_cursor(win, pos)
+  end
+end
+
 local function layout(tab, state, target, split, encoding)
   local buf = vim.uri_to_bufnr(target.uri)
   if not api.nvim_buf_is_loaded(buf) and vim.fn.filereadable(vim.uri_to_fname(target.uri)) == 0 then
     error('Paired file is unavailable', 0)
   end
   vim.fn.bufload(buf)
-  local pos = target.range.start
-  local line = api.nvim_buf_get_lines(buf, pos.line, pos.line + 1, true)[1]
-  local col = vim.str_byteindex(line, encoding, pos.character, true)
+  local cursor = locate(buf, target, encoding)
 
   local existing = info.panel()
   if existing and existing.pinned then
@@ -53,8 +74,11 @@ local function layout(tab, state, target, split, encoding)
     vim.bo[buf].buflisted = true
     win = api.nvim_open_win(buf, false, { win = state.origin, split = split })
     state.win, state.buf = win, buf
+    vim.wo[win].linebreak = true
+    vim.wo[win].breakindent = true
+    vim.wo[win].cursorline = true
   end
-  api.nvim_win_set_cursor(win, { pos.line + 1, col })
+  api.nvim_win_set_cursor(win, cursor)
   api.nvim_win_call(win, function() vim.cmd('normal! zv') end)
 end
 
@@ -73,12 +97,14 @@ function M.open()
   local from_source = vim.bo[buf].filetype == 'rattle'
   local cursor, tick = api.nvim_win_get_cursor(origin), api.nvim_buf_get_changedtick(buf)
   local params = vim.lsp.util.make_position_params(origin, client.offset_encoding)
-  local state = { origin = origin }
+  local state = { origin = origin, original = buf }
   active[tab] = state
   local function current()
     if active[tab] ~= state then return false end
     if api.nvim_get_current_tabpage() ~= tab or api.nvim_get_current_win() ~= origin
       or api.nvim_get_current_buf() ~= buf or api.nvim_buf_get_changedtick(buf) ~= tick
+      or vim.uri_from_bufnr(buf) ~= params.textDocument.uri
+      or #vim.lsp.get_clients({ bufnr = buf, name = 'rattle_lsp', id = client.id }) == 0
       or not vim.deep_equal(api.nvim_win_get_cursor(origin), cursor) then
       active[tab] = nil
       return false

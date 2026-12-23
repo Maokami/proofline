@@ -3,7 +3,7 @@ import test from 'node:test';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { scan } from '../language';
 import { index } from '../navigation';
-import { operations as match, operationAtCursor, stepsFor } from '../operations';
+import { operations as match, operationAtCursor, stepAnchor, stepsFor } from '../operations';
 
 const source = '// 𝓁한\r\nfn f() { n += child(a); n += child(b); }';
 const file = 'src/lib.rt';
@@ -39,4 +39,19 @@ test('do not manufacture operation spans for ambiguous or inconsistent evidence'
   assert.deepEqual(operations([step('f()', 'child')], file, owner, goals), []);
   const same = operations([rows[0], step('child(a)', 'child-2')], file, owner, goals);
   assert.equal(operationAtCursor(same, doc.positionAt(source.indexOf('child(a)'))), undefined);
+});
+
+
+test('a reverse jump lands on the requested operation in a nested expression', () => {
+  const source = 'fn sum() { n += xs.at(i).sum(); }';
+  const doc = TextDocument.create('file:///src/lib.rt', 'rattle', 1, source);
+  const owner = index([scan(doc)]).functions[0];
+  const row = (text: string, label: string, kind = 'call') =>
+    ['step', file, '3', source.indexOf(text), text.length, kind, label].join('\t');
+  const steps = stepsFor([
+    row('n += xs.at(i).sum()', 'overflow_add-n', 'compute'),
+    row('xs.at(i)', 'at'), row('xs.at(i).sum()', 'sum'),
+  ], file, owner);
+  assert.deepEqual(steps.map((s) => stepAnchor(owner, s, steps)?.character),
+    ['+=', 'at(', 'sum('].map((text) => source.lastIndexOf(text)));
 });

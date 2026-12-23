@@ -84,6 +84,10 @@ local function check()
   assert(vim.tbl_contains(vim.tbl_map(function(x) return x.label end, candidates.items), 'with_this_child'))
   vim.ui.input = function(_, done) done('with_this_child') end
   assert(picker('S').items[1].label == 'with_this_child')
+  vim.ui.input = function(_, done) done('type: Node → ℕ') end
+  assert(picker('S').items[1].label == 'sum')
+  vim.ui.input = function(_, done) done('conclusion: _ ≡ sum _') end
+  assert(vim.tbl_contains(vim.tbl_map(function(x) return x.label end, picker('S').items), 'with_this_child'))
   vim.ui.input = input
   local timeline = picker('t')
   local function entry(name)

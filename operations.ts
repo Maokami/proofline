@@ -80,3 +80,19 @@ export function operationAtCursor<T extends Step>(ops: T[], cursor: Position) {
     !before(range.start, other.range.start) && !before(other.range.end, range.end)));
   if (narrowest.length === 1) return narrowest[0];
 }
+
+// A chained call can start at exactly the same byte as its receiver. Jump to
+// an operator or callee whose cursor selection round-trips to this very step.
+export function stepAnchor(owner: Owner, step: Step, steps: Step[]) {
+  const { doc } = owner.file;
+  const start = doc.offsetAt(step.range.start);
+  const text = owner.file.text.slice(start, doc.offsetAt(step.range.end));
+  const marker = step.kind === 'call' ? /\b[A-Za-z_]\w*(?=\s*\()/g
+    : step.kind === 'loop' ? /\b(?:while|loop|for)\b/g
+    : /[+*%\-/]=?|<<|>>/g;
+  for (const match of text.matchAll(marker)) {
+    const pos = doc.positionAt(start + match.index);
+    if (operationAtCursor(steps, pos)?.range === step.range) return pos;
+  }
+  if (operationAtCursor(steps, step.range.start)?.range === step.range) return step.range.start;
+}
