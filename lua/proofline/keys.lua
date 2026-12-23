@@ -12,6 +12,7 @@ local groups = {
     { 'w', 'Workbench', 'Pair implementation and proof' },
     { 'g', 'Goals', 'Show generated goals' },
     { 'G', 'Goals!', 'Show remaining goals' },
+    { 'T', 'Try', 'Preview a proof term at a hole' },
     { ']', 'NextGoal', 'Next goal line' },
     { '[', 'PrevGoal', 'Previous goal line' },
     { 'v', 'Verify', 'Check crate theorem' },

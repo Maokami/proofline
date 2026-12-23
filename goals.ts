@@ -18,6 +18,7 @@ export type Goal = {
   given: string[];
   hints: string[];
 };
+type Candidate = { file: string; text: string };
 type Report = { all: Goal[]; issues?: TrialIssue[] };
 type Result = {
   issues?: TrialIssue[];
@@ -207,6 +208,7 @@ export class ProofGoals {
     mode: 'generated' | 'remaining' | 'verify',
     panel?: number,
     cachedOnly = false,
+    candidate?: Candidate,
   ) {
     const toolchain = process.env.PROOFLINE_TOOLCHAIN;
     if (
@@ -227,7 +229,14 @@ export class ProofGoals {
     }
     if (!data.has('app/' + file)) throw Error('Open a Rattle file under src/');
     const snapshot = this.snapshot;
-    const trialData = mode === 'generated' ? this.generated!.data : snapshot.data;
+    let trialData = mode === 'generated' ? this.generated!.data : snapshot.data;
+    if (candidate) {
+      const key = 'app/' + candidate.file;
+      if (mode !== 'verify' || !key.startsWith('app/proofs/') || !snapshot.data.has(key))
+        throw Error('Expected a proof file in the current snapshot');
+      trialData = new Map(snapshot.data);
+      trialData.set(key, candidate.text.replaceAll('\r\n', '\n'));
+    }
     const key = JSON.stringify([file, prefix, mode]);
     if (panel !== undefined) {
       for (const subscribers of this.waiting.values()) subscribers.delete(panel);
@@ -284,9 +293,9 @@ export class ProofGoals {
     return { ...report, reused, detached, crate: args[0] };
   }
 
-  async verify(root: string, files: Source[], file: string) {
+  async verify(root: string, files: Source[], file: string, candidate?: Candidate) {
     try {
-      const result = await this.execute(root, files, file, 'crate', 'verify');
+      const result = await this.execute(root, files, file, 'crate', 'verify', undefined, false, candidate);
       return {
         status:
           'Crate theorem checked for compiler-selected obligations under dependency contracts · no executable verdict' +

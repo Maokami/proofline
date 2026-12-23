@@ -75,7 +75,22 @@ local function check()
   end
   assert(vim.wait(3000, function() return #holes() == 1 end), contents())
   assert(holes()[1].lnum == 69 and holes()[1].col == unfinished:find('?goal', 1, true) - 1)
-  api.nvim_buf_set_lines(0, 69, 70, false, {original})
+  local show, report = vim.lsp.util.open_floating_preview, nil
+  vim.lsp.util.open_floating_preview = function(lines) report = table.concat(lines, '\n') end
+  local function attempt(cmd, expected, result)
+    report = nil
+    vim.cmd(cmd)
+    assert(vim.wait(310000, function() return report ~= nil end), cmd)
+    assert(report:find(expected, 1, true), report)
+    assert(api.nvim_get_current_line() == result, api.nvim_get_current_line())
+  end
+  local term = assert(original:match('λ known%. (.*);$'))
+  assert(vim.fn.exists(':RattleTry') == 2)
+  attempt('RattleTry! refl', 'Theorem check failed', unfinished)
+  attempt('RattleTry ' .. term, 'Preview only', unfinished)
+  assert(#holes() == 1)
+  attempt('RattleTry! ' .. term, 'Applied in this buffer', original)
+  vim.lsp.util.open_floating_preview = show
   vim.cmd('RattleGoals')
   await('answer overflow_add-total')
   assert(vim.wait(3000, function() return #holes() == 0 end))

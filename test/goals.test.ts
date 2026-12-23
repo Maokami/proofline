@@ -290,3 +290,23 @@ test('closure contracts and manual Entry obligations do not inherit the previous
     given: [], facts: [], hints: ['by hand f-step'],
   });
 });
+
+test('checking a candidate leaves the original trial snapshot and diagnostics reusable', async (t) => {
+  toolchain(t);
+  const proof = 'proofs/Lib.antt';
+  const files = [...sources(), scan(TextDocument.create('file:///project/' + proof, 'antt', 1, '?hole'))];
+  const calls: string[] = [];
+  const service = new ProofGoals(async (_, data, args) => {
+    calls.push(args[2] + ':' + data.get('app/' + proof));
+    return { all: [] };
+  });
+  const query = () => service.query('/project', files, file, 'f', true, 1);
+  assert.equal((await query()).reused, false);
+  const attempt = () => service.verify('/project', files, proof, { file: proof, text: 'refl' });
+  assert.ok((await attempt()).verified);
+  assert.ok((await attempt()).verified);
+  assert.equal((await query()).reused, true);
+  assert.equal(files[1].doc.getText(), '?hole');
+  assert.equal((await service.verify('/project', files, file, { file, text: '' })).verified, false);
+  assert.deepEqual(calls, ['remaining:?hole', 'verify:refl', 'verify:refl']);
+});

@@ -405,6 +405,11 @@ function M.attach(buf)
   if vim.bo[buf].filetype == 'rattle' or (vim.bo[buf].filetype == 'antt'
       and api.nvim_buf_get_name(buf):find('/proofs/', 1, true)
       and #vim.lsp.get_clients({ bufnr = buf, name = 'antt' }) == 0) then
+    if vim.bo[buf].filetype == 'antt' then
+      api.nvim_buf_create_user_command(buf, 'RattleTry', function(opts)
+        require('proofline.try').run(buf, opts)
+      end, { force = true, bang = true, nargs = '*' })
+    end
     api.nvim_buf_create_user_command(buf, 'RattleWorkbench', function()
       require('proofline.workbench').open()
     end, { force = true })
