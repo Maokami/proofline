@@ -6,6 +6,7 @@ import { URI } from 'vscode-uri';
 import type { Source } from './language';
 import { snapshot } from './compiler';
 import { dependencies, sameSnapshot } from './workspace';
+import { trialIssues, type TrialIssue } from './trialIssues';
 import { toolchainIdentity, TrialSession } from './trialSession';
 
 export type Goal = {
@@ -17,7 +18,9 @@ export type Goal = {
   given: string[];
   hints: string[];
 };
+type Report = { all: Goal[]; issues?: TrialIssue[] };
 type Result = {
+  issues?: TrialIssue[];
   status: string;
   goals: Goal[];
   lines?: number[];
@@ -123,7 +126,7 @@ async function run(
       fs.writeFileSync(dest, text);
     }
     const collect = session.prepare(toolchain, data, args, dir);
-    return await new Promise<Goal[]>((resolve, reject) => {
+    return await new Promise<Report>((resolve, reject) => {
       const stop = () => child.kill();
       const child = execFile(
         path.join(__dirname, '../tools/run-proof-trial.sh'),
@@ -144,15 +147,16 @@ async function run(
                     (stderr.trim() || error?.message || 'Missing compiler evidence').slice(0, 800),
                 ),
               );
-            return resolve([]);
+            return resolve({ all: [] });
           }
           if (collect && (!error || error.code === 1)) stdout = collect(stdout);
           const goals = readGoals(stdout, prefix, file);
-          if (error && (error.code !== 1 || !goals.length))
+          const issues = trialIssues(stderr, data);
+          if (error && (error.code !== 1 || (!goals.length && !issues.length)))
             return reject(
               Error('Trial failed · ' + (stderr.trim() || error.message).slice(0, 800)),
             );
-          resolve(goals);
+          resolve({ all: goals, issues });
         },
       );
       signal.addEventListener('abort', stop, { once: true });
@@ -170,8 +174,8 @@ export class ProofGoals {
   private queue = Promise.resolve();
   private snapshot?: { id: string; data: Map<string, string>; controller: AbortController };
   private generated?: { id: string; data: Map<string, string> };
-  private completedGenerated = new WeakSet<Promise<Goal[]>>();
-  private cache = new Map<string, Promise<Goal[]>>();
+  private completedGenerated = new WeakSet<Promise<Report>>();
+  private cache = new Map<string, Promise<Report>>();
 
   // Each live panel follows only its latest function. Explicit callers stay subscribed.
   private waiting = new Map<string, Set<number | undefined>>();
@@ -259,7 +263,7 @@ export class ProofGoals {
       this.cache.delete(oldest);
       this.waiting.delete(oldest);
     }
-    const all = await trial;
+    const report = await trial;
     if (snapshot !== this.snapshot) throw Error('Trial superseded');
     const latest = inputs(root, files);
     if (
@@ -270,7 +274,7 @@ export class ProofGoals {
       throw Error('Trial inputs changed, retry');
     }
     if (mode === 'generated') this.completedGenerated.add(trial);
-    return { all, reused };
+    return { ...report, reused };
   }
 
   async verify(root: string, files: Source[], file: string) {
@@ -307,7 +311,7 @@ export class ProofGoals {
         cachedOnly,
       );
       if (!response) return { status: 'Run :RattleGoals to load the proof context', goals: [] };
-      const { all, reused } = response;
+      const { all, reused, issues } = response;
       const unlocated = all.filter((g) => !g.line);
       const goals = typeof line === 'number'
         ? [...all.filter((g) => g.line === line && g.line > 0), ...unlocated]
@@ -317,10 +321,11 @@ export class ProofGoals {
       const where = typeof line === 'number' ? 'line ' + line : 'answer ' + line;
       return {
         status:
-          (goals.length ? 'Compiler trial' : 'No goals reported') +
+          (issues?.length ? 'Trial diagnostics' : goals.length ? 'Compiler trial' : 'No goals reported') +
           ' · ' + where +
           ' · no proof verdict',
         goals,
+        issues,
         reused,
         unlocated: unlocated.length,
         timeline: timeline(all),

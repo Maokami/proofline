@@ -53,6 +53,15 @@ local function draw(panel, rows, diagnostics, native, result)
     if (result.unlocated or 0) > 0 then
       add(('  ! %d without a source line in this function'):format(result.unlocated), nil, 'DiagnosticWarn')
     end
+    for _, issue in ipairs(result.issues or {}) do
+      local hole = issue.diagnostic.code == 'hole'
+      add(('  ↗ %s:%d  ·  %s'):format(issue.file, issue.range.start.line + 1,
+        hole and 'AnTT hole' or 'Compiler diagnostic'), issue, 'DiagnosticError')
+      for _, line in ipairs(vim.split(issue.diagnostic.message, '\n', { plain = true })) do
+        local target = line:match('^this hole needs `(.*)`$')
+        add(target and ('  ⊢ ' .. target) or ('    ' .. line), issue, target and 'Special' or 'Normal')
+      end
+    end
     local goals = vim.list_slice(result.goals)
     local preferred = result.preferred or (current and current.label)
     for i, g in ipairs(goals) do
@@ -175,8 +184,10 @@ local function draw(panel, rows, diagnostics, native, result)
   end
   add(native and 'AnTT  ·  checker diagnostics' or 'Proofline  ·  inferred links', nil, 'Title')
   for _, d in ipairs(diagnostics) do
-    add('! ' .. (d.source or 'Diagnostic'), nil, 'DiagnosticWarn')
-    for _, line in ipairs(vim.split(d.message, '\n', { plain = true })) do add('  ' .. line) end
+    if d.source ~= 'Rattle theorem' or not (result and result.issues) then
+      add('! ' .. (d.source or 'Diagnostic'), nil, 'DiagnosticWarn')
+      for _, line in ipairs(vim.split(d.message, '\n', { plain = true })) do add('  ' .. line) end
+    end
   end
   if native then
     if #diagnostics == 0 then add('No checker diagnostic on this line') end

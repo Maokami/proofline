@@ -68,14 +68,14 @@ test('reuse one trial across lines, share pending requests and evict least recen
   const calls: string[] = [];
   const service = new ProofGoals(async (_, __, args) => {
     calls.push(args[1] + '/' + args[2]);
-    return [12, 4, 12].map((line, i) => ({
+    return { all: [12, 4, 12].map((line, i) => ({
       line,
       name: 'x' + i,
       claim: 'y',
       hints: [],
       given: ['given'],
       facts: ['a : T', 'b : T'].slice(0, i),
-    }));
+    })) };
   });
   const query = (prefix: string, line = 1, remaining = false) =>
     service.query('/project', sources(), file, prefix, remaining, line);
@@ -108,7 +108,7 @@ test('discard stale active and queued results on snapshot changes', async (t) =>
       await new Promise<void>((resolve) =>
         signal.addEventListener('abort', () => resolve(), { once: true }),
       );
-    return [];
+    return { all: [] };
   });
   const query = (prefix: string, text = '') =>
     service.query('/project', sources(text), file, prefix, false, 1);
@@ -130,7 +130,7 @@ test('retry errors and run the full theorem check independently on every explici
   const service = new ProofGoals(async (_, __, args) => {
     modes.push(args[2]);
     if (modes.length % 2) throw Error('compiler error');
-    return [];
+    return { all: [] };
   });
   const query = () => service.query('/project', sources(), file, 'add', true, 7);
   assert.ok(!('lines' in (await query())));
@@ -150,7 +150,7 @@ test('skip superseded queued cursor trials while preserving shared and explicit 
   const service = new ProofGoals(async (_, __, args) => {
     calls.push(args[1]);
     if (args[1] === 'a') await busy;
-    return [];
+    return { all: [] };
   });
   const query = (prefix: string, panel?: number) =>
     service.query('/project', sources(), file, prefix, false, 1, panel);
@@ -181,7 +181,7 @@ test('only completed generated trials survive ordinary answer edits', async (t) 
   const service = new ProofGoals(async (_, data, args) => {
     modes.push(args[2]);
     assert.equal(data.has('app/proofs/Nodes.antt'), args[2] !== 'generated');
-    return [];
+    return { all: [] };
   });
   const files = sources();
   const add = (name: string, text: string) =>
@@ -223,7 +223,7 @@ test('saved dependency changes invalidate generated goals', async (t) => {
   fs.writeFileSync(path.join(base, 'lib/BUILD'), 'rattle_library(name = "lib")');
   const dep = path.join(base, 'lib/src/lib.rt');
   fs.writeFileSync(dep, 'first');
-  const service = new ProofGoals(async () => []);
+  const service = new ProofGoals(async () => ({ all: [] }));
   const files = [scan(TextDocument.create('file://' + root + '/' + file, 'rattle', 1, ''))];
   const query = () => service.query(root, files, file, 'f', false, 1);
   assert.equal((await query()).reused, false);
@@ -245,7 +245,7 @@ test('keep unlocated goals, isolate missing source and never mark line zero', as
     [7, 'site', [], ['first : A']], [0, 'derived', ['only derived'], ['first : A']], [0, 'bare', [], []],
   ]);
   let calls = 0;
-  const service = new ProofGoals(async () => { calls++; return all });
+  const service = new ProofGoals(async () => { calls++; return { all } });
   const query = (line: number | string, cached = false) =>
     service.query('/project', sources(), file, 'f', false, line, undefined, cached);
   assert.equal((await query('derived', true)).goals.length, 0);

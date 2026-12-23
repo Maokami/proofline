@@ -1,5 +1,6 @@
 import type { Source, Token, Hit } from './language';
 import type {
+  Diagnostic,
   Position,
   ReferenceParams,
   TextDocumentPositionParams,
@@ -56,31 +57,43 @@ type CheckedCrate = {
   input: Map<string, string>;
 };
 let crate: CheckedCrate | undefined;
-const checked = new Set<string>();
+const checked = new Map<string, Diagnostic[]>();
+const proofDiagnostics = new Map<string, Diagnostic[]>();
+
+function publish(uri: string) {
+  const source = opened.get(uri);
+  if (!source || companion) return;
+  connection.sendDiagnostics({
+    uri,
+    version: source.doc.version,
+    diagnostics: [...source.diagnostics, ...(checked.get(uri) ?? []), ...(proofDiagnostics.get(uri) ?? [])],
+  });
+}
+
 function clearChecks() {
   crate = undefined;
-  for (const uri of checked) {
-    const source = opened.get(uri);
-    if (source)
-      connection.sendDiagnostics({
-        uri,
-        version: source.doc.version,
-        diagnostics: source.diagnostics,
-      });
-  }
+  const dirty = new Set([...checked.keys(), ...proofDiagnostics.keys()]);
   checked.clear();
+  proofDiagnostics.clear();
+  dirty.forEach(publish);
+}
+
+function publishTrial(base: string, issues: { file: string; diagnostic: Diagnostic }[]) {
+  for (const uri of opened.keys()) {
+    const name = path.relative(base, URI.parse(uri).fsPath);
+    const messages = issues.filter((issue) => issue.file === name).map((issue) => issue.diagnostic);
+    if (JSON.stringify(proofDiagnostics.get(uri) ?? []) === JSON.stringify(messages)) continue;
+    if (messages.length) proofDiagnostics.set(uri, messages);
+    else proofDiagnostics.delete(uri);
+    publish(uri);
+  }
 }
 documents.onDidChangeContent(({ document }) => {
   if (opened.has(document.uri)) trials.invalidate(true);
   clearChecks();
   const file = scan(document);
   opened.set(document.uri, file);
-  if (!companion)
-    connection.sendDiagnostics({
-      uri: document.uri,
-      version: document.version,
-      diagnostics: file.diagnostics,
-    });
+  publish(document.uri);
 });
 documents.onDidClose(({ document }) => {
   trials.invalidate(true);
@@ -214,18 +227,14 @@ connection.onRequest(
       const outcome = rows.pop();
       clearChecks();
       if (outcome === 'failed') {
-        for (const [uri, current] of opened) {
+        for (const uri of opened.keys()) {
           const pathName = path.relative(root, URI.parse(uri).fsPath);
           const text = input.get(pathName);
           if (text === undefined) continue;
           const messages = compilerDiagnostics(rows, pathName, text);
           if (!messages.length) continue;
-          checked.add(uri);
-          connection.sendDiagnostics({
-            uri,
-            version: current.doc.version,
-            diagnostics: [...current.diagnostics, ...messages],
-          });
+          checked.set(uri, messages);
+          publish(uri);
         }
       }
       if (outcome !== 'ok') return [outcome, ...rows].join('\n');
@@ -326,6 +335,7 @@ connection.onRequest(
       Number.isSafeInteger(p.panel) ? p.panel : undefined);
     if (opened.get(file.doc.uri) !== file || graph(file, true) !== before)
       return { status: 'Sources changed, retry', goals: [] };
+    if (p.remaining && 'issues' in result && result.issues) publishTrial(root, result.issues);
     return { ...result, revision };
   },
 );

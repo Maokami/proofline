@@ -59,6 +59,9 @@ export class Workbench {
       this.trials.query(root, graph.files, name, prefix, remaining, field?.name ?? position.line + 1, panel),
       this.steps(root, graph).catch(() => []),
     ]);
+    const issues = result.issues?.map((issue) => ({
+      ...issue, uri: URI.file(path.join(root, issue.file)).toString(), range: issue.diagnostic.range,
+    }));
     const scope = { start: doc.positionAt(owner.fn.at), end: doc.positionAt(owner.fn.until + 1) };
     const ops = rows.at(-1) === 'ok' && result.timeline
       ? operations(rows, name, owner, result.timeline)
@@ -79,7 +82,7 @@ export class Workbench {
     };
     const goals = result.goals.map((g) => ({ ...g, ...(g.missingSource ? {} : links(g)) }));
     return {
-      ...result, goals, preferred, scope, operations: ops,
+      ...result, issues, goals, preferred, scope, operations: ops,
       focus: hit?.goals ?? (field ? [field.name] : []),
       timeline: result.timeline?.map((g) => ({ ...g, ...links(g) })),
       answer: field?.name, owner: owner.path,
