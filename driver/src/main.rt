@@ -141,21 +141,68 @@ fn standard(directory: &str, name: &str) -> Option<(Interface, Layouts)> {
     Some((types, Layouts::Stored(Arc::new(unit))))
 }
 
+fn selected(
+    names: &[String],
+    interfaces: &[Interface],
+    layouts: &[Layouts],
+    direct: Option<&str>,
+) -> Option<(Vec<Interface>, Vec<Layouts>)> {
+    let mut types = Vec::new();
+    let mut code = Vec::new();
+    for i in 0..interfaces.len() {
+        if names[i].is_empty() || direct.is_none() {
+            types.push(interfaces[i].clone());
+            code.push(layouts[i].clone());
+        }
+    }
+    if let Some(edges) = direct {
+        for name in edges.split(',') {
+            if name.is_empty() { continue; }
+            let mut found = false;
+            for i in 0..names.len() {
+                if names[i].as_str() == name {
+                    if found { return None; }
+                    types.push(interfaces[i].clone());
+                    code.push(layouts[i].clone());
+                    found = true;
+                }
+            }
+            if !found { return None; }
+        }
+    }
+    Some((types, code))
+}
+
 fn open(pool: &Pool, files: &Memory, declarations: &mut Vec<String>) -> Option<Session> {
+    let mut names = Vec::new();
     let mut interfaces = Vec::new();
     let mut layouts = Vec::new();
     if let Ok(directory) = std::env::var("PROOFLINE_STDLIB") {
         for name in ["core", "access", "alloc", "os", "std"] {
             let (interface, layout) = standard(&directory, name)?;
+            names.push(String::new());
             interfaces.push(interface);
             layouts.push(layout);
         }
     }
+    let mut krate = String::from("app");
+    let mut edges = None;
     for argument in std::env::args().skip(1) {
-        let (name, root) = argument.split_once('=')?;
+        if edges.is_some() { return None; }
+        let (name, value) = argument.split_once('=')?;
+        let (root, direct) = match value.split_once(',') {
+            Some((path, list)) => (path, Some(list)),
+            None => (value, None),
+        };
+        if name == "@root" {
+            krate = String::from(root);
+            edges = Some(String::from(direct?));
+            continue;
+        }
+        let (types, code) = selected(&names, &interfaces, &layouts, direct)?;
         let mut dep = Session::new(Mode::OneShot, name, CompilationConfig::default(),
-            EffortConfig::default(), interfaces.clone(), &[]);
-        dep.set_layouts(&layouts);
+            EffortConfig::default(), types, &[]);
+        dep.set_layouts(&code);
         dep.set_may_be_library(false);
         if root.starts_with("deps/") {
             dep.load(files, root, pool).ok()?;
@@ -164,6 +211,7 @@ fn open(pool: &Pool, files: &Memory, declarations: &mut Vec<String>) -> Option<S
             dep.load(&Disk, root, pool).ok()?;
             dep.load_asked(&Disk, root, pool).ok()?;
         }
+        names.push(String::from(name));
         interfaces.push(dep.interface(pool).ok()?);
         if root.starts_with("deps/") {
             for module in dep.modules() {
@@ -179,9 +227,14 @@ fn open(pool: &Pool, files: &Memory, declarations: &mut Vec<String>) -> Option<S
         }
         layouts.push(Layouts::Made(dep.codegen_interface(pool).ok()?));
     }
-    let mut session = Session::new(Mode::Incremental, "app", CompilationConfig::default(),
-        EffortConfig::default(), interfaces, &[]);
-    session.set_layouts(&layouts);
+    let direct = match &edges {
+        Some(list) => Some(list.as_str()),
+        None => None,
+    };
+    let (types, code) = selected(&names, &interfaces, &layouts, direct)?;
+    let mut session = Session::new(Mode::Incremental, &krate, CompilationConfig::default(),
+        EffortConfig::default(), types, &[]);
+    session.set_layouts(&code);
     session.set_may_be_library(false);
     Some(session)
 }

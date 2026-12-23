@@ -203,3 +203,15 @@ export function dependencies(
 export function sameSnapshot(a: Map<string, string>, b: Map<string, string>) {
   return a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
 }
+
+export function project(root: string, src: Map<string, string>) {
+  const meta: TrialMeta = { crate: 'app', graph: new Map() };
+  const locations = new Map<string, string>();
+  const deps = dependencies(root, process.env.PROOFLINE_WORKSPACE, locations, meta);
+  const roots = ['src/lib.rt', 'src/main.rt'].filter((name) => src.has(name));
+  if (roots.length !== 1 || (meta.root && roots[0] !== meta.root))
+    throw Error('Expected one crate root matching ' + (meta.root ?? 'src/lib.rt or src/main.rt'));
+  const graph = meta.graph!;
+  const detached = !!meta.detached;
+  return { crate: meta.crate, detached, graph, deps, locations };
+}

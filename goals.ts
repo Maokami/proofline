@@ -5,7 +5,7 @@ import path from 'node:path';
 import { URI } from 'vscode-uri';
 import type { Source } from './language';
 import { snapshot } from './compiler';
-import { dependencies, sameSnapshot } from './workspace';
+import { project, sameSnapshot } from './workspace';
 import { trialIssues, type TrialIssue } from './trialIssues';
 import { toolchainIdentity, TrialSession } from './trialSession';
 
@@ -26,17 +26,19 @@ type Result = {
   lines?: number[];
   unlocated?: number;
   reused?: boolean;
+  detached?: boolean;
+  crate?: string;
   timeline?: ReturnType<typeof timeline>;
 };
 
 function timeline(goals: Goal[]) {
   let previous: Set<string> | undefined;
-  return goals.slice().sort((a, b) => (a.line || Infinity) - (b.line || Infinity)).map(({ line, name, facts, given }) => {
+  return goals.slice().sort((a, b) => (a.line || Infinity) - (b.line || Infinity)).map(({ line, name, facts, given, missingSource }) => {
     const names = new Set(facts.map((fact) => fact.split(' : ', 1)[0]));
     const added = previous ? [...names].filter((key) => !previous!.has(key)) : [];
     const removed = previous ? [...previous].filter((key) => !names.has(key)) : [];
     previous = names;
-    return { line, name, facts: facts.length, given: given.length, added, removed };
+    return { line, name, ...(missingSource ? { missingSource } : {}), facts: facts.length, given: given.length, added, removed };
   });
 }
 
@@ -79,19 +81,20 @@ export function readGoals(text: string, prefix: string, file: string) {
 }
 
 function inputs(root: string, files: Source[]) {
-  const meta = { crate: 'app', graph: new Map<string, string[]>() };
-  const data = dependencies(root, process.env.PROOFLINE_WORKSPACE, new Map(), meta);
+  const src = snapshot(root, files);
+  const meta = project(root, src);
+  const data = meta.deps;
   const deps = [...new Set([...data.keys()].map((k) => k.split('/')[1]))];
   for (const [name, direct] of meta.graph)
     data.set('graph/' + name, direct.map((dep) => dep + '\n').join(''));
-  for (const [name, text] of snapshot(root, files)) data.set('app/' + name, text);
+  for (const [name, text] of src) data.set('app/' + name, text);
   for (const file of files) {
     const uri = URI.parse(file.doc.uri);
     const name = path.relative(root, uri.fsPath);
     if (uri.scheme === 'file' && /^(proofs|specs|lemmas)\/.+\.antt$/.test(name))
       data.set('app/' + name, file.doc.getText().replaceAll('\r\n', '\n'));
   }
-  return { data, args: [meta.crate, ...deps] };
+  return { data, args: [meta.crate, ...deps], detached: meta.detached };
 }
 
 // Mirror collect_specs and generated --antt selection in tools/proof-trial.sh.
@@ -166,8 +169,8 @@ async function run(
   }
 }
 
-function identity(root: string, toolchain: string, args: string[]) {
-  return JSON.stringify([root, toolchainIdentity(toolchain), ...args]);
+function identity(root: string, toolchain: string, args: string[], detached: boolean) {
+  return JSON.stringify([root, toolchainIdentity(toolchain), detached, ...args]);
 }
 
 export class ProofGoals {
@@ -210,8 +213,8 @@ export class ProofGoals {
       this.invalidate();
       throw Error('Run tools/install-goals.sh and set PROOFLINE_TOOLCHAIN');
     }
-    const { data, args } = inputs(root, files);
-    const id = identity(root, toolchain, args);
+    const { data, args, detached } = inputs(root, files);
+    const id = identity(root, toolchain, args, detached);
     if (!this.snapshot || this.snapshot.id !== id || !sameSnapshot(this.snapshot.data, data)) {
       const selected = generatedInputs(data);
       this.invalidate(this.generated?.id === id && sameSnapshot(this.generated.data, selected));
@@ -268,21 +271,23 @@ export class ProofGoals {
     const latest = inputs(root, files);
     if (
       !sameSnapshot(snapshot.data, latest.data) ||
-      id !== identity(root, toolchain, latest.args)
+      id !== identity(root, toolchain, latest.args, latest.detached)
     ) {
       this.invalidate();
       throw Error('Trial inputs changed, retry');
     }
     if (mode === 'generated') this.completedGenerated.add(trial);
-    return { ...report, reused };
+    return { ...report, reused, detached, crate: args[0] };
   }
 
   async verify(root: string, files: Source[], file: string) {
     try {
-      await this.execute(root, files, file, 'crate', 'verify');
+      const result = await this.execute(root, files, file, 'crate', 'verify');
       return {
         status:
-          'Crate theorem checked for compiler-selected obligations under dependency contracts · no executable verdict',
+          'Crate theorem checked for compiler-selected obligations under dependency contracts · no executable verdict' +
+          (result?.detached ? ' · detached snapshot, BUILD not used' : ''),
+        detached: result?.detached,
         verified: true,
       };
     } catch (error) {
@@ -323,8 +328,11 @@ export class ProofGoals {
         status:
           (issues?.length ? 'Trial diagnostics' : goals.length ? 'Compiler trial' : 'No goals reported') +
           ' · ' + where +
-          ' · no proof verdict',
+          ' · no proof verdict' +
+          (response.detached ? ' · detached snapshot, BUILD not used' : ''),
         goals,
+        detached: response.detached,
+        crate: response.crate,
         issues,
         reused,
         unlocated: unlocated.length,

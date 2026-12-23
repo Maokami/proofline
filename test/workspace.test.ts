@@ -1,3 +1,4 @@
+import { driverProject, sameProject } from '../compiler';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
@@ -77,6 +78,20 @@ test('trials keep direct edges distinct from transitive and sibling dependencies
       ['app', ['left', 'right']],
     ],
   );
+  const previous = process.env.PROOFLINE_WORKSPACE;
+  process.env.PROOFLINE_WORKSPACE = dir;
+  t.after(() => {
+    if (previous === undefined) delete process.env.PROOFLINE_WORKSPACE;
+    else process.env.PROOFLINE_WORKSPACE = previous;
+  });
+  const target = () => driverProject(join(dir, 'app'), new Map([['src/lib.rt', '']]));
+  const before = target();
+  assert.deepEqual(before.args, [
+    'leaf=deps/leaf/src/lib.rt,', 'left=deps/left/src/lib.rt,leaf',
+    'right=deps/right/src/lib.rt,', '@root=app,left,right',
+  ]);
+  rule('right', '["//leaf"]');
+  assert.ok(!sameProject(before, target()), 'changed edges restart the driver even with identical files');
   rule('app', '["//left"] + EXTRA');
   assert.throws(read, /literal dependencies/);
   rule('app', 'select({})');

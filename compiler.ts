@@ -2,7 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { relative, isAbsolute } from 'node:path';
 import { URI } from 'vscode-uri';
-import { sameSnapshot } from './workspace';
+import { project, sameSnapshot } from './workspace';
 import type { Source } from './language';
 
 export function snapshot(root: string, files: Source[]) {
@@ -34,10 +34,33 @@ export function delta(old: Map<string, string>, next: Map<string, string>, root:
   return rows.join('\n') + '\n';
 }
 
+export function driverProject(root: string, src: Map<string, string>) {
+  const { crate, detached, graph, deps, locations } = project(root, src);
+  for (const key of deps.keys()) {
+    if (!key.endsWith('.rt')) {
+      deps.delete(key);
+      locations.delete(key);
+    }
+  }
+  const args: string[] = [];
+  for (const [name, direct] of graph) {
+    const label = name === crate ? '@root=' + crate : name + '=deps/' + name + '/src/lib.rt';
+    args.push(label + ',' + direct.join(','));
+  }
+  return { args, deps, locations, detached };
+}
+
+type DriverProject = ReturnType<typeof driverProject>;
+
+export function sameProject(a: DriverProject, b: DriverProject) {
+  return a.detached === b.detached && a.args.join('\n') === b.args.join('\n') &&
+    sameSnapshot(a.deps, b.deps) && sameSnapshot(a.locations, b.locations);
+}
+
 export class Compiler {
   private process?: ChildProcessWithoutNullStreams;
   private previous = new Map<string, string>();
-  private dependencies = new Map<string, string>();
+  private project?: DriverProject;
   private serial = Promise.resolve();
   constructor(
     private readonly executable: string,
@@ -49,8 +72,10 @@ export class Compiler {
     this.process = undefined;
     this.previous.clear();
   }
-  check(files: Map<string, string>, deps = new Map<string, string>()) {
-    const task = this.serial.then(() => this.request(files, deps));
+  check(files: Map<string, string>, input: DriverProject = {
+    args: [], deps: new Map(), locations: new Map(), detached: true,
+  }) {
+    const task = this.serial.then(() => this.request(files, input));
     this.serial = task.then(
       () => {},
       () => {
@@ -59,18 +84,14 @@ export class Compiler {
     );
     return task;
   }
-  private request(files: Map<string, string>, deps: Map<string, string>) {
+  private request(files: Map<string, string>, input: DriverProject) {
     const roots = ['src/lib.rt', 'src/main.rt'].filter((r) => files.has(r));
     if (roots.length !== 1) throw Error('Expected one crate root in src/');
-    if (!sameSnapshot(this.dependencies, deps)) this.stop();
-    this.dependencies = deps;
-    files = new Map([...deps, ...files]);
+    if (this.project && !sameProject(this.project, input)) this.stop();
+    this.project = input;
+    files = new Map([...input.deps, ...files]);
     if (!this.process) {
-      const args = [...this.args];
-      for (const key of deps.keys()) {
-        const name = key.match(/^deps\/(\w+)\/src\/lib\.rt$/)?.[1];
-        if (name) args.push(name + '=' + key);
-      }
+      const args = [...this.args, ...input.args];
       const child = (this.process = spawn(this.executable, args, { stdio: 'pipe' }));
       child.once('exit', () => {
         if (this.process === child) this.stop();

@@ -253,8 +253,26 @@ test('keep unlocated goals, isolate missing source and never mark line zero', as
   const r = await query(7);
   assert.deepEqual(r.lines, [7]);
   assert.equal(r.unlocated, 2);
+  assert.equal(r.timeline?.find((g) => g.name === 'bare')?.missingSource, true);
   assert.equal(r.goals.length, 3);
   assert.equal((await query('derived', true)).goals[0].name, 'derived');
   assert.equal((await query('bare', true)).goals.length, 0);
   assert.equal(calls, 1);
+});
+
+test('detached snapshots disclose scope and configured BUILD roots constrain open buffers', async (t) => {
+  toolchain(t);
+  const root = process.env.PROOFLINE_TOOLCHAIN!;
+  const files = [scan(TextDocument.create('file://' + root + '/' + file, 'rattle', 1, ''))];
+  let calls = 0;
+  const service = new ProofGoals(async () => { calls++; return { all: [] }; });
+  const verify = () => service.verify(root, files, file);
+  assert.match((await verify()).status, /detached/);
+  fs.writeFileSync(path.join(root, 'BUILD'), 'rattle_binary(name = "example")');
+  process.env.PROOFLINE_WORKSPACE = root;
+  assert.equal((await verify()).verified, false);
+  assert.equal(calls, 1);
+  fs.writeFileSync(path.join(root, 'BUILD'), 'rattle_library(name = "example")');
+  assert.equal((await verify()).detached, false);
+  assert.equal(calls, 2);
 });

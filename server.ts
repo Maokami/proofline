@@ -12,8 +12,8 @@ import path from 'node:path';
 import { URI } from 'vscode-uri';
 import { createConnection, TextDocuments, TextDocumentSyncKind } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
-import { Compiler, byteRange, compilerDiagnostics, snapshot } from './compiler';
-import { dependencies, sameSnapshot } from './workspace';
+import { Compiler, byteRange, compilerDiagnostics, driverProject, sameProject, snapshot } from './compiler';
+import { project } from './workspace';
 import * as navigation from './navigation';
 import { scan, complete, docs } from './language';
 
@@ -51,8 +51,7 @@ connection.onInitialize((params) => {
 
 type CheckedCrate = {
   graph: navigation.Graph;
-  deps: Map<string, string>;
-  locations: Map<string, string>;
+  target: ReturnType<typeof driverProject>;
   rows: string[];
   input: Map<string, string>;
 };
@@ -70,11 +69,11 @@ function publish(uri: string) {
   });
 }
 
-function clearChecks() {
+function clearChecks(includeProof = true) {
   crate = undefined;
-  const dirty = new Set([...checked.keys(), ...proofDiagnostics.keys()]);
+  const dirty = new Set([...checked.keys(), ...(includeProof ? proofDiagnostics.keys() : [])]);
   checked.clear();
-  proofDiagnostics.clear();
+  if (includeProof) proofDiagnostics.clear();
   dirty.forEach(publish);
 }
 
@@ -147,10 +146,14 @@ function* files(current?: Source, strict = false) {
       }
       budget -= size;
       const stamp = mtimeMs + ':' + size;
-      if (disk.get(uri)?.stamp !== stamp) {
-        const lang = name.endsWith('.rt') ? 'rattle' : 'antt';
-        const doc = TextDocument.create(uri, lang, 0, fs.readFileSync(name, 'utf8'));
-        disk.set(uri, { stamp, file: scan(doc) });
+      const old = disk.get(uri);
+      if (strict || old?.stamp !== stamp) {
+        const text = fs.readFileSync(name, 'utf8');
+        if (old && old.file.doc.getText() === text) old.stamp = stamp;
+        else {
+          const lang = name.endsWith('.rt') ? 'rattle' : 'antt';
+          disk.set(uri, { stamp, file: scan(TextDocument.create(uri, lang, 0, text)) });
+        }
       }
       yield disk.get(uri)!.file;
     } catch (error) {
@@ -209,23 +212,22 @@ connection.onRequest(
       ? 'Linux compiler configured · explicit checks'
       : 'portable only · set PROOFLINE_DRIVER to an absolute executable path for compiler checks';
     if (p.action === 'status' || !root || companion || !compiler) return status;
-    const before = graph(file);
+    const before = graph(file, true);
     const input = snapshot(root, before.files);
     const name = path.relative(root, URI.parse(file.doc.uri).fsPath);
     const source = input.get(name);
     if (source === undefined) return 'Open a Rattle file under src/';
     try {
-      const locations = new Map<string, string>();
-      const deps = dependencies(root, process.env.PROOFLINE_WORKSPACE, locations);
-      const rows = await compiler.check(input, deps);
+      const target = driverProject(root, input);
+      const rows = await compiler.check(input, target);
       if (
         opened.get(file.doc.uri) !== file ||
-        graph(file) !== before ||
-        !sameSnapshot(deps, dependencies(root))
+        graph(file, true) !== before ||
+        !sameProject(target, driverProject(root, input))
       )
         return 'Source changed · retry';
       const outcome = rows.pop();
-      clearChecks();
+      clearChecks(false);
       if (outcome === 'failed') {
         for (const uri of opened.keys()) {
           const pathName = path.relative(root, URI.parse(uri).fsPath);
@@ -238,7 +240,7 @@ connection.onRequest(
         }
       }
       if (outcome !== 'ok') return [outcome, ...rows].join('\n');
-      crate = { graph: before, deps, locations, rows, input };
+      crate = { graph: before, target, rows, input };
       if (p.action === 'check')
         return (
           'Compiler check passed · ' +
@@ -372,8 +374,10 @@ connection.onRequest(
     const owner = navigation.focus(current, file, file.doc.offsetAt(p.position));
     if (!owner) return { items: [] };
     switch (p.action) {
-      case 'tree':
-        return { items: proofTree(current, owner, p.name) };
+      case 'tree': {
+        const target = project(root, snapshot(root, current.files));
+        return { items: proofTree(current, owner, p.name, target.detached ? undefined : target.crate) };
+      }
       case 'references':
         return { items: proofRefs(current, owner, p.name) };
       case 'search':
@@ -470,12 +474,12 @@ function typedCall(file: Source, token: Token) {
   );
   if (matches.length !== 1) return { target };
   const [, dest, start, length] = matches[0].split('\t');
-  const source = crate.input.get(dest) ?? crate.deps.get(dest);
-  const external = crate.locations.get(dest);
+  const source = crate.input.get(dest) ?? crate.target.deps.get(dest);
+  const external = crate.target.locations.get(dest);
   if (source === undefined) return { target };
   if (external) {
     try {
-      if (!sameSnapshot(crate.deps, dependencies(root))) return;
+      if (!sameProject(crate.target, driverProject(root, crate.input))) return;
     } catch {
       return;
     }
