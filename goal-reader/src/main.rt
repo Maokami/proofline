@@ -36,69 +36,115 @@ fn update(facts: Vec<Fact>, fresh: Fact) -> Vec<Fact>
     kept
 }
 
+// Flags mark an active diagnostic, a goal accepting hints and a counterexample.
+type Scope = (Vec<Fact>, bool, bool, bool);
+
+#[derive(Drop)]
+pub enum Event<'a> {
+    Begin(bool),
+    Add(Fact),
+    Remove(Vec<&'a str>),
+    Goal,
+    Hint,
+    Counterexample,
+    Assignment,
+    Break,
+}
+
+#[total]
+fn step(scope: Scope, event: Event<'_>) -> Scope
+    ensures { result ≡ specs.step scope event }
+{
+    let (facts, active, after_goal, in_example) = scope;
+    match event {
+        Event::Begin(next) => (Vec::new(), next, false, false),
+        Event::Add(fresh) => (update(facts, fresh), active, false, false),
+        Event::Remove(names) => (withdraw_all(facts, names), active, false, false),
+        Event::Goal => (facts, active, active, false),
+        Event::Hint => (facts, active, active && after_goal, false),
+        Event::Counterexample => {
+            let accept = active && after_goal;
+            (facts, active, accept, accept)
+        }
+        Event::Assignment => {
+            let accept = active && after_goal && in_example;
+            (facts, active, accept, accept)
+        }
+        Event::Break => (facts, active, false, false),
+    }
+}
+
 #[unconfined]
 fn main() {
-    let mut facts: Vec<Fact> = Vec::new();
-    let mut active = false;
-    let mut last_fact = false;
-    let mut after_goal = false;
-    let mut in_hint = false;
+    let mut scope: Scope = (Vec::new(), false, false, false);
+    let mut first = false;
+    let mut bare = false;
+    let mut pending: Option<Fact> = None;
     for input in io::stdin().lines() {
         let Ok(line) = input else { return; };
-        if after_goal {
-            if let Some(hint) = line.strip_prefix("      -- ") {
-                if !hint.starts_with("no longer known: ") {
-                    in_hint = hint.contains("does not follow") || hint.contains("the goal fails")
-                        || hint.starts_with("possible counterexample: ")
-                        || (in_hint && hint.starts_with("`") && hint.contains("` = `"));
-                    if in_hint {
-                        println!("hint\t{hint}");
-                    }
+        // Without a source excerpt the CLI prints the body flush left.
+        if first {
+            bare = !line.starts_with("    ") && !line.trim_start().starts_with("--> ");
+            first = false;
+        }
+        let line = if bare && !line.is_empty() && !line.starts_with("error: ") {
+            format!("    {line}")
+        } else { line };
+        if let Some((name, mut fact)) = pending.take() {
+            if let Some(text) = line.strip_prefix("      ") {
+                if text.starts_with("  ") || text.starts_with("| ") || text == "}" {
+                    fact.push_str(" ");
+                    fact.push_str(text.trim_start());
+                    pending = Some((name, fact));
                     continue;
                 }
             }
-            after_goal = false;
-            in_hint = false;
+            scope = step(scope, Event::Add((name, fact)));
         }
         if line.starts_with("error: ") {
-            facts.clear();
-            active = line.contains("has goals that");
-            last_fact = false;
-            if active { println!("owner\t{line}"); }
-        } else if active {
+            scope = step(scope, Event::Begin(line.contains("has goals that")));
+            first = scope.1;
+            if scope.1 { println!("owner\t{line}"); }
+        } else if scope.1 {
             if let Some(site) = line.trim_start().strip_prefix("--> ") {
+                scope = step(scope, Event::Begin(true));
                 println!("source\t{site}");
             } else if line.starts_with("    -- the goals of ") {
-                facts.clear();
-                last_fact = false;
+                scope = step(scope, Event::Begin(true));
             } else if let Some(names) = line.strip_prefix("      -- no longer known: ") {
-                facts = withdraw_all(facts, names.split(", ").collect());
-                last_fact = false;
-            } else if let Some(text) = line.strip_prefix("    goal ") {
-                let Some((key, claim)) = text.split_once(" : ") else { continue; };
-                let Some((name, number)) = key.rsplit_once(", line ") else { continue; };
-                println!("goal\t{number}\t{name}\t{claim}");
-                for (_, fact) in &facts { println!("fact\t{fact}"); }
-                after_goal = true;
-                last_fact = false;
-            } else if let Some(text) = line.strip_prefix("      ") {
-                if last_fact && (text.starts_with("  ") || text.starts_with("| ") || text == "}") {
-                    if let Some((_, fact)) = facts.last_mut() {
-                        fact.push_str(" ");
-                        fact.push_str(text.trim_start());
-                    }
-                } else if !text.starts_with("--") && !text.starts_with(' ')
-                    && let Some((name, _)) = text.split_once(" : ")
+                scope = step(scope, Event::Remove(names.split(", ").collect()));
+            } else if let Some(hint) = line.strip_prefix("      -- ") {
+                let event = if hint.contains("does not follow") || hint.contains("the goal fails")
+                    || hint.starts_with("possible counterexample: ")
                 {
-                    facts = update(facts, (String::from(name), String::from(text)));
-                    last_fact = true;
+                    Event::Counterexample
+                } else if hint.starts_with("`") && hint.contains("` = `") {
+                    Event::Assignment
                 } else {
-                    last_fact = false;
+                    Event::Hint
+                };
+                scope = step(scope, event);
+                if scope.2 { println!("hint\t{hint}"); }
+            } else if let Some(text) = line.strip_prefix("    goal ") {
+                scope = step(scope, Event::Break);
+                let Some((key, claim)) = text.split_once(" : ") else { continue; };
+                let (name, number) = key.rsplit_once(", line ").unwrap_or((key, "0"));
+                scope = step(scope, Event::Goal);
+                println!("goal\t{number}\t{name}\t{claim}");
+                for (_, fact) in &scope.0 { println!("fact\t{fact}"); }
+            } else {
+                scope = step(scope, Event::Break);
+                if let Some(text) = line.strip_prefix("      ") {
+                    if !text.starts_with("--") && !text.starts_with(' ')
+                        && let Some((name, _)) = text.split_once(" : ")
+                    {
+                        pending = Some((String::from(name), String::from(text)));
+                    }
+                } else if line.starts_with("    given ") {
+                    println!("given\t{}", line.trim_start());
+                } else if line.is_empty() || line.starts_with("    if a goal ") || line.starts_with("    otherwise answer ") {
+                    scope = step(scope, Event::Begin(false));
                 }
-            } else if line.starts_with("    given ") {
-                println!("given\t{}", line.trim_start());
-            } else if line.starts_with("    if a goal ") || line.starts_with("    otherwise answer ") {
-                active = false;
             }
         }
     }

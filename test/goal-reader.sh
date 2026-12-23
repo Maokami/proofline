@@ -90,3 +90,61 @@ goal	6	reintroduced	True
 fact	xy : independent
 fact	x : inner
 EXPECTED
+
+# A derived goal can have no line even when its owner has an excerpt.
+# The CLI omits the excerpt and indentation entirely for a missing source.
+result=$("$1" <<'INPUT'
+error: `parent` has goals that proofs/ doesn't answer
+    --> /input/app/src/lib.rt:1024:1
+     |
+1024 | fn parent()
+     | ^
+    given invariant : Type
+      -- invariant is { inner : ℕ; }
+      outer : ℕ
+    goal derived : (x : ℕ) → x ≡ x
+      -- a `usize` may have 32 bits here, unless the crate has #![targets("x86_64-linux")]
+      -- check the guard
+    goal actual, line 1040 : True
+      -- possible counterexample: first
+      -- `outer` = `17`
+error: `inner` has goals that its tactic doesn't prove
+given other : Type
+  -- possible counterexample: outside a goal
+  arg : ℕ
+goal unlocated : True
+  -- possible counterexample: second
+  -- `arg` = `42`
+  -- no longer known: arg
+  -- orphaned comment
+goal empty, line 7 : True
+
+      -- ignored
+error: other error
+    goal stray, line 17 : False
+error: `third` has goals that proofs/ doesn't answer
+goal standalone : True
+INPUT
+)
+diff -u <(printf '%s\n' "$result") - <<'EXPECTED'
+owner	error: `parent` has goals that proofs/ doesn't answer
+source	/input/app/src/lib.rt:1024:1
+given	given invariant : Type
+goal	0	derived	(x : ℕ) → x ≡ x
+fact	outer : ℕ
+hint	a `usize` may have 32 bits here, unless the crate has #![targets("x86_64-linux")]
+hint	check the guard
+goal	1040	actual	True
+fact	outer : ℕ
+hint	possible counterexample: first
+hint	`outer` = `17`
+owner	error: `inner` has goals that its tactic doesn't prove
+given	given other : Type
+goal	0	unlocated	True
+fact	arg : ℕ
+hint	possible counterexample: second
+hint	`arg` = `42`
+goal	7	empty	True
+owner	error: `third` has goals that proofs/ doesn't answer
+goal	0	standalone	True
+EXPECTED

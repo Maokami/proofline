@@ -3,6 +3,8 @@ from Rattle.core.specs.Traits.Cmp use text_eq
 from RattleOwnership.References use RefValue
 from Rattle.core.specs.Lemmas.Text.Pattern use text_eq-eq
 from std.List use append_assoc
+from RattleGenerated.Prelude use Bool, false, true, ◌&&◌
+from Rattle.proofline_goals.types use Event, Begin, Add, Remove, Goal, Hint, Counterexample, Assignment, Break
 
 abbrev pub Fact : Type 0
 Fact = List ℕ × List ℕ
@@ -32,3 +34,42 @@ pub latest-wins : (name old new : List ℕ) (facts : List Fact)
     → update (name, new) (update (name, old) facts) ≡ update (name, new) facts
 latest-wins name old new facts =
   grind only (withdraw-appended (name, old) (withdraw name facts), withdraw-twice name facts)
+
+abbrev pub Scope : Type 0
+Scope = List Fact × Bool × Bool × Bool
+
+abbrev pub step : Scope → Event → Scope
+step _ (Begin active) = ([], active, false, false)
+step s (Add fresh) = (update fresh s.0, s.1, false, false)
+step s (Remove names) = (withdraw_all names s.0, s.1, false, false)
+step s Goal = (s.0, s.1, s.1, false)
+step s Hint = (s.0, s.1, s.1 && s.2, false)
+step s Counterexample = (s.0, s.1, s.1 && s.2, s.1 && s.2)
+step s Assignment = (s.0, s.1, s.1 && s.2 && s.3, s.1 && s.2 && s.3)
+step s Break = (s.0, s.1, false, false)
+
+abbrev pub replay : Scope → List Event → Scope
+replay s [] = s
+replay s (e ∷ rest) = replay (step s e) rest
+
+pub owner-isolation : (s t : Scope) (active : Bool) (rest : List Event)
+    → replay s (Begin active ∷ rest) ≡ replay t (Begin active ∷ rest)
+owner-isolation _ _ _ _ = refl
+
+pub replacement : (s : Scope) (name old new : List ℕ)
+    → step (step s (Add (name, old))) (Add (name, new)) ≡ step s (Add (name, new))
+replacement s name old new = rw (latest-wins name old new s.0) refl
+
+pub hint-after-withdrawal : (s : Scope) (names : List (RefValue (List ℕ)))
+    → (step (step s (Remove names)) Hint).2 ≡ false
+hint-after-withdrawal s names = grind
+
+pub fresh-goal-no-assignment : (s : Scope) → (step (step s Goal) Assignment).2 ≡ false
+fresh-goal-no-assignment s = grind
+
+pub hint-preserves-scope : (s : Scope) → (step (step s Goal) Hint).0 ≡ s.0
+hint-preserves-scope _ = refl
+
+pub counterexample-continuation : (facts : List Fact)
+    → (replay (facts, true, false, false) [ Goal, Counterexample, Assignment ]).2 ≡ true
+counterexample-continuation _ = refl
