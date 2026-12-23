@@ -2,6 +2,7 @@ import { SymbolKind, type Location } from 'vscode-languageserver/node';
 import type { Source } from './language';
 import type { Graph } from './navigation';
 import { proofField } from './proofRefs';
+import { shadowed } from './proofContext';
 
 type Owner = Graph['functions'][number];
 type Node = Location & { label: string; detail: string; depth: number };
@@ -32,27 +33,40 @@ function definitions(graph: Graph) {
   return table;
 }
 
-function imports(file: Source) {
-  const result = new Map<string, { name: string; path?: string }>();
+function imports(file: Source, activeCrate?: string) {
+  const names = new Map<string, { name: string; path?: string }>();
+  const modules = new Map<string, string | undefined>();
+  function localPath(module: string) {
+    const mod = module.match(
+      /^Rattle\.(\w+)\.(?:crate\.)?(proofs|invariants|specs|lemmas)(?:\.(.*))?$/,
+    );
+    if (!mod || mod[1] !== activeCrate) return;
+    const dir = mod[2] === 'invariants' ? 'proofs/Invariants' : mod[2];
+    return (
+      '/' +
+      dir +
+      (mod[3] ? '/' + mod[3].replaceAll('.', '/') : dir === 'proofs/Invariants' ? '' : '/Lib') +
+      '.antt'
+    );
+  }
   for (const match of file.text.matchAll(
     /^[ \t]*(?:pub\s+)?from\s+(\S+)\s+use\s+([^,\n]+(?:,[ \t]*(?:\r?\n[ \t]+)?[^,\n]+)*)/gm,
   )) {
-    const mod = match[1].match(
-      /^Rattle\.\w+\.(?:crate\.)?(proofs|invariants|specs|lemmas)(?:\.(.*))?$/,
-    );
-    const dir = mod?.[1] === 'invariants' ? 'proofs/Invariants' : mod?.[1];
-    const path =
-      mod &&
-      '/' +
-        dir +
-        (mod[2] ? '/' + mod[2].replaceAll('.', '/') : dir === 'proofs/Invariants' ? '' : '/Lib') +
-        '.antt';
+    const path = localPath(match[1]);
     for (const entry of match[2].split(',')) {
       const [name, alias] = entry.trim().split(/\s+as\s+/);
-      if (name) result.set(alias || name, { name, path: path || undefined });
+      if (name)
+        names.set(alias || name, { name, path: names.has(alias || name) ? undefined : path });
     }
   }
-  return result;
+  for (const match of file.text.matchAll(
+    /^[ \t]*(?:pub\s+)?use\s+(\S+)(?:[ \t]+as[ \t]+(\S+))?/gm,
+  )) {
+    const alias = match[2] ?? match[1].split('.').at(-1)!;
+    modules.set(alias, modules.has(alias) ? undefined : localPath(match[1]));
+  }
+  if (!modules.has('specs')) modules.set('specs', '/specs/Lib.antt');
+  return { names, modules };
 }
 
 function* clauses(decl: Declaration) {
@@ -99,7 +113,7 @@ function projection(owner: Owner, label: string) {
 }
 
 // This is a bounded graph of occurrences and candidate declarations in the source.
-export function proofTree(graph: Graph, owner: Owner, name: string): Node[] {
+export function proofTree(graph: Graph, owner: Owner, name: string, activeCrate?: string): Node[] {
   const field = proofField(owner, name);
   if (!field) return [];
   const root: Node = { label: name, detail: 'Proof field · ' + owner.path, depth: 0, ...field.loc };
@@ -118,17 +132,19 @@ export function proofTree(graph: Graph, owner: Owner, name: string): Node[] {
     binder: string | undefined,
     bound = '',
   ) {
-    if (!paths.has(file)) paths.set(file, imports(file));
+    if (!paths.has(file)) paths.set(file, imports(file, activeCrate));
     const imported = paths.get(file)!;
-    const shadowed = new Set(bound.split(/[\s(){}⦃⦄,]+/));
+    const shadowedNames = new Set(bound.split(/[\s(){}⦃⦄,]+/));
     for (const m of body.matchAll(/λ\s*([^.=\n]+)\.|\blet\s+([^\s:=]+)/gu)) {
-      for (const variable of (m[1] || m[2]).split(/\s+/)) shadowed.add(variable);
+      for (const variable of (m[1] || m[2]).split(/\s+/)) shadowedNames.add(variable);
     }
     const seen = new Set<string>();
     for (const m of body.matchAll(/[^\s(){}⦃⦄⟦⟧.,;:@"]+(?:\.[^\s(){}⦃⦄⟦⟧.,;:@"]+)*/gu)) {
       if (result.length >= limit) return;
       const label = m[0];
       if (seen.has(label) || /^\s*=($|\s)/.test(body.slice(m.index + label.length))) continue;
+      if (binder && label.startsWith(binder + '.') && shadowed(body.slice(0, m.index), binder))
+        continue;
       seen.add(label);
       const use = { uri: file.doc.uri, range: file.range(offset + m.index, label.length) };
       if (binder && binder !== '_' && label.startsWith(binder + '.')) {
@@ -144,9 +160,9 @@ export function proofTree(graph: Graph, owner: Owner, name: string): Node[] {
         continue;
       }
       const [qualifier, member, ...rest] = label.split('.');
-      if (shadowed.has(qualifier) || rest.length) continue;
-      const imp = imported.get(label);
-      const path = member ? file.modules.get(qualifier) : imp?.path;
+      if (binder === qualifier || shadowedNames.has(qualifier) || rest.length) continue;
+      const imp = imported.names.get(label);
+      const path = member ? imported.modules.get(qualifier) : imp?.path;
       if ((member || imp) && !path) continue;
       const named = table.get(imp?.name ?? member ?? label);
       if (!named) continue;
@@ -200,7 +216,14 @@ export function proofTree(graph: Graph, owner: Owner, name: string): Node[] {
       }
     }
   }
-  visit(field.file, field.offset, field.body, 1, field.binder);
+  visit(
+    field.file,
+    field.expression,
+    field.file.text.slice(field.expression, field.end),
+    1,
+    field.binder,
+    field.bound,
+  );
   if (result.length === limit) root.detail += ' · display limit reached';
   return result;
 }

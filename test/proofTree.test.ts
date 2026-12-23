@@ -31,7 +31,7 @@ test('proof tree follows imported helpers, bounds cycles and uses precise projec
     ),
   );
   const graph = index([source, answer, helpers]);
-  const nodes = proofTree(graph, graph.functions[0], 'returns');
+  const nodes = proofTree(graph, graph.functions[0], 'returns', 'demo');
   assert.deepEqual(
     nodes.map((n) => n.label),
     [
@@ -66,7 +66,7 @@ test('ambiguous declarations stay clickable but do not select a transitive path'
     file('proofs/' + n + '.antt', 'helper : Type\nhelper = known.wrong'),
   );
   const graph = index([source, field, ...files]);
-  const nodes = proofTree(graph, graph.functions[0], 'returns');
+  const nodes = proofTree(graph, graph.functions[0], 'returns', 'demo');
   assert.deepEqual(
     nodes.filter((n) => n.depth === 2).map((n) => n.uri),
     files.map((f) => f.doc.uri),
@@ -81,7 +81,7 @@ test('a helper does not resolve its bound arguments as declarations', () => {
     'walk : Type\nwalk helper = let other = helper in other\nhelper : Type\nother : Type',
   );
   const graph = index([source, answer, helper]);
-  const nodes = proofTree(graph, graph.functions[0], 'returns');
+  const nodes = proofTree(graph, graph.functions[0], 'returns', 'demo');
   assert.ok(nodes.some((n) => n.label === 'walk'));
   assert.ok(!nodes.some((n) => ['other', 'helper'].includes(n.label)));
 });
@@ -97,7 +97,7 @@ test('upstream Node::sum links a helper, invariant and contract', { skip: !vec }
   ].map((n) => file(n, readFileSync(vec + '/' + n, 'utf8')));
   const graph = index(files);
   const owner = graph.functions.find((item) => item.path === 'impl Node::sum')!;
-  const tree = proofTree(graph, owner, 'overflow_add-total');
+  const tree = proofTree(graph, owner, 'overflow_add-total', 'app');
   for (const [name, uri] of [
     ['with_this_child', 'Nodes.antt'],
     ['sum_from-next', 'Trees.antt'],
@@ -121,7 +121,7 @@ test('resolves a named argument without following a record field label as a help
   );
   const graph = index([source, proof]);
   assert.deepEqual(
-    proofTree(graph, graph.functions[0], 'returns').map((n) => n.label),
+    proofTree(graph, graph.functions[0], 'returns', 'demo').map((n) => n.label),
     ['returns', 'ctx.requires.limit', 'requires limit'],
   );
 });
@@ -135,9 +135,62 @@ test('an explicit multiline import disambiguates a same-named declaration', () =
     file('proofs/' + n + '.antt', 'helper : Type\nhelper = Type'),
   );
   const graph = index([source, proof, ...helpers]);
-  const targets = proofTree(graph, graph.functions[0], 'returns').filter((n) => n.depth === 2);
+  const targets = proofTree(graph, graph.functions[0], 'returns', 'demo').filter(
+    (n) => n.depth === 2,
+  );
   assert.deepEqual(
     targets.map((n) => n.uri),
     [helpers[0].doc.uri],
   );
+});
+
+test('a shadowing lambda, let or branch does not attribute its projection to the owner', () => {
+  for (const body of [
+    '(λ k. k.requires.limit) other',
+    'let k = other in k.requires.limit',
+    'elim other [ inl k ↦ k.requires.limit | inr x ↦ x ]',
+  ]) {
+    const proof = file(
+      'proofs/Lib.antt',
+      'pub lookup-returns : lookup-returns-goal\nlookup-returns k = ' + body,
+    );
+    const graph = index([source, proof]);
+    const nodes = proofTree(graph, graph.functions[0], 'returns');
+    assert.deepEqual(
+      nodes.map((n) => n.label),
+      ['returns'],
+      body,
+    );
+  }
+  const proof = file(
+    'proofs/Lib.antt',
+    'pub lookup-returns : lookup-returns-goal\nlookup-returns k = (λ k. k.requires.limit) k.requires.limit',
+  );
+  const graph = index([source, proof]);
+  const nodes = proofTree(graph, graph.functions[0], 'returns');
+  assert.equal(
+    proof.doc.offsetAt(nodes[1].range.start),
+    proof.text.lastIndexOf('k.requires.limit'),
+  );
+  assert.equal(nodes[2].label, 'requires limit');
+});
+
+test('imports only expand inside the active crate, including qualified aliases', () => {
+  const helper = file('specs/Helpers.antt', 'pub distant : Type\ndistant = Type');
+  for (const [line, term] of [
+    ['from Rattle.other.specs.Helpers use distant', 'distant'],
+    ['from Rattle.other.specs.Helpers use distant as alias', 'alias'],
+    ['use Rattle.other.specs.Helpers as H', 'H.distant'],
+  ]) {
+    const proof = file(
+      'proofs/Lib.antt',
+      line + '\npub lookup : lookup-needs\nlookup = record { returns = λ k. ' + term + ' k.args; }',
+    );
+    const graph = index([source, proof, helper]);
+    const resolves = (crate?: string) =>
+      proofTree(graph, graph.functions[0], 'returns', crate).some((n) => n.uri === helper.doc.uri);
+    assert.equal(resolves('demo'), false, line);
+    assert.equal(resolves(), false, line);
+    assert.equal(resolves('other'), true, line);
+  }
 });

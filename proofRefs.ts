@@ -1,14 +1,51 @@
 import type { Location } from 'vscode-languageserver/node';
 import type { Graph } from './navigation';
+import { shadowed } from './proofContext';
 
 type Owner = Graph['functions'][number];
 type Reference = Location & { label: string; detail: string };
 
+function parameters(body: string, offset: number, args = '') {
+  const lambda = !args.trim() ? /^λ\s+([^.]+)\./u.exec(body) : undefined;
+  const bound = (lambda?.[1] ?? args).trim();
+  const binder = bound.split(/\s+/)[0] || undefined;
+  return { binder, bound, expression: offset + (lambda?.[0].length ?? 0) };
+}
+
 function fields(answer: Owner['answers'][number]) {
-  const { file, at, until } = answer;
-  const record = /^[ \t]*([^\s=]+)\s*=\s*record\s*\{/m.exec(file.text.slice(at, until));
-  if (!record || record[1] !== answer.symbol.name) return [];
-  const start = at + record.index + record[0].length;
+  const { file, at, until, symbol, query, ownerKey } = answer;
+  if (!ownerKey || !/^[\w-]+$/.test(symbol.name)) return [];
+  const named = answer.kind === 10 && query === symbol.name + '-goal';
+  const record = answer.kind === 2 && symbol.name === ownerKey;
+  if (!named && !record) return [];
+  const equation = new RegExp(
+    '^([ \\t]*)' + symbol.name + "((?:[ \\t]+[\\p{L}\\p{N}_'-]+)*)[ \\t]*=[ \\t\\r\\n]*",
+    'gmu',
+  );
+  const equations = [...file.text.slice(at, until).matchAll(equation)];
+  if (equations.length !== 1) return [];
+  const [eq] = equations;
+  const rhs = at + eq.index + eq[0].length;
+  if (named) {
+    const name = symbol.name.slice(ownerKey.length + 1);
+    const start = at + eq.index + eq[1].length;
+    const body = file.text.slice(rhs, until).trimEnd();
+    return [
+      {
+        file,
+        name,
+        start,
+        end: rhs + body.length,
+        offset: rhs,
+        body,
+        ...parameters(body, rhs, eq[2]),
+        loc: { uri: file.doc.uri, range: file.range(start, symbol.name.length) },
+      },
+    ];
+  }
+  const head = /^record\s*\{/.exec(file.text.slice(rhs, until));
+  if (!head) return [];
+  const start = rhs + head[0].length;
   const end = file.pairs.get(start - 1);
   if (end === undefined || end >= until) return [];
   const matches = [];
@@ -25,10 +62,17 @@ function fields(answer: Owner['answers'][number]) {
       const start = from + head[0].indexOf(name);
       const offset = from + head[0].length;
       const body = file.text.slice(offset, i);
-      const lambda = /^λ\s+([^\s.]+)(?:\s+[^\s.]+)*\s*\./u.exec(body);
       const loc = { uri: file.doc.uri, range: file.range(start, name.length) };
-      matches.push({ file, offset, body, name, loc, start, end: i,
-        binder: lambda?.[1], expression: offset + (lambda?.[0].length ?? 0) });
+      matches.push({
+        file,
+        offset,
+        body,
+        name,
+        loc,
+        start,
+        end: i,
+        ...parameters(body, offset),
+      });
     }
     from = i + 1;
   }
@@ -51,7 +95,9 @@ export function fieldAt(owner: Owner, file: Owner['file'], cursor: number) {
 export function proofRefs(graph: Graph, owner: Owner, name: string): Reference[] {
   const field = proofField(owner, name);
   if (!field) return [];
-  const { file, offset, body, binder } = field;
+  const { file, expression: offset, binder } = field;
+  const body = file.text.slice(offset, field.end);
+  const bound = new Set(field.bound.split(/\s+/));
   const helpers = new Map<string, number>();
   for (const src of graph.files) {
     if (src.rt || !src.doc.uri.includes('/proofs/')) continue;
@@ -61,7 +107,8 @@ export function proofRefs(graph: Graph, owner: Owner, name: string): Reference[]
   for (const m of body.matchAll(/[^\s(){}⦃⦄⟦⟧.,;:@"]+(?:\.[^\s(){}⦃⦄⟦⟧.,;:@"]+)*/gu)) {
     const label = m[0];
     const projection = !!binder && binder !== '_' && label.startsWith(binder + '.');
-    if (!projection && helpers.get(label) !== 1) continue;
+    if (projection && shadowed(body.slice(0, m.index), binder)) continue;
+    if (!projection && (bound.has(label) || helpers.get(label) !== 1)) continue;
     refs.push({
       label,
       uri: file.doc.uri,

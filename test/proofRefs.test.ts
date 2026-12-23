@@ -62,3 +62,57 @@ test('field lookup identifies the outer answer and its own lambda binder', () =>
   const repeated = proof('x = λ k. k.old; x = λ k. k.new');
   assert.equal(fieldAt(index([source, repeated]).functions[0], repeated, repeated.text.indexOf('k.old')), undefined);
 });
+
+function named(text: string) {
+  return scan(TextDocument.create('file:///proofs/Named.antt', 'antt', 1, text));
+}
+
+test('individual goal declarations bind only their own equation and arguments', () => {
+  const file = named(
+    [
+      'pub sum-loop-index-preserved {𝓁} : needs.sum-loop-index-preserved-goal {𝓁}',
+      'sum-loop-index-preserved ctx i is_in =',
+      '    ctx.loop-index.invariant',
+      'pub sum-returns : sum-returns-goal',
+      'sum-returns = λ state. state.args',
+    ].join('\n'),
+  );
+  const graph = index([source, file]);
+  const owner = graph.functions[0];
+  const field = fieldAt(owner, file, file.text.indexOf('ctx.loop'))!;
+  assert.equal(field.name, 'loop-index-preserved');
+  assert.equal(field.binder, 'ctx');
+  assert.equal(file.doc.getText(field.loc.range), 'sum-loop-index-preserved');
+  assert.equal(file.text.slice(field.expression, field.end), 'ctx.loop-index.invariant');
+  assert.equal(proofField(owner, 'returns')!.binder, 'state');
+  assert.deepEqual(
+    proofRefs(graph, owner, 'returns').map((r) => r.label),
+    ['state.args'],
+  );
+  assert.equal(fieldAt(owner, file, file.text.indexOf('pub sum-returns')), undefined);
+});
+
+test('duplicate declarations, mixed answers and mismatched signatures stay unresolved', () => {
+  const valid = 'pub sum-returns : sum-returns-goal\nsum-returns k = k.args';
+  for (const files of [
+    [named(valid + '\n' + valid)],
+    [named(valid), proof('returns = λ known. known.args')],
+    [named('pub sum-returns : sum-other-goal\nsum-returns k = k.args')],
+    [named('pub sum : sum-given\nsum = record { returns = λ k. k.args }')],
+    [named('pub sum-returns : sum-returns-goal\nsum-other k = k.args')],
+  ]) {
+    const owner = index([source, ...files]).functions[0];
+    assert.equal(proofField(owner, 'returns'), undefined);
+  }
+});
+
+test('parameterized records retain the first lambda argument and skip rebindings', () => {
+  const file = named(
+    'pub sum {𝓁} : (g : _) → sum-needs {𝓁} g\nsum _ = record { returns = λ v _. (λ v. v.fake) v.args; }',
+  );
+  const graph = index([source, file]);
+  assert.deepEqual(
+    proofRefs(graph, graph.functions[0], 'returns').map((r) => r.label),
+    ['v.args'],
+  );
+});

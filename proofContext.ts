@@ -77,7 +77,7 @@ export function projectionDetail(facts: string[], path: string): string | undefi
 
 // Input starts after the answer lambda. Only unmatched groups can enclose
 // the cursor. Reject a possible rebinding rather than offer the outer facts.
-function shadowed(text: string, binder: string) {
+export function shadowed(text: string, binder: string) {
   const frames = [{ close: '', text: '' }];
   for (const ch of text) {
     const close = pairs.get(ch);
@@ -86,7 +86,7 @@ function shadowed(text: string, binder: string) {
       const group = frames.pop();
       if (!frames.length || group?.close !== ch) return true;
       const parent = frames.at(-1)!;
-      const pattern = group.text.split(':', 1)[0].split(/\s+/);
+      const pattern = group.text.split(':', 1)[0].split(/[\s,]+/);
       parent.text += pattern.includes(binder) ? ' ' + binder + ' ' : ' ';
     } else frames.at(-1)!.text += ch;
   }
