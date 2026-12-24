@@ -27,6 +27,12 @@ With the [goal toolchain](#compiler-goals) and [matching driver](docs/design.md#
 
 Press `\w` again to close the splits Proofline created. A pre-existing window or pinned panel stays open. If the call has several matching answers, the workbench asks which to open. A missing or ambiguous link never creates a proof file.
 
+### Start a missing answer
+
+Remove the `overflow_add-total` field on line 70 of `proofs/Nodes.antt` in an unsaved buffer. Press `\w` at the addition in `src/main.rt`. When the typed operation points to one supported answer record, Proofline offers **Keep unchanged** first and previews `overflow_add-total = ?goal;` as the second choice. Choose the draft, move to its hole and press `\G` to see what the checker expects. Undo restores the buffer. No file is saved.
+
+Only a unique, attached, directly imported `-needs` record in a supported public proof module qualifies. A missing record, ambiguous step or unfamiliar syntax keeps the goal available for reading.
+
 ## Keyboard shortcuts
 
 In a Rattle buffer, press `\` then Space to choose an action, or `\?` to see active shortcuts. Press `\o` to enter the panel and Tab to return. See the [keymap cheat sheet](doc/proofline.txt) or run `:help proofline`. For a manual checkout, run `:helptags doc` once from the repository root.
@@ -98,7 +104,7 @@ Add this plugin spec to your [lazy.nvim](https://github.com/folke/lazy.nvim) con
 ```lua
 {
   "Maokami/proofline",
-  tag = "v0.5.0",
+  tag = "v0.6.0",
   ft = { "rattle", "antt" },
   build = "npm ci --ignore-scripts --include=dev && npm run build",
 }
@@ -109,7 +115,7 @@ Filetype detection loads before the plugin, so opening a `.rt` or `.antt` file s
 ### Manual installation
 
 ```sh
-git clone --branch v0.5.0 https://github.com/Maokami/proofline.git ~/projects/proofline
+git clone --branch v0.6.0 https://github.com/Maokami/proofline.git ~/projects/proofline
 cd ~/projects/proofline
 npm ci --ignore-scripts --include=dev && npm run build
 ```

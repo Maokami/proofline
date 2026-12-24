@@ -5,6 +5,7 @@ import { Compiler, driverProject, sameProject, snapshot } from './compiler';
 import { sameSnapshot } from './workspace';
 import { focus, operationAt, type Graph } from './navigation';
 import { operations, operationAtCursor, stepAnchor, stepsFor, type Operation } from './operations';
+import { scaffold } from './scaffold';
 import { fieldAt, proofField } from './proofRefs';
 import { projectionCompletions } from './proofContext';
 import type { ProofGoals } from './goals';
@@ -87,7 +88,8 @@ export class Workbench {
     const focused = hit ? ops.find((op) => op.range === hit.range)
       : ops.find((op) => field && op.goals.includes(field.name));
     const names = result.goals.filter((g) => g.line).map((g) => g.name);
-    const suggested = !field && !hit ? operationAt(owner, at, names) : undefined;
+    const covered = !field && (hit || steps.some((step) => operationAtCursor([step], position)));
+    const suggested = !field && !covered ? operationAt(owner, at, names) : undefined;
     const preferred = field?.name ?? focused?.goals[0] ?? suggested;
     const step = hit ?? focused;
     const selectedStep = step && result.timeline ? {
@@ -106,8 +108,11 @@ export class Workbench {
       return { source: source(goal.line, op), proof: proofField(owner, goal.name)?.loc, step: op?.label };
     };
     const goals = result.goals.map((g) => ({ ...g, ...links(g) }));
+    const missing = !remaining && focused?.goals.filter((name) => !proofField(owner, name));
+    const status = missing && missing.length
+      ? result.status + ' · No unique proof field for ' + missing.join(', ') : result.status;
     return {
-      ...result, driver, issues, goals, preferred, scope, operations: ops,
+      ...result, driver, status, issues, goals, preferred, scope, operations: ops,
       selectedStep,
       focus: field ? [field.name] : focused?.goals ?? [],
       timeline: result.timeline?.map((g) => ({ ...g, ...links(g) })),
@@ -121,9 +126,23 @@ export class Workbench {
     const choices = result.goals.filter((g) => result.focus?.includes(g.name));
     if (!choices.length && result.preferred && !result.selectedStep)
       choices.push(...result.goals.filter((g) => !g.step && g.name === result.preferred));
-    const pairs = choices.flatMap((g) => 'source' in g && g.source && g.proof && (!g.step || g.source.anchor)
-      ? [{ label: g.name, source: g.source, proof: g.proof }] : []);
+    const owner = file.rt && focus(graph, file, file.doc.offsetAt(position));
+    const pairs = [];
+    for (const goal of choices) {
+      if (!('source' in goal) || !goal.source || (goal.step && !goal.source.anchor)) continue;
+      const link = { label: goal.name, source: goal.source };
+      if (goal.proof) pairs.push({ ...link, proof: goal.proof });
+      else if (owner && goal.step && result.selectedStep) {
+        const proposal = result.detached === false && scaffold(root, graph, owner, goal.name, result.crate);
+        pairs.push(proposal
+          ? { ...link, ...proposal, missing: true }
+          : { ...link, missing: true, status: 'No unique answer field · review proofs/ or run :RattleGoals! to check existing tactics' });
+      }
+    }
     if (pairs.length === 1) return pairs[0];
+    if (!pairs.length && file.rt) return {
+      goalsOnly: true, status: 'No unique source-to-proof link · showing generated goals only',
+    };
     return { status: pairs.length ? 'Choose a proof obligation' : 'No matching proof field at the cursor', pairs };
   }
 

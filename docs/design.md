@@ -36,25 +36,25 @@ The [build script](../tools/build-engine.sh) pins the [Rattle revision](https://
 
 ## Compiler session
 
-Use the driver from the [matching preview](https://github.com/Maokami/proofline/releases/tag/v0.5.0). The following commands use GitHub CLI from the Proofline checkout. Stop if the checksum fails.
+Use the driver from the [matching preview](https://github.com/Maokami/proofline/releases/tag/v0.6.0). The following commands use GitHub CLI from the Proofline checkout. Stop if the checksum fails.
 
 ```sh
 (
   set -e
-  dest="$HOME/.local/share/rattle-lsp/drivers/v0.5.0"
+  dest="$HOME/.local/share/rattle-lsp/drivers/v0.6.0"
   mkdir -p "$dest"
   cd "$dest"
-  gh release download v0.5.0 --repo Maokami/proofline \
-    --pattern proofline-driver-v0.5.0-linux-amd64.tar.gz --pattern SHA256SUMS
+  gh release download v0.6.0 --repo Maokami/proofline \
+    --pattern proofline-driver-v0.6.0-linux-amd64.tar.gz --pattern SHA256SUMS
   shasum -a 256 -c SHA256SUMS
-  tar -xzf proofline-driver-v0.5.0-linux-amd64.tar.gz
+  tar -xzf proofline-driver-v0.6.0-linux-amd64.tar.gz
 )
 ```
 
 On Linux x86-64 set these variables before starting Neovim. On macOS follow [the Docker steps](#mac-with-docker) instead. Neither setup installs the separate [goal toolchain](../README.md#compiler-goals).
 
 ```sh
-export PROOFLINE_DRIVER="$HOME/.local/share/rattle-lsp/drivers/v0.5.0/proofline-driver"
+export PROOFLINE_DRIVER="$HOME/.local/share/rattle-lsp/drivers/v0.6.0/proofline-driver"
 export PROOFLINE_STDLIB="$(dirname "$PROOFLINE_DRIVER")/stdlib"
 ```
 
@@ -88,7 +88,7 @@ Extract the driver as above or adjust the path for your own build. With a runnin
 
 ```sh
 docker pull --platform linux/amd64 debian:bookworm-slim
-export PROOFLINE_LINUX_BINARY="$HOME/.local/share/rattle-lsp/drivers/v0.5.0/proofline-driver"
+export PROOFLINE_LINUX_BINARY="$HOME/.local/share/rattle-lsp/drivers/v0.6.0/proofline-driver"
 chmod +x "$PROOFLINE_LINUX_BINARY"
 export PROOFLINE_DRIVER="$PWD/tools/driver-docker.sh"
 ```
@@ -117,5 +117,7 @@ The Infoview keeps several kinds of evidence separate.
 ## Proof editing
 
 `proofline/pair` opens an existing answer or the corresponding source location. Within a created pair, the inactive window follows matching goals in the same file. Pinning freezes updates. Completion and hover for an answer binder use a completed, matching generated trial only. They never start Docker on their own. Nested record projections come from the goal's reconstructed facts. Ambiguous fields and possible shadowing suppress suggestions.
+
+When a typed step has no matching field, [the draft planner](../scaffold.ts) accepts a narrow source shape. It requires an attached crate, one matching public record with a direct `-needs` import, a supported proof module, complete field delimiters and no conflicting answer. It places a fresh named hole at the end of the record. The hole stands for the entire field because the report does not encode binder arity. The editor checks the text digest, both cursors, buffer identity and editability, and asks the server to recompute the proposal after explicit selection. This is an unsaved edit. The checker determines its expected type.
 
 `proofline/goals` in remaining mode can publish a checker diagnostic when the path, line excerpt and Unicode marker agree with the submitted snapshot. `proofline/try` requires exactly one reported hole under the cursor. It overlays one candidate on an in-memory copy and runs a fresh crate theorem check. It shares no proof verdict with the original buffer. Success permits one optional editor change. A renamed buffer, stale request, detached client or changed cursor discards the edit. A new verification of the edited crate is still explicit.
