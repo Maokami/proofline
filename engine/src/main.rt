@@ -199,6 +199,30 @@ pub fn contains(start: usize, end: usize, position: usize) -> bool
     start <= position && position < end
 }
 
+#[total]
+fn root_queue(root: usize) -> Vec<usize>
+    ensures { result ≡ [ root ] }
+    ensures reach { specs.Seeded root result }
+{
+    let mut queue = Vec::new();
+    queue.push(root);
+    queue
+}
+
+#[total]
+fn discover(parent: &mut [usize], queue: &mut Vec<usize>, current: usize, next: usize)
+    ensures update {
+        (parent.new, queue.new) ≡ specs.discovery current next parent.old queue.old
+    }
+    ensures reach { specs.Preserves current next queue.old queue.new }
+{
+    let count = parent.len();
+    if current < count && contains(0, count, next) && parent[next] == count {
+        parent[next] = current;
+        queue.push(next);
+    }
+}
+
 // Row i lists the dependents of symbol i. Emit a shortest-path tree.
 #[unconfined]
 fn impact(input: &str) {
@@ -211,7 +235,7 @@ fn impact(input: &str) {
         return;
     }
     let mut parent = vec![rows.len(); rows.len()];
-    let mut queue = vec![start];
+    let mut queue = root_queue(start);
     parent[start] = start;
     let mut cursor = 0;
     while cursor < queue.len() {
@@ -219,11 +243,7 @@ fn impact(input: &str) {
         let Some(row) = rows.get(current) else { return; };
         for edge in row.split(',') {
             if let Ok(next) = edge.parse::<usize>() {
-                let Some(slot) = parent.get_mut(next) else { continue; };
-                if contains(0, rows.len(), next) && *slot == rows.len() {
-                    *slot = current;
-                    queue.push(next);
-                }
+                discover(&mut parent, &mut queue, current, next);
             }
         }
         cursor += 1;
