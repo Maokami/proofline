@@ -127,7 +127,7 @@ A snapshot number is local to the server process. The host gives each function a
 
 [AnTT](../engine/specs/Lib.antt) proves that accepting a crate theorem requires equal revisions, identical crate owners, the explicit verification event, an attached workspace and one artifact. It also proves that an empty trial, a detached check or a preview cannot grant this state. The total Rattle function implements the decision and has separate freshness, scope and artifact contracts. The [parity suite](../tools/parity.ts) compares the native and Wasm programs. The [editor test](../test/feedback.lua) checks an edit followed by an empty remaining trial.
 
-The host still owns snapshot collection, the owner map, process identity and the check for a fresh theorem. Neovim clears signs on edits and invalidates old receipts when a subsequent query observes different inputs. Changes outside the editor are visible at the next strict query. Neither the transport nor the Wasm backend carries a formal equivalence proof.
+The host still owns snapshot collection, the owner map, process identity and the check for a fresh theorem. Neovim clears signs on edits and invalidates old receipts when a subsequent query observes different inputs. The next strict query also checks the [installation identity](adr/0006-checker-lifetime.md), including compiler and logic manifest metadata, even if the open files are unchanged. Neither the transport nor the Wasm backend carries a formal equivalence proof.
 
 ### Goal exploration
 
