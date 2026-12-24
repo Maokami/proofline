@@ -78,7 +78,7 @@ export SIDEFANG_WORKSPACE="$HOME/projects/rattle/rattle"
 nvim -u "$PWD/nvim.lua" +47 "$SIDEFANG_WORKSPACE/tests/programs/vec/app/src/main.rt"
 ```
 
-설치 스크립트는 Linux x86-64용 도구 모음의 체크섬을 확인하고 Rattle로 작성한 `goal-reader`를 빌드한다. `SIDEFANG_WORKSPACE`는 외부 crate를 디스크에서 읽을 때 기준이 되는 신뢰할 수 있는 Bazel 작업 공간이다. 이 예제에서는 `app`의 의존성인 `vec`을 찾는 데 쓴다. 평소 Neovim 설정으로 사용할 때도 두 환경 변수를 설정한 셸에서 Neovim을 시작한다. 행 단위 목표는 이 설정만으로도 볼 수 있다. 정확한 연산 범위까지 보려면 [같은 버전의 드라이버](design.md#compiler-session)를 설정한다. 구버전에서 올릴 때는 호스트를 빌드하고 `tools/install-goals.sh`를 다시 실행해 진단 리더도 갱신한다.
+설치 스크립트는 Linux x86-64용 도구 모음의 체크섬을 확인하고 Rattle로 작성한 `goal-reader`와 `field-reader`를 빌드한다. `SIDEFANG_WORKSPACE`는 외부 crate를 디스크에서 읽을 때 기준이 되는 신뢰할 수 있는 Bazel 작업 공간이다. 이 예제에서는 `app`의 의존성인 `vec`을 찾는 데 쓴다. 평소 Neovim 설정으로 사용할 때도 두 환경 변수를 설정한 셸에서 Neovim을 시작한다. 행 단위 목표는 이 설정만으로도 볼 수 있다. 정확한 연산 범위까지 보려면 [같은 버전의 드라이버](design.md#compiler-session)를 설정한다. 구버전에서 올릴 때는 호스트를 빌드하고 `tools/install-goals.sh`를 다시 실행해 리더 두 개도 갱신한다.
 
 ### 구현과 증명을 나란히 두기
 
@@ -97,6 +97,17 @@ nvim -u "$PWD/nvim.lua" +47 "$SIDEFANG_WORKSPACE/tests/programs/vec/app/src/main
 - **Helper candidates**에서 `with_this_child`를 확인한다. `D`로 직접 참조만 열고 이 이름 위에서 Space를 누르면 다음 단계가 펼쳐진다. `sum_from-next`나 `known.loop-index.invariant`에서 Enter로 선언을 연다. 이 경로는 소스에서 찾은 후보이며 증명 커널의 의존성 기록은 별도다.
 - **Answer**의 짧은 미리보기에서 Enter를 누르면 답안으로 이동한다. `Typed result · cached or shared`는 앞서 얻은 타입 검사 결과를 재사용했다는 뜻이다. 드라이버 프로세스의 상태는 `:RattleStatus`에서 확인한다.
 - 패널의 `v`는 같은 서버에 연결된 `src/main.rt` 또는 `src/lib.rt`를 통해 새 crate 정리 검사를 요청한다. 고정한 화면이 편집 후 `Stale view`로 표시되면 `p`로 추적을 재개한다.
+
+### 증명에 쓴 이름이 실제 증명 항에도 남을까?
+
+[같은 버전의 AnTT](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt/README.md#getting-started)를 빌드한다. Neovim을 시작하기 전에 `antt`를 PATH에 넣거나 `ANTT_BIN`에 실행 파일의 절대 경로를 지정한다.
+
+1. 47행에서 연 패널에서 `E`를 누른다. 현재 편집 내용으로 새 검사를 실행하므로 몇 초가 걸린다.
+2. `overflow_add-total`의 `with_this_child`에 `written 1`과 `printed 1`이 보인다. Space로 펼치면 이 보조 정리에서 참조하는 `sum_from-next`로 이동할 수 있다.
+3. `Nodes.antt` 76행으로 옮긴다. 패널이 `loop-index-preserved`로 바뀌면 다시 `E`를 누른다. 한 번 작성한 이름이 AnTT가 출력한 증명 항에는 두 번 등장한다.
+4. `D`로 닫는다. 소스에 직접 적힌 이름만 빠르게 탐색할 때도 `D`를 쓴다.
+
+`printed 0`은 해당 항에서 그 정의가 한 번도 나타나지 않았다는 뜻이다. 검사가 실패하거나 `known.requires`처럼 정의 하나와 대응할 수 없는 경우에는 횟수를 알 수 없다. 이 수치로 보조 정리가 반드시 필요한지, 전술이 어떤 순서로 실행됐는지는 판단할 수 없다. crate 전체 검사는 `v`로 따로 요청한다.
 
 ### 실습 1 이어서 · 같은 줄에 있는 네 가지 목표 읽기
 

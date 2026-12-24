@@ -50,6 +50,10 @@ The helper body contains one explicit reference each to `Trees.sum_from-next` an
 
 ## Limits
 
-The [specification](../../field-reader/specs/Lib.antt) covers the byte transition and the origins of structural parentheses. The probe builds with `rattle-run --proved`. It tests the complete reader with quotation, escape, Unicode, duplicate field and malformed input cases. There is no proof of parser correctness, elaboration or semantic dependency. The projection assumes the printer's single-line `lam this_target` shape, at most 256 fields and 256 KiB per input term, simple labels and unescaped definition names. Use it only with the pinned fixture and printer. It does not validate arbitrary listings.
+The [specification](../../field-reader/specs/Lib.antt) covers the byte transition and the origins of structural parentheses. The probe builds with `rattle-run --proved`. It tests the complete reader with quotation, escape, Unicode, duplicate field and malformed input cases. There is no proof of parser correctness, elaboration or semantic dependency. The projection assumes the printer's single-line `lam this_target` shape, at most 256 fields and 256 KiB per input term, simple labels and unescaped definition names. The editor checks the pinned format and kernel. It does not validate arbitrary listings.
 
-[ADR 0007](../adr/0007-field-evidence.md) records how a future [proof trace](https://github.com/Maokami/sidefang/issues/28) should expose these limits. The current Infoview still follows written references. No checked field, green bar or verified dependency is added by this experiment.
+## In the editor
+
+The [trace on E](../guide.md#trace-one-answer) follows [ADR 0007](../adr/0007-field-evidence.md) and reads a fresh filtered trial for one attached record answer. The trial discards its private output after use. It never imports historical declaration reads. The server checks the snapshot and selection again on return. No trace creates a theorem verdict or green gutter mark.
+
+The source tree stops at six edges, 160 nodes and 2,048 occurrences per parent. The printer adapter limits the module to 4 MiB and the selected terms to 2 MiB across at most 128 unfoldings. Unsupported helper bodies, ambiguous names, projections, missing modules and failed checks have no printed count. Follow source locations even when counts are absent. The [Neovim test](../../test/trace.lua) exercises both additions with unsaved edits.
