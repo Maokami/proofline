@@ -46,8 +46,9 @@ function definitions(graph: Graph) {
 
 function imports(file: Source, activeCrate?: string, before?: number) {
   const text = file.text.slice(0, before);
-  const names = new Map<string, { name: string; path?: string }>();
+  const names = new Map<string, { name: string; path?: string; module?: string }>();
   const modules = new Map<string, string | undefined>();
+  const origins = new Map<string, string | undefined>();
   function localPath(module: string) {
     const mod = module.match(
       /^Rattle\.(\w+)\.(?:crate\.)?(proofs|invariants|specs|lemmas)(?:\.(.*))?$/,
@@ -68,15 +69,28 @@ function imports(file: Source, activeCrate?: string, before?: number) {
     for (const entry of match[2].split(',')) {
       const [name, alias] = entry.trim().split(/\s+as\s+/);
       if (name)
-        names.set(alias || name, { name, path: names.has(alias || name) ? undefined : path });
+        names.set(alias || name, names.has(alias || name) ? { name } : { name, path, module: match[1] });
     }
   }
   for (const match of text.matchAll(/^[ \t]*(?:pub\s+)?use\s+(\S+)(?:[ \t]+as[ \t]+(\S+))?/gm)) {
     const alias = match[2] ?? match[1].split('.').at(-1)!;
+    origins.set(alias, modules.has(alias) ? undefined : match[1]);
     modules.set(alias, modules.has(alias) ? undefined : localPath(match[1]));
   }
   if (before === undefined && !modules.has('specs')) modules.set('specs', '/specs/Lib.antt');
-  return { names, modules };
+  return { names, modules, origins };
+}
+
+// An imported generated type can have the same spelling as a local one.
+export function localContext(file: Source, at: number, name: string, crate?: string) {
+  if (!/^[\w-]+$/.test(name)) return false;
+  const { names, origins } = imports(file, crate, at);
+  const expected = 'Rattle.' + crate + '.crate.' + (name.endsWith('-given') ? 'given' : 'needs');
+  const signature = file.text.slice(at).split('\n', 1)[0];
+  const qualified = signature.match(new RegExp('([\\w.-]+)\\.' + name + '(?![\\w-])'));
+  if (qualified) return !!crate && origins.get(qualified[1]) === expected;
+  const imp = names.get(name);
+  return !imp || (imp.name === name && !!crate && imp.module === expected);
 }
 
 function* clauses(decl: Declaration) {
@@ -136,7 +150,6 @@ export type ProofSummary = {
   truncated: boolean;
 };
 
-// Index signatures once per request. Only read a helper body when visiting its edge.
 function dependencies(
   graph: Graph,
   owner: Owner,
@@ -145,6 +158,18 @@ function dependencies(
   strict = true,
   repeated = false,
 ) {
+  const direct = dependencyIndex(graph, owner, activeCrate, { strict, repeated });
+  return (decl?: Declaration) => direct(decl ?? field);
+}
+
+// Index signatures once per request. Only read a helper body when visiting its edge.
+export function dependencyIndex(
+  graph: Graph,
+  owner: Owner,
+  activeCrate?: string,
+  options: { strict?: boolean; repeated?: boolean; gaps?: Set<string> } = {},
+) {
+  const { strict = true, repeated = false, gaps } = options;
   const table = definitions(graph);
   const ownerKey = graph.keys[graph.functions.indexOf(owner)];
 
@@ -180,18 +205,30 @@ function dependencies(
       if (binder === qualifier || parameters.has(qualifier) || rest.length || isLocal(qualifier, m.index)) continue;
       const imp = imported.names.get(label);
       const path = member ? imported.modules.get(qualifier) : imp?.path;
-      if ((member || imp) && !path) continue;
-      if (strict && path && table.get(qualifier)?.some((d) => d.file === file && d.start < offset))
+      if ((member || imp) && !path) {
+        if (imp || imported.modules.has(qualifier))
+          gaps?.add('External or ambiguous imports were not followed');
         continue;
+      }
+      if (strict && path && table.get(qualifier)?.some((d) => d.file === file && d.start < offset)) {
+        gaps?.add('Ambiguous reference');
+        continue;
+      }
       const named = table.get(imp?.name ?? member ?? label);
-      if (!named) continue;
+      if (!named) {
+        if (path) gaps?.add('Missing imported declaration');
+        continue;
+      }
       const local = named.filter((d) => d.file === file && (!strict || d.start < offset));
       const choices = path
         ? named.filter((d) => d.file.doc.uri.endsWith(path) && (!strict || d.exported))
         : local.length || strict
           ? local
           : named;
-      if (!choices.length) continue;
+      if (!choices.length) {
+        if (path) gaps?.add('Missing imported declaration');
+        continue;
+      }
       seen.add(label);
       const detail =
         choices.length > 1
@@ -210,8 +247,9 @@ function dependencies(
     }
   }
 
-  return function* direct(decl?: Declaration): Generator<Edge> {
-    if (!decl) {
+  return function* direct(decl: Declaration | Field): Generator<Edge> {
+    if ('expression' in decl) {
+      const field = decl;
       yield* occurrences(
         field.file,
         field.expression,
@@ -225,6 +263,14 @@ function dependencies(
     const argument = signature.match(/\(\s*([^\s:()]+)\s*:\s*([^\s(){}]+)/);
     const context =
       ownerKey && argument?.[2].startsWith(ownerKey + '-at-') ? argument[1] : undefined;
+    if (gaps && argument && context) {
+      const type = argument[2];
+      if (graph.keys.some(k => k !== ownerKey && type.startsWith(k + '-at-')) ||
+          !localContext(decl.file, decl.start, type, activeCrate)) {
+        gaps.add('External or ambiguous helper context');
+        return;
+      }
+    }
     const seen = new Set<string>();
     for (const next of clauses(decl)) {
       const first = next.bound.trim().split(/\s+/)[0];
