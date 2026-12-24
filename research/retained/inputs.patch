@@ -1,0 +1,219 @@
+--- a/rattle/compiler/antt-facade/src/floors.rs
++++ b/rattle/compiler/antt-facade/src/floors.rs
+@@ -33,5 +33,5 @@ const NO_LEVEL: &str = "none";
+
+ /// Only the items that have a bound, a further level or no level, by module and then by name.
+-#[derive(Debug, Default)]
++#[derive(Clone, Debug, Default)]
+ pub(crate) struct Floors(Map<Vec<String>, Map<String, Floor>>);
+
+--- a/rattle/compiler/antt-facade/src/interface.rs
++++ b/rattle/compiler/antt-facade/src/interface.rs
+@@ -289,4 +289,6 @@ pub(crate) struct Interface {
+ enum Body {
+     Whole(Arc<Vec<u8>>),
++    /// A verified snapshot with the same lending policy as a stored interface.
++    Frozen(Vec<u8>),
+     /// With whether some read failed.
+     ByNeed(Stored, AtomicBool),
+@@ -294,4 +296,16 @@ enum Body {
+
+ impl Interface {
++    pub(crate) fn freeze(mut self) -> Option<Self> {
++        let size = self.head.body.len();
++        let mut body = vec![0; size];
++        self.reader(0..size).read_exact(&mut body).ok()?;
++        self.body = Body::Frozen(body);
++        Some(self)
++    }
++
++    pub(crate) fn head(&self) -> &Head {
++        &self.head
++    }
++
+     pub(crate) fn parts(&self) -> impl Iterator<Item = (String, Part<'_>)> {
+         let places = self.head.places.iter();
+@@ -320,4 +334,5 @@ impl Interface {
+         match &self.body {
+             Body::Whole(body) => Box::new(&body[left]),
++            Body::Frozen(body) => Box::new(&body[left]),
+             Body::ByNeed(stored, has_failed) => Box::new(Blocks {
+                 head: &self.head,
+@@ -401,10 +416,10 @@ impl Archive for Interface {
+         match &self.body {
+             Body::Whole(body) => Lent::new(body.clone(), place),
+-            Body::ByNeed(..) if place.len() <= SMALL => {
++            Body::ByNeed(..) | Body::Frozen(_) if place.len() <= SMALL => {
+                 let mut part = vec![0; place.len()];
+                 self.reader(place).read_exact(&mut part).ok()?;
+                 Some(part.into())
+             }
+-            Body::ByNeed(..) => None,
++            Body::ByNeed(..) | Body::Frozen(_) => None,
+         }
+     }
+--- a/rattle/compiler/antt-facade/src/lib.rs
++++ b/rattle/compiler/antt-facade/src/lib.rs
+@@ -61,4 +61,6 @@ pub use positions::binders;
+ pub use product::Product;
+ pub use product::binds_elsewhere;
++pub use project::FrozenFolder;
++pub use project::FrozenInterface;
+ pub use project::Path;
+ pub use project::Project;
+--- a/rattle/compiler/antt-facade/src/pieces/homes.rs
++++ b/rattle/compiler/antt-facade/src/pieces/homes.rs
+@@ -23,8 +23,9 @@ pub(crate) fn can_be_listed(name: &str) -> bool {
+
+ /// By antt's name for the layered module.
+-#[derive(Default)]
++#[derive(Clone, Default)]
+ pub(crate) struct Homes(BTreeMap<String, Listed>);
+
+ /// One module's items. A check looks few of them up, so they stay as text.
++#[derive(Clone)]
+ pub(crate) struct Listed {
+     modules: Vec<String>,
+--- a/rattle/compiler/antt-facade/src/project.rs
++++ b/rattle/compiler/antt-facade/src/project.rs
+@@ -75,4 +75,44 @@ const MANY_ITEMS: usize = 1000;
+ pub(crate) const DAMAGED: &str = "an interface is damaged";
+
++/// The bytes and module index of one hashed folder. Each project tracks changes separately.
++pub struct FrozenFolder(String, Arc<Texts>);
++
++impl FrozenFolder {
++    pub fn new(name: &str, paths: &str, bytes: &[u8]) -> Option<Self> {
++        Some(Self(name.to_string(), Arc::new(Texts::new(name, paths, bytes)?)))
++    }
++}
++
++/// One input of a single immutable build. The caller owns its lifetime and generation.
++pub struct FrozenInterface {
++    records: Vec<u8>,
++    archive: Arc<Interface>,
++    floors: Floors,
++    homes: Homes,
++}
++
++impl FrozenInterface {
++    /// Admit only ranges within the caller's remaining byte budget. On failure, use the stored path.
++    pub fn new(
++        records: &[u8],
++        path: &str,
++        start: u64,
++        length: u64,
++        checksum: &[u8],
++        budget: u64,
++    ) -> Option<Self> {
++        if length.checked_add(records.len() as u64)? > budget
++            || records.last().is_some_and(|it| *it != b'\n')
++            || crate::records_length(records) != records.len()
++        {
++            return None;
++        }
++        let stored = Stored::open(path, start, length)?;
++        let (head, floors, homes) = Head::read(&stored, Some(checksum))?;
++        let archive = Arc::new(head.over(stored).freeze()?);
++        Some(Self { records: records.to_vec(), archive, floors, homes })
++    }
++}
++
+ #[derive(Default)]
+ pub struct Project {
+@@ -129,4 +169,8 @@ impl Project {
+     }
+
++    pub fn hold_frozen_folder(&mut self, folder: &FrozenFolder) {
++        self.hashed.libraries.insert(folder.0.clone(), folder.1.clone());
++    }
++
+     /// Checks all of a folder's library, and not only what is imported.
+     pub fn check_whole(&mut self, name: &str) {
+@@ -216,4 +260,15 @@ impl Project {
+         };
+
++        self.install_head(&head, floors, homes, is_shared, is_passed_on);
++        Some(head)
++    }
++
++    pub fn add_frozen_interface(&mut self, input: &FrozenInterface, is_shared: bool, is_passed_on: bool) {
++        self.records.take_from(&input.records);
++        self.install_head(input.archive.head(), input.floors.clone(), input.homes.clone(), is_shared, is_passed_on);
++        self.interfaces.push((input.archive.clone(), is_passed_on));
++    }
++
++    fn install_head(&mut self, head: &Head, floors: Floors, homes: Homes, is_shared: bool, is_passed_on: bool) {
+         for name in head.libraries() {
+             if !self.has_library(name) {
+@@ -231,5 +286,4 @@ impl Project {
+         self.floors.extend(floors);
+         self.homes.extend(homes);
+-        Some(head)
+     }
+
+--- a/rattle/compiler/antt-facade/tests/checked_folders.rs
++++ b/rattle/compiler/antt-facade/tests/checked_folders.rs
+@@ -137,2 +137,23 @@ fn rejects_a_theorem_about_an_older_folder() {
+     }
+ }
++
++#[test]
++fn frozen_folder_keeps_the_change_flag_local_to_each_check() {
++    let build = Build::new("frozen");
++    build.set_limit(1);
++    let mut bytes = std::fs::read(build.0.join("src/Lib.antt")).unwrap();
++    bytes.push(0);
++    let input = antt_facade::FrozenFolder::new("Logic", "Lib.antt", &bytes).unwrap();
++    let check = |cache| {
++        let mut project = Project::default();
++        project.add_folder("Logic", &build.folder("src"));
++        project.hold_frozen_folder(&input);
++        project.check_whole("Logic");
++        build.check(project, cache)
++    };
++    check("before").unwrap();
++    build.set_limit(2);
++    assert!(check("changed").unwrap_err().message().contains("has changed"));
++    build.set_limit(1);
++    check("restored").unwrap();
++}
+--- a/rattle/compiler/antt-facade/tests/linking.rs
++++ b/rattle/compiler/antt-facade/tests/linking.rs
+@@ -232,2 +232,36 @@ fn rejects_damage_to_what_is_only_passed_on() {
+     assert_eq!(error.message(), "an interface is damaged");
+ }
++
++#[test]
++fn frozen_inputs_match_stored_on_success_and_refusal() {
++    let a = step("A", &[], &lemma("omega")).unwrap();
++    let (records, rest) = a.split_at(records_length(&a));
++    let file = std::env::temp_dir().join(format!("antt-facade-{}.freeze", std::process::id()));
++    let path = file.to_str().unwrap();
++    let write = |bytes: &[u8]| std::fs::write(&file, [b"before", bytes, b"after"].concat()).unwrap();
++    let freeze = |records: &[u8], budget| {
++        antt_facade::FrozenInterface::new(records, path, 6, rest.len() as u64, &rest[..16], budget)
++    };
++    let budget = a.len() as u64;
++    write(rest);
++    assert!(freeze(records, budget - 1).is_none());
++    assert!(freeze(b"{cut", budget).is_none());
++    let input = freeze(records, budget).unwrap();
++    let mut damaged = rest.to_vec();
++    // Last byte of the body, before the trailing hash.
++    damaged[rest.len() - 33] ^= 1;
++    write(&damaged);
++    assert!(freeze(records, budget).is_none());
++    std::fs::remove_file(&file).unwrap();
++
++    for (name, pass, dep) in [("B", true, "A"), ("Last", false, "Absent"), ("Last", false, "A")] {
++        // Each thread has a separate cache. Reuse precisely the same frozen bytes.
++        let fresh = std::thread::scope(|scope| {
++            scope.spawn(|| step_over_stored(name, &[(&a, pass)], &lemma_from(dep))).join().unwrap()
++        });
++        assert_eq!(fresh.is_ok(), dep == "A");
++        let mut project = Project::default();
++        project.add_frozen_interface(&input, true, pass);
++        assert_eq!(step_over(name, project, &lemma_from(dep)), fresh);
++    }
++}
