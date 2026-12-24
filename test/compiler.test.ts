@@ -2,7 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { scan } from '../language';
-import { Compiler, compilerDiagnostics, delta, snapshot } from '../compiler';
+import { Compiler, byteOffset, compilerDiagnostics, delta, snapshot } from '../compiler';
+
+test('compiler body bounds use original comment bytes in a normalized snapshot', () => {
+  const input = '// 앞 🐍\r\nfn sum() {\r\n  // 끝\r\n  x += 1;\r\n}';
+  const file = scan(TextDocument.create('file:///crate/src/lib.rt', 'rattle', 1, input));
+  const [fn] = file.functions;
+  const snapshot = Buffer.from(input.replaceAll('\r\n', '\n'));
+  assert.equal(byteOffset(file, fn.body), snapshot.indexOf('{'));
+  assert.equal(byteOffset(file, fn.until + 1), snapshot.length);
+});
 
 test('send only in-crate source buffers, preserving tabs and blank lines', () => {
   const files = ['src/lib.rt', 'src/foo.rt', '../src/foo.rt', 'specs/Lib.antt', 'src/x\t.rt'].map(

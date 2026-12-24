@@ -14,7 +14,8 @@ local function run()
   vim.lsp.get_clients = function(filter)
     return filter.name == 'rattle_lsp' and connected and { client } or {}
   end
-  local loc = { uri = vim.uri_from_bufnr(buf), range = { start = { line = 0, character = 0 } } }
+  local loc = { uri = vim.uri_from_bufnr(buf), range = {
+    start = { line = 0, character = 0 }, ['end'] = { line = 0, character = 4 } } }
   local timeline = { { line = 0, name = 'unplaced' }, { line = 1, name = 'x' }, { line = 1, name = 'y' } }
   assert(focus.ordinal({ timeline = timeline }, timeline[1]) == '')
   assert(focus.ordinal({ timeline = timeline }, timeline[3]) == '  ·  2 / 2')
@@ -24,7 +25,7 @@ local function run()
       observation = { name = name, revision = 7 } }
   end
   local driver, revision = 'unavailable', 7
-  local traces, children = {}, 0
+  local traces, origins, children = {}, {}, 0
   function client:request(method, params, callback, request_buf)
     if method == 'proofline/info' then callback(nil, {})
     elseif method == 'proofline/goals' then
@@ -35,6 +36,9 @@ local function run()
       assert(params.revision == revision)
       if params.action == 'summary' then stale = callback
       elseif params.action == 'references' then pending = callback
+      elseif params.action == 'origin' then
+        assert(request_buf == nil and params.observation.name == params.name)
+        origins[#origins + 1] = callback
       elseif params.action == 'trace' then
         assert(params.path == nil and params.observation.name == params.name and not request_buf)
         traces[#traces + 1] = callback
@@ -134,6 +138,33 @@ local function run()
   assert(not has('sum_from-next') and children == before and #traces == 1)
   press('D')
   assert(not has('Trace ·') and not has('printed 2') and has('ctx.requires'))
+  press('O')
+  assert(has('Comparing two fresh trials'))
+  local origin = { compiler = 'abcd0123456789', mode = 'generated', owner = 'example', item = '1025',
+    point = 34, nodes = 5, root = 4, route = 'written', location = loc, claim = 'x < 256',
+    context = { { binder = 16, name = 'x', display = 'ℕ' }, { binder = 2, name = 'x', display = 'ℕ' } } }
+  press('D')
+  origins[1](nil, { report = origin })
+  assert(not has('Compiler origin ·'))
+  press('O')
+  origins[2](nil, { report = origin })
+  assert(has('item 1025 · point 34') and has('Compiler binders (2)'))
+  assert(has('#16 x : ℕ') < has('#2 x : ℕ'))
+  on('Statement span')
+  assert(p.links[api.nvim_win_get_cursor(p.win)[1]].uri == loc.uri and checked == 0)
+  press('O')
+  local block = vim.deepcopy(origin)
+  block.location.range['end'] = { line = 4, character = 0 }
+  origins[3](nil, { report = block })
+  assert(has('Enclosing span · main.rt:1–4'))
+  press('O')
+  block.expansion = true
+  origins[4](nil, { report = block })
+  assert(has('Expansion site · main.rt:1–4'))
+  press('O')
+  origins[5](nil, { note = 'Unsupported producer' })
+  assert(has('Unsupported producer') and not has('item 1025') and has('ctx.requires'))
+  press('D')
   press('E')
   assert(has('Checking trace') and not has('printed 2'))
   traces[2](nil, { evidence = 'source', note = 'Module missing', items = { printed.items[2] } })

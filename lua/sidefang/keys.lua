@@ -46,6 +46,7 @@ local panel = {
   { 'r', 'Proof source references' },
   { 'D', 'Toggle source dependencies or close the trace' },
   { 'E', 'Request a trace for the selected answer' },
+  { 'O', 'Inspect an experimental compiler origin' },
   { '<Space>', 'Expand or collapse a dependency branch' },
   { 'v', 'Verify the paired crate from its open entry point' },
   { 'K', 'Inspect a term in the selected goal' },
