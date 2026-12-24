@@ -23,6 +23,7 @@ With the [goal toolchain](#compiler-goals) and [matching driver](docs/design.md#
 | What changed after the call? | Compare `sum-requires` with `overflow_add-total` using `d` and `]g`. The extra `sum` record supplies the result and postcondition. |
 | What can I use here? | In an answer, load generated goals with `\g` and complete `known.` or `known.sum.ensures.`. Hover a field for its type. |
 | Which lemmas might help? | In the panel, press `S` and enter `conclusion: _ ≡ sum _`. Select a candidate to read it. |
+| What is still missing? | Use `\G` in the answer, then `\n` or `\N` to visit each reported hole. Press `\L` to edit and preview a local name or helper application. |
 | Will this term check? | Run `\G` on an AnTT hole. Use `\T` to try a term on a temporary copy. Only `:RattleTry!` applies a successful replacement to the unsaved buffer. |
 
 Press `\w` again to close the splits Proofline created. A pre-existing window or pinned panel stays open. If the call has several matching answers, the workbench asks which to open. A missing or ambiguous link never creates a proof file.
@@ -32,6 +33,12 @@ Press `\w` again to close the splits Proofline created. A pre-existing window or
 Remove the `overflow_add-total` field on line 70 of `proofs/Nodes.antt` in an unsaved buffer. Press `\w` at the addition in `src/main.rt`. When the typed operation points to one supported answer record, Proofline offers **Keep unchanged** first and previews `overflow_add-total = ?goal;` as the second choice. Choose the draft, move to its hole and press `\G` to see what the checker expects. Undo restores the buffer. No file is saved.
 
 Only a unique, attached, directly imported `-needs` record in a supported public proof module qualifies. A missing record, ambiguous step or unfamiliar syntax keeps the goal available for reading.
+
+### Work on a proof with two holes
+
+In [Nodes.antt](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/programs/vec/app/proofs/Nodes.antt#L70-L71), keep both `λ known.` binders and replace just their bodies with `?target` and `?other` in memory. Keep the terminating semicolons. Press `\G` on `?target`. The panel shows **Hole 1 / 2** and the expected bound `known.loop-index.total + known.sum.result < 256`. Use `\n` to visit the index bound and `\N` to return. The panel keys are `]h` and `[h`. Navigation uses the holes reported by this trial. Refresh after editing.
+
+Press `\L` at the first hole. The menu lists visible bindings and earlier helpers from the same file, such as `with_this_child _`. Edit a suggestion before previewing it. Try `:RattleTry known.requires` to see a diagnostic at the candidate. Previewing the original term instead reports only the other hole. Neither outcome permits automatic replacement. The checker can skip part of an unfinished proof, so [silence is insufficient evidence](docs/adr/0004-candidate-evidence.md).
 
 ## Keyboard shortcuts
 
@@ -44,6 +51,7 @@ The prefix follows `<LocalLeader>` (default `\`). Existing mappings take precede
 | `\?` · `\<Space>` · `\o` | Show keys, choose an action, focus Infoview |
 | `\i` · `\p` · `\k` | Toggle Infoview, pin or resume, preview |
 | `\w` · `\T` | Pair implementation and proof, preview a term at a reported proof hole |
+| `\n` · `\N` · `\L` | Visit the next or previous reported hole, preview a local name or helper |
 | `\g` · `\G` · `\v` | Generated goals, remaining goals, fresh crate theorem check |
 | `\[` · `\]` | Jump to the previous or next goal line in the current function |
 | `\r` · `\f` · `\l` | Related code, proof, loop invariant |
@@ -62,6 +70,8 @@ Open [vec/app/src/main.rt](https://github.com/anthropics/rattle/blob/3237c1496bb
 | --- | --- |
 | `:RattleInfo` / `:RattlePeek` | Follow the cursor in a side panel or inspect once in a floating preview. Press Enter on a link, `p` to pin, or `q` to close the panel. |
 | `:RattleGoals` / `:RattleGoals!` | Inspect [compiler goals](#compiler-goals) and assumptions on the current line, before or after loading proof answers. |
+| `:RattleNextHole` / `:RattlePrevHole` | Visit holes from the current remaining-goals report. |
+| `:RattleSuggest` | Preview a source candidate at a reported hole. The menu shows its origin. |
 | `:RattlePin` | Freeze the current view or resume live updates. Standalone AnTT buffers show native checker diagnostics. |
 | `:RattleRelated` | Browse the function, contracts, referenced specs, loops and associated proofs. |
 | `:RattleProof` | Choose a proof field such as `overflow_add-total` in [Nodes.antt](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/programs/vec/app/proofs/Nodes.antt#L70). |
@@ -104,7 +114,7 @@ Add this plugin spec to your [lazy.nvim](https://github.com/folke/lazy.nvim) con
 ```lua
 {
   "Maokami/proofline",
-  tag = "v0.6.0",
+  tag = "v0.7.0",
   ft = { "rattle", "antt" },
   build = "npm ci --ignore-scripts --include=dev && npm run build",
 }
@@ -115,7 +125,7 @@ Filetype detection loads before the plugin, so opening a `.rt` or `.antt` file s
 ### Manual installation
 
 ```sh
-git clone --branch v0.6.0 https://github.com/Maokami/proofline.git ~/projects/proofline
+git clone --branch v0.7.0 https://github.com/Maokami/proofline.git ~/projects/proofline
 cd ~/projects/proofline
 npm ci --ignore-scripts --include=dev && npm run build
 ```
