@@ -1,0 +1,436 @@
+diff --git a/rattle/compiler/cli/rattle/src/proofs.rt b/rattle/compiler/cli/rattle/src/proofs.rt
+index fa3c863..0ee1697 100644
+--- a/rattle/compiler/cli/rattle/src/proofs.rt
++++ b/rattle/compiler/cli/rattle/src/proofs.rt
+@@ -29,6 +29,7 @@ use prover::{
+     Computed, Contracts, Interfaces, Layers, Layouts, Logic, Prover, Selection, Theorem, all_layers,
+ };
+ use resolve::Expansion;
++use std::io::Write;
+ use runtime::RuntimeConfig;
+ use types::Items;
+
+@@ -357,6 +358,18 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
+     }
+     inputs.add_own_interfaces(arguments, pool)?;
+
++    let mut origins = String::new();
++    let observer = std::env::var("SIDEFANG_ORIGINS_V1").ok();
++    if let Some(owner) = &observer {
++        if !arguments.is_trial || !arguments.skips_callees || arguments.only.len() != 1
++            || arguments.only.first().copied() != Some(owner.as_str())
++        {
++            return Err(String::from("error: expected one matching trial selection"));
++        }
++        origins.push_str(&format!("sidefang.origins.v1\t3237c1496bb7566637d2bacf51c67d8c984d4e56\t{}\t{}\ttrial-no-callees\t{}\n",
++            prover::origin_atom(arguments.crate_name), prover::origin_atom(owner), arguments.uses_avx512));
++        sources.origin_files(&mut origins);
++    }
+     let proved = prover
+         .check_theorem(
+             sources.krate(),
+@@ -377,6 +390,7 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
+                 has_records: !arguments.records.is_empty(),
+             },
+             arguments.limits.max_type_depth(),
++            &mut origins,
+             pool,
+         )
+         .map_err(
+@@ -385,6 +399,11 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
+             { sources.render(&errors) },
+         );
+
++    if observer.is_some() {
++        std::io::stdout().write_all(origins.as_bytes()).map_err(
++            |error| format!("error: cannot write origin stream: {error}"),
++        )?;
++    }
+     // The process is about to exit, so freeing these would only waste time.
+     std::mem::forget(sources);
+     std::mem::forget((bodies, mir, batches, session));
+diff --git a/rattle/compiler/cli/rattle/src/sources.rt b/rattle/compiler/cli/rattle/src/sources.rt
+index 948e315..48a2dca 100644
+--- a/rattle/compiler/cli/rattle/src/sources.rt
++++ b/rattle/compiler/cli/rattle/src/sources.rt
+@@ -62,6 +62,15 @@ impl<'a> Sources<'a> {
+         &self.krate
+     }
+
++    #[never_panics]
++    pub fn origin_files(&self, text: &mut String) {
++        for (number, (path, _)) in &self.files {
++            if *number < self.krate.file_count() {
++                text.push_str(&format!("file\t{number}\t{}\n", prover::origin_atom(path)));
++            }
++        }
++    }
++
+     /// Reads a library, whose files are each given as `NAME=PATH`.
+     #[never_panics]
+     #[unconfined]
+diff --git a/rattle/compiler/proving/proof-terms/src/lib.rt b/rattle/compiler/proving/proof-terms/src/lib.rt
+index a14d4e3..9dabf30 100644
+--- a/rattle/compiler/proving/proof-terms/src/lib.rt
++++ b/rattle/compiler/proving/proof-terms/src/lib.rt
+@@ -162,14 +162,28 @@ impl Unsupported {
+ pub struct Observation {
+     pub point: Point,
+     pub written: Option<(u32, Span)>,
+-    pub claim_display: String,
+-    pub context: Option<Vec<(u32, String, String)>>,
++    pub wire: String,
++}
++
++/// Quote separators without depending on the programmer-facing Debug implementation.
++pub fn atom(value: &str) -> String {
++    let mut text = String::new();
++    for c in value.chars() {
++        match c {
++            '%' => text.push_str("%25"),
++            '\n' => text.push_str("%0A"),
++            '\r' => text.push_str("%0D"),
++            '\t' => text.push_str("%09"),
++            _ => text.push(c),
++        }
++    }
++    text
+ }
+
+ /// One field of `NAME-needs`.
+ #[derive(Drop)]
+ pub struct Goal {
+-    pub observation: Observation,
++    pub observation: Option<Observation>,
+     pub name: String,
+     /// Its type, for any of the function's generics and ghosts.
+     pub claim: Term,
+diff --git a/rattle/compiler/proving/proof-terms/src/terms/text.rt b/rattle/compiler/proving/proof-terms/src/terms/text.rt
+index 733e392..829e828 100644
+--- a/rattle/compiler/proving/proof-terms/src/terms/text.rt
++++ b/rattle/compiler/proving/proof-terms/src/terms/text.rt
+@@ -6,6 +6,7 @@
+ mod futures;
+ pub(crate) mod known;
+ mod locks;
++mod origins;
+
+ use crate::builder::Builder;
+ use crate::handles::{Point, Statement};
+@@ -131,7 +132,10 @@ impl<'a> Builder<'a> {
+
+     pub(crate) fn each_goal(&self) -> Result<Vec<Goal>, Unsupported> {
+         let (x, mut goals, mut printed) = (self.exprs, Vec::new(), Printed::new());
++        let capture = matches!(std::env::var("SIDEFANG_ORIGINS_V1"),
++            Ok(owner) if owner.as_str() == self.planned.name());
+         for goal in &self.asked.goals {
++            let mut observation = if capture { Some(self.observe(goal)) } else { None };
+             let (name, whole) = (goal.binder, goal.claim);
+             let (mut claim, mut known_text) = (whole, String::new());
+             if let Some(record) = &goal.known
+@@ -141,21 +145,6 @@ impl<'a> Builder<'a> {
+                 claim = inside;
+             }
+
+-            let span = goal.point.span();
+-            let written = match self.written {
+-                Some(source) if span.start() != 0 => Some((source.file_number, span)),
+-                _ => None,
+-            };
+-            let context = if let Some(record) = &goal.known {
+-                let mut entries = Vec::new();
+-                for entry in record.entries_after(None) {
+-                    let ty = self.asked.parts.ty(x, entry);
+-                    entries.push((entry.number, x.text(entry.binder.name), self.text(ty)));
+-                }
+-                Some(entries)
+-            } else {
+-                None
+-            };
+             let line = self.line_text(goal.point)?;
+             let mut hint = match &goal.known {
+                 Some(_) => self.passed_guard_text(&x.text(name.name))?,
+@@ -178,13 +167,11 @@ impl<'a> Builder<'a> {
+                 Some(it) => Some(self.export(it)?),
+                 None => None,
+             };
++            if let Some(observed) = &mut observation {
++                observed.wire.push_str(&format!("display\t{}\n", crate::atom(&text)));
++            }
+             goals.push(Goal {
+-                observation: crate::Observation {
+-                    point: goal.point.get(),
+-                    written,
+-                    claim_display: text.clone(),
+-                    context,
+-                },
++                observation,
+                 name: x.text(name.name),
+                 claim: exported,
+                 has_record: claim != whole,
+diff --git a/rattle/compiler/proving/proof-terms/src/terms/text/origins.rt b/rattle/compiler/proving/proof-terms/src/terms/text/origins.rt
+new file mode 100644
+index 0000000..587d803
+--- /dev/null
++++ b/rattle/compiler/proving/proof-terms/src/terms/text/origins.rt
+@@ -0,0 +1,150 @@
++// SPDX-License-Identifier: Apache-2.0
++//! Private trial stream. Arena numbers are local to this goal's expression graph.
++
++use crate::builder::Builder;
++use crate::certificate::known::AskedGoal;
++use crate::terms::expr::{Binder, Braces, Expr, Node};
++use crate::Observation;
++use std::collections::BTreeSet;
++
++fn binder(value: Binder<'_>) -> String {
++    format!("{}\t{}", value.number, crate::atom(value.name.as_str()))
++}
++
++fn level(value: types::Level) -> String {
++    if let Some(index) = value.as_inferred() {
++        return format!("?{index}");
++    }
++    let mut text = format!("{}", value.constant());
++    if let Some(n) = value.above_logic() {
++        text.push_str(&format!(",L+{n}"));
++    }
++    for index in 0..limits::MAX_LEVELS {
++        if let Some(n) = value.above_declared(index) {
++            text.push_str(&format!(",{index}+{n}"));
++        }
++    }
++    text
++}
++
++impl<'a> Builder<'a> {
++    pub(super) fn observe(&self, goal: &AskedGoal<'a>) -> Observation {
++        let span = goal.point.span();
++        let written = match self.written {
++            Some(source) if span.start() != 0 && span.len() != 0 => Some((source.file_number, span)),
++            _ => None,
++        };
++        let wire = self.capture(goal).unwrap_or_else(|| String::from("limit\n"));
++        Observation { point: goal.point.get(), written, wire }
++    }
++
++    fn capture(&self, goal: &AskedGoal<'a>) -> Option<String> {
++        let x = self.exprs;
++        let mut todo = vec![goal.claim];
++        let mut seen = BTreeSet::new();
++        let mut wire = format!("root\t{}\t{}\t{}\n",
++            goal.claim.number(), goal.binder.number, goal.known.is_some());
++        if let Some(record) = &goal.known {
++            for entry in record.entries_after(None) {
++                let ty = self.asked.parts.ty(x, entry);
++                todo.push(ty);
++                wire.push_str(&format!("bind\t{}\t{}\t{}\t{}\n",
++                    entry.number, binder(entry.binder), ty.number(), crate::atom(&self.text(ty))));
++                if todo.len() > 1025 || wire.len() > 1048576 { return None; }
++            }
++        }
++        while let Some(expr) = todo.pop() {
++            if !seen.insert(expr.number()) { continue; }
++            let row = self.describe_node(expr, &mut todo);
++            wire.push_str(&format!("node\t{}\t{row}\n", expr.number()));
++            if seen.len() > 16384 || wire.len() > 1048576 { return None; }
++        }
++        Some(wire)
++    }
++
++    fn describe_node(&self, expr: Expr<'a>, todo: &mut Vec<Expr<'a>>) -> String {
++        let x = self.exprs;
++        match x.node(expr) {
++            Node::Global(m, name) => format!("global\t{}\t{}",
++                crate::atom(&format!("{}", m.path())), crate::atom(name.as_str())),
++            Node::GlobalAt(m, name, levels) => {
++                let mut row = format!("global-at\t{}\t{}",
++                    crate::atom(&format!("{}", m.path())), crate::atom(name.as_str()));
++                for l in levels.as_slice() {
++                    row.push_str(&format!("\t{}", level(*l)));
++                }
++                row
++            },
++            Node::UniverseAt(l) => format!("universe-at\t{}", level(l)),
++            Node::LevelNumber(l) => format!("level\t{}", level(l)),
++            Node::Number(n) => format!("number\t{n}"),
++            Node::WideNumber(n) => format!("wide\t{}", n.get()),
++            Node::Universe(n) => format!("universe\t{n}"),
++            Node::UniverseAboveLevel(n) => format!("above\t{n}"),
++            Node::UniverseOfBody => String::from("body-universe"),
++            Node::OwnUniverse => String::from("own-universe"),
++            Node::UniverseAboveBothLevels => String::from("above-both"),
++            Node::Bound(b) => format!("bound\t{}", binder(b)),
++            Node::Apply(a, b) => pair("apply", a, b, todo),
++            Node::Lambda(b, a) => {
++                todo.push(a);
++                format!("lambda\t{}\t{}", binder(b), a.number())
++            },
++            Node::Pi(b, a, c) => pair(&format!("pi\t{}", binder(b)), a, c, todo),
++            Node::InstancePi(b, a, c) => pair(&format!("instance-pi\t{}", binder(b)), a, c, todo),
++            Node::Pair(a, b) => pair("pair", a, b, todo),
++            Node::Project(a, word) => {
++                todo.push(a);
++                format!("project\t{}\t{}", a.number(), crate::atom(word.as_str()))
++            },
++            Node::Record(kind, field) => {
++                let tag = match kind {
++                    Braces::Value => "value",
++                    Braces::Product => "product",
++                    Braces::Telescope => "telescope",
++                    Braces::Declared => "declared",
++                };
++                match field {
++                    Some(f) => pair(&format!("field\t{tag}\t{}", binder(f.binder)), f.value, f.rest, todo),
++                    None => format!("empty\t{tag}"),
++                }
++            },
++            Node::Opened(a) => {
++                todo.push(a);
++                format!("opened\t{}", a.number())
++            },
++            Node::Cases(m, a) => {
++                todo.push(a);
++                format!("cases\t{}\t{}", crate::atom(&format!("{}", m.path())), a.number())
++            },
++            Node::Let(b, a, c) => pair(&format!("let\t{}", binder(b)), a, c, todo),
++            Node::LetInstance(a, b) => pair("let-instance", a, b, todo),
++            Node::Snippet(text, file, offset, name) => format!("snippet\t{file}\t{offset}\t{}\t{}",
++                crate::atom(text.as_str()), crate::atom(name.as_str())),
++            Node::Given(b, a, c) => pair(&format!("given\t{}", binder(b)), a, c, todo),
++            Node::Hole(h) => match x.content(h) {
++                Some(a) => {
++                    todo.push(a);
++                    format!("filled\t{}", a.number())
++                },
++                None => String::from("unknown-hole"),
++            },
++            Node::HigherRanked(depth, n) => format!("higher-ranked\t{depth}\t{n}"),
++            Node::Known(entry, field) => {
++                let mut row = format!("known\t{}\t{}", entry.number, binder(entry.binder));
++                if let Some(b) = field { row.push_str(&format!("\t{}", binder(b))); }
++                row
++            },
++            Node::LemmaProof(n, a) => {
++                todo.push(a);
++                format!("lemma-proof\t{n}\t{}", a.number())
++            },
++        }
++    }
++}
++
++fn pair<'a>(tag: &str, a: Expr<'a>, b: Expr<'a>, todo: &mut Vec<Expr<'a>>) -> String {
++    todo.push(a);
++    todo.push(b);
++    format!("{tag}\t{}\t{}", a.number(), b.number())
++}
+diff --git a/rattle/compiler/proving/prover/src/generated/answers.rt b/rattle/compiler/proving/prover/src/generated/answers.rt
+index be45234..23049bc 100644
+--- a/rattle/compiler/proving/prover/src/generated/answers.rt
++++ b/rattle/compiler/proving/prover/src/generated/answers.rt
+@@ -45,7 +45,7 @@ struct Attempt {
+
+ #[derive(Drop)]
+ pub struct Answers {
+-    pub observations: Vec<(ItemId, String, proof_terms::Observation, String)>,
++    pub observations: Vec<(ItemId, String, String, proof_terms::Observation, String)>,
+     /// What `proofs/` declares, each with its module.
+     written: BTreeMap<String, ItemPath>,
+     calls: Module,
+@@ -146,7 +146,9 @@ impl Answers {
+             );
+             if is_whole || !is_proved {
+                 let route = if is_proved { "whole" } else { "unselected" };
+-                self.observations.push((id, goal, observation, String::from(route)));
++                if let Some(item) = observation {
++                    self.observations.push((id, String::from(name), goal, item, String::from(route)));
++                }
+                 continue;
+             }
+
+@@ -165,7 +167,7 @@ impl Answers {
+
+                 let mut call = match take_shared(&mut proof.shared_goals, &goal) {
+                     Some(shared) => {
+-                        route = format!("shared:{}", shared.answer);
++                        route = format!("shared:{}:{}", shared.subject.to_bits(), shared.answer);
+                         self.answer_once(plan.krate(), location, shared)
+                     },
+                     None => {
+@@ -193,7 +195,9 @@ impl Answers {
+                 module = Library::Answers.path(plan.krate());
+             }
+
+-            self.observations.push((id, goal.clone(), observation, route));
++            if let Some(item) = observation {
++                self.observations.push((id, String::from(name), goal.clone(), item, route));
++            }
+             proof.answered_in.push((goal, module));
+
+             // Copies, so that the pool's threads can give back the memory where they made these.
+diff --git a/rattle/compiler/proving/prover/src/lib.rt b/rattle/compiler/proving/prover/src/lib.rt
+index 1342952..b7e3c12 100644
+--- a/rattle/compiler/proving/prover/src/lib.rt
++++ b/rattle/compiler/proving/prover/src/lib.rt
+@@ -46,6 +46,7 @@ pub use headers::unstated_twins;
+ pub use hiding::{Hiding, Taking, assumed_laws};
+ pub use layers::{Chain, Layers, all_layers};
+ pub use layouts::Layouts;
++pub use proof_terms::atom as origin_atom;
+ pub use prover::{Logic, Prover, is_for_tests};
+ pub use select::Selection;
+ pub use source::Crate;
+diff --git a/rattle/compiler/proving/prover/src/theorem.rt b/rattle/compiler/proving/prover/src/theorem.rt
+index 2486b19..19ca86d 100644
+--- a/rattle/compiler/proving/prover/src/theorem.rt
++++ b/rattle/compiler/proving/prover/src/theorem.rt
+@@ -180,6 +180,7 @@ impl Prover {
+         proofs: Vec<File>,
+         selection: Selection<'_>,
+         type_depth: u32,
++        origins: &mut String,
+         pool: &Pool,
+     ) -> Result<Option<(Layers, Interface)>, Vec<Error>>
+         panics_only_if { AnttMayPanic }
+@@ -200,7 +201,7 @@ impl Prover {
+         )?;
+         let moved = move_linked_types(whole, all.headers.definitions.items(), &all.known)?;
+         let proved = self.prove_stated(
+-            source, all, interfaces, &moved, bodies, &solved, authored, selection, type_depth, pool,
++            source, all, interfaces, &moved, bodies, &solved, authored, selection, type_depth, origins, pool,
+         );
+
+         // The step is about to end, so freeing these would only waste time.
+@@ -219,6 +220,7 @@ impl Prover {
+         authored: Authored,
+         selection: Selection<'_>,
+         type_depth: u32,
++        origins: &mut String,
+         pool: &Pool,
+     ) -> Result<Option<(Layers, Interface)>, Vec<Error>>
+         panics_only_if { AnttMayPanic }
+@@ -370,6 +372,24 @@ impl Prover {
+             pool,
+         );
+
++        for (id, owner, name, item, route) in &answers.observations {
++            origins.push_str(&format!("goal\t{}\t{}\t{}\t{}\t{}\n",
++                id.to_bits(), proof_terms::atom(owner), proof_terms::atom(name),
++                item.point.index(), proof_terms::atom(route)));
++            if let Some((file, span)) = item.written {
++                let outer = source.place(antt::Location::new(file, span));
++                origins.push_str(&format!("site\t{file}\t{}\t{}\t{}\t{}\t{}\n",
++                    span.start(), span.len(), outer.file(), outer.span().start(), outer.span().len()));
++            }
++            origins.push_str(&item.wire);
++            origins.push_str("close\n");
++            if origins.len() > 8388608 {
++                *origins = String::from("limit\n");
++                break;
++            }
++        }
++        origins.push_str(&format!("end\t{}\n", answers.observations.len()));
++
+         let claims = Claims::new(source, solved, &selected, &headers, &generated, &mut given);
+         let mut theorems = cite_proofs(
+             &plan,
