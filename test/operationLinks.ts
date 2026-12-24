@@ -114,6 +114,15 @@ async function run() {
       roundTrip: group.filter((r) => r.roundTrip).length };
   });
   console.log(JSON.stringify({ corpus: 'operation-links-v1', pinned, summary, rows }, null, 2));
+  for (const row of rows) {
+    const site = [row.mode, row.program, row.owner, row.goal].join(' / ');
+    assert(row.score !== 'wrong' && row.score !== 'missing', site + ' · ' + row.score);
+    if (row.mode === 'typed' && row.score === 'exact')
+      assert(row.selected && row.roundTrip, site + ' · did not round trip');
+    if (row.program === 'macros')
+      assert(!row.anchor && !row.selected, site + ' · projected expansion claimed an operator');
+  }
+  assert(summary[1].exact >= 11, JSON.stringify(summary));
 }
 
 if (require.main === module) void run();
