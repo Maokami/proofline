@@ -5,17 +5,21 @@ import type { Graph } from './navigation';
 import type { Owner } from './operations';
 import type { Source } from './language';
 
-function importsNeeds(text: string, crate: string, name: string) {
-  const modules = [];
+function* imports(text: string) {
   for (const match of text.matchAll(
-    /^(?:pub\s+)?from\s+(\S+)\s+use\s+([^,\n]+(?:,[ \t]*(?:\r?\n[ \t]+)?[^,\n]+)*)/gm,
+    /^[ \t]*(pub\s+)?from\s+(\S+)\s+use\s+([^,\n]+(?:,[ \t]*(?:\r?\n[ \t]+)?[^,\n]+)*)/gm,
   )) {
-    for (const entry of match[2].split(',')) {
+    for (const entry of match[3].split(',')) {
       const [original, alias] = entry.trim().split(/\s+as\s+/);
-      if ((alias || original) === name) modules.push(alias ? undefined : match[1]);
+      yield { exported: !!match[1], module: match[2], original, name: alias || original };
     }
   }
-  return modules.length === 1 && modules[0] === 'Rattle.' + crate + '.crate.needs';
+}
+
+function importsNeeds(text: string, crate: string, name: string) {
+  const matches = [...imports(text)].filter((i) => i.name === name);
+  return matches.length === 1 && matches[0].original === name &&
+    matches[0].module === 'Rattle.' + crate + '.crate.needs';
 }
 
 // Accept only a literal record with complete, semicolon-delimited fields.
@@ -24,22 +28,27 @@ function insertion(file: Source, start: number, end: number, goal: string) {
   const { text, doc } = file;
   const names = new Set<string>();
   let indent = '  ';
-  let from = start;
+  let entry = '';
   for (let i = start; i < end; i++) {
-    if (text[i] !== ';') {
-      i = file.pairs.get(i) ?? i;
+    const close = file.pairs.get(i);
+    if (close !== undefined) {
+      entry += text[i] + text[close];
+      i = close;
       continue;
     }
-    const entry = text.slice(from, i);
-    const field = /^\s*?\n([ \t]+)([\w-]+)\s*=\s*\S/.exec(entry);
+    if (text[i] !== ';') {
+      entry += text[i];
+      continue;
+    }
+    const field = /^\s*?\n([ \t]+)([\w-]+)\s*=\s*(\S.*)$/s.exec(entry);
     if (!field || names.has(field[2]) || field[2] === goal) return;
     // A missing delimiter can hide a second field inside this slice.
-    if (/\n[ \t]*[\w-]+\s*=/.test(entry.slice(field[0].length))) return;
+    if (field[3].replace(/(?:^|\s)let\s+[^\s:=]+(?:\s*:\s*[^=;]+)?\s*=/g, '').includes('=')) return;
     indent = field[1];
     names.add(field[2]);
-    from = i + 1;
+    entry = '';
   }
-  if (text.slice(from, end).trim() || doc.positionAt(end).character !== 0) return;
+  if (entry.trim() || doc.positionAt(end).character !== 0) return;
   const raw = doc.getText().replaceAll('\r\n', '\n').replace(/\n$/, '');
   const used = new Set(raw.match(/\?goal[0-9]*/g));
   let hole = '?goal';
@@ -68,6 +77,15 @@ export function scaffold(root: string, graph: Graph, owner: Owner, goal: string,
   if (uri.scheme !== 'file' || uri.authority || uri.query || uri.fragment) return;
   const module = path.relative(dir, uri.fsPath).match(/^(\w+)\.antt$/)?.[1];
   if (!module || module === 'Invariants' || module === 'Impls') return;
+  for (const proof of proofs) {
+    for (const entry of imports(proof.text)) {
+      if (!entry.exported) continue;
+      if (['*', '..'].includes(entry.original) || entry.name === key + '-by_hand' ||
+          entry.name === key + '-' + goal) return;
+      if (entry.name === key && (entry.original !== key ||
+          entry.module !== 'Rattle.' + crate + '.crate.proofs.' + module)) return;
+    }
+  }
   if (module !== 'Lib') {
     const lib = proofs.find((f) => f.doc.uri === URI.file(path.join(dir, 'Lib.antt')).toString());
     if (!lib || lib.diagnostics.length || !new RegExp('^pub[ \\t]+mod[ \\t]+' + module + '[ \\t]*$', 'm').test(lib.text))

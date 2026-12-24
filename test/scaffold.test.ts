@@ -32,12 +32,15 @@ test('literal record insertion skips nested fields and comments and preserves in
   assert.deepEqual(draft(data.replaceAll('\n', '\r\n')), proposal);
   assert.notEqual(draft(record)?.draft.digest, proposal.draft.digest);
   assert(draft(header + '}'));
+  assert(draft(record.replace('{ x = tt; }', '{\n    x = tt;\n  }')));
+  assert(draft(record.replace('record { x = tt; }', 'let x : A = y in x')));
   assert.equal(draft(record.replace('x = tt;', 'x = ?goal; y = ?goal2;'))?.draft.text,
     '  overflow_add-n = ?goal3;');
 });
 
 test('no proposal for ambiguous ownership, named answers or uncertain record syntax', () => {
   for (const text of [
+    record.replace('λ k. record { x = tt; }', 'tt overflow_add-n = tt'),
     record.replace('returns', goal), record.replace('returns', goal).replace('λ k. ', ''),
     record.replace('  returns', '  x = tt\n  overflow_add-n = tt;\n  returns'),
     record + record, record.replace('};', '}'), record.replace(' = record {', ' = record old {'),
@@ -46,6 +49,13 @@ test('no proposal for ambiguous ownership, named answers or uncertain record syn
     record + '\npub add-overflow_add-n {𝓁} : add-overflow_add-n-goal {𝓁}',
     record.replace('add-needs\n', 'add-needs\nfrom Other use T as add-needs\n'),
   ]) assert.equal(draft(text), undefined, text);
+  for (const imported of [
+    'pub from Other use manual as add-by_hand',
+    'pub from Other use\n    manual, proof as add-overflow_add-n',
+    'pub from Other use some_name as add',
+    'pub from Other use *',
+  ]) assert.equal(draft(record, 'pub mod Numbers\n' + imported), undefined, imported);
+  assert(draft(record, 'pub mod Numbers\npub from Rattle.app.crate.proofs.Numbers use add'));
   assert.equal(draft(record, 'mod Numbers'), undefined);
   assert.equal(draft(record, 'pub mod Numbers', 'elsewhere'), undefined);
 });
