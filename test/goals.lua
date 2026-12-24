@@ -59,6 +59,25 @@ local function check()
   assert(find('Goal sum-requires') and find('Goal sum-smaller'))
   assert(find('inferred links') and find('Show that the sum fits'))
   assert(find('▾ Goal overflow_add-total') and find('▸ Goal at-requires'))
+  -- Feed the same concrete compiler fact to the server twice. Crossing
+  -- function owners must withdraw even a byte-identical assumption.
+  local result = require('proofline.info').panel().result
+  local term = assert(result.goals[1].facts[1])
+  local buf = api.nvim_win_get_buf(source)
+  local client = assert(vim.lsp.get_clients({ bufnr = buf, name = 'rattle_lsp' })[1])
+  local function compare(owner)
+    local response = assert(client:request_sync('proofline/compare', {
+      base = { owner = result.owner, facts = { term, term }, given = {} },
+      selected = { owner = owner, facts = { term }, given = {} },
+    }, 5000, buf))
+    assert(not response.err, vim.inspect(response.err))
+    return response.result.facts
+  end
+  local same = compare(result.owner)
+  assert(vim.deep_equal(same.common, { term }) and vim.deep_equal(same.removed, { term }))
+  local other = compare('impl Other::sum')
+  assert(#other.common == 0 and vim.deep_equal(other.removed, { term, term })
+    and vim.deep_equal(other.added, { term }))
   local function press(key, label)
     if label then
       local start = assert(find(label), label)

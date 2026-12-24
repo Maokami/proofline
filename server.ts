@@ -466,10 +466,10 @@ connection.onRequest('proofline/pair', async (p: TextDocumentPositionParams) => 
   return result;
 });
 
-type Terms = { facts: string[]; given: string[] };
+type Terms = { owner: string; facts: string[]; given: string[] };
 connection.onRequest('proofline/compare', (p: { base: Terms; selected: Terms }) => ({
-  facts: compareTerms(p.base.facts, p.selected.facts),
-  given: compareTerms(p.base.given, p.selected.given),
+  facts: compareTerms(p.base.facts, p.selected.facts, p.base.owner, p.selected.owner),
+  given: compareTerms(p.base.given, p.selected.given, p.base.owner, p.selected.owner),
 }));
 
 connection.onRequest(

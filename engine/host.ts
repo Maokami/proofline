@@ -140,51 +140,66 @@ export function guide(operation: string, fields: string[]) {
   return { focus: Number(position) - 1, hints };
 }
 
-// Send only multiplicities. Exact string keys, including embedded delimiters, stay in the host.
-export function compareTerms(base: string[], current: string[]) {
-  const counts = new Map<string, { base: number; current: number }>();
-  function tally(terms: string[], side: 'base' | 'current') {
-    for (const term of terms) {
-      let count = counts.get(term);
-      if (!count) {
-        count = { base: 0, current: 0 };
-        counts.set(term, count);
+// JSON string literals preserve tabs, newlines, empty terms and even unpaired
+// UTF-16 surrogates. The guest compares complete tokens, never hashes or names.
+export function compareTerms(base: string[], current: string[], owner = '', next = '') {
+  type Sites = { id: number; base: number[]; current: number[]; common: number; surplus?: string };
+  const sites = new Map<string, Sites>();
+  const shards = new Map<string, string[]>();
+  const owners = ['@context', JSON.stringify(owner), JSON.stringify(next)];
+  // Equal occurrences at the same rank always meet in the same request.
+  // Bound the guest's linear cancellation scans even for one repeated term.
+  const width = 16;
+  function send(terms: string[], side: 'base' | 'current') {
+    terms.forEach((term, i) => {
+      let entry = sites.get(term);
+      if (!entry) {
+        entry = { id: sites.size, base: [], current: [], common: 0 };
+        sites.set(term, entry);
       }
-      count[side]++;
-    }
+      const shard = Math.floor(entry.id / width) + ':' + Math.floor(entry[side].length / width);
+      let row = shards.get(shard);
+      if (!row) shards.set(shard, (row = [...owners]));
+      row.push((side === 'base' ? '-' : '+') + JSON.stringify(term));
+      entry[side].push(i);
+    });
   }
-  tally(base, 'base');
-  tally(current, 'current');
-  const entries = [...counts.values()];
-  const rows = batch(entries.map((c) => ['@diff', String(c.base), String(c.current)]));
-  rows.forEach((row, i) => {
-    const c = entries[i];
-    const [common, added, removed] = row.split('\t').map(Number);
-    if (
-      !/^\d+\t\d+\t\d+$/.test(row) ||
-      common + removed !== c.base ||
-      common + added !== c.current ||
-      (added !== 0 && removed !== 0)
-    )
-      throw Error('Invalid Proofline term counts');
-    // Pair the first common occurrences on each side. Later copies are the surplus.
-    c.base = common;
-    c.current = common;
-  });
+  send(base, 'base');
+  send(current, 'current');
   const common: string[] = [],
     added: string[] = [],
     removed: string[] = [];
-  for (const term of current) {
-    const count = counts.get(term)!;
-    if (count.current > 0) {
-      count.current--;
-      common.push(term);
-    } else added.push(term);
+  for (const response of batch([...shards.values()])) {
+    const [status, ...terms] = response.split('\t');
+    if (status !== 'ok') throw Error('Invalid Proofline context');
+    for (const token of terms) {
+      const term: string = JSON.parse(token.slice(1));
+      const entry = sites.get(term);
+      if (!entry) throw Error('Unknown Proofline term');
+      if (token[0] === '=') {
+        if (owner !== next || entry.common >= Math.min(entry.base.length, entry.current.length))
+          throw Error('Invalid Proofline match');
+        common[entry.current[entry.common]] = term;
+        entry.common++;
+      } else {
+        // Surplus copies come after any paired ones. Assign their positions
+        // from the end so terms in different shards retain their input order.
+        const side = token[0] === '+' ? entry.current : token[0] === '-' ? entry.base : undefined;
+        if (
+          !side ||
+          side.length <= entry.common ||
+          (owner === next && entry.surplus && entry.surplus !== token[0])
+        )
+          throw Error('Invalid Proofline surplus');
+        entry.surplus = token[0];
+        (token[0] === '+' ? added : removed)[side.pop()!] = term;
+      }
+    }
   }
-  for (const term of base) {
-    const count = counts.get(term)!;
-    if (count.base > 0) count.base--;
-    else removed.push(term);
+  for (const { base, current, common } of sites.values()) {
+    if (base.length !== common || current.length !== common)
+      throw Error('Incomplete Proofline context');
   }
-  return { common, added, removed };
+  const dense = (terms: string[]) => terms.filter((term) => term !== undefined);
+  return { common: dense(common), added: dense(added), removed: dense(removed) };
 }

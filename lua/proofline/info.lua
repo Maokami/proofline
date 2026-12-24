@@ -19,7 +19,7 @@ local function difference(panel, base, selected)
   local entry = {}
   cached[base][selected] = entry
   local origin = result.origin
-  local function terms(g) return { given = g.given, facts = g.facts } end
+  local function terms(g) return { owner = result.owner, given = g.given, facts = g.facts } end
   local sent = origin.client:request('proofline/compare', { base = terms(base), selected = terms(selected) },
     function(err, difference)
       entry.error, entry.diff = err and err.message, difference
