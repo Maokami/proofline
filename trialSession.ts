@@ -14,7 +14,7 @@ export function toolchainIdentity(toolchain: string) {
   for (const file of ['bin/rattle', 'goal-reader', 'field-reader', 'UPSTREAM_COMMIT', 'SHA256SUMS'])
     stamp(path.join(toolchain, file));
   if (process.env.ANTT_BIN && path.isAbsolute(process.env.ANTT_BIN)) stamp(process.env.ANTT_BIN);
-  for (const script of ['proof-trial.sh', 'run-proof-trial.sh'])
+  for (const script of ['proof-trial.sh', 'run-proof-trial.sh', 'read-fields.sh'])
     stamp(path.join(__dirname, '../tools', script));
   stamp(args);
   if (fs.existsSync(args)) {

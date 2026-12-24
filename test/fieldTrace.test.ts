@@ -8,11 +8,13 @@ import { proofTrace } from '../proofTree';
 import { moduleName, readTerms, unfoldings, unpackModule } from '../fieldTrace';
 
 const mod = 'Rattle-demo-crate-proofs';
+const proof = 'proofs/Lib.antt';
 const helper = mod + '.step';
 const owner = 'lookup';
 const kernel = 'antt-checked-98/0.0.0/src-1cdaee743c7e0d3e0b822a8d11d51727b2d718601d1ad90746df933e35073cc1.bid-a50cdbd38d0714417a14c265d3ae7b8b3b07f72a';
 const meta = {
   module: mod, library: mod, source: 'sha256:' + '0'.repeat(64), kind: 'module',
+  content: 'sha256:' + '1'.repeat(64), seal: 'f'.repeat(64), header_warnings: [],
   format: 98, kernel, holes: [], refused_declarations: [], skipped_declarations: [],
 };
 const rows = [
@@ -41,24 +43,30 @@ test('a trial must return one complete module for this source, owner and run', (
 });
 
 test('module metadata rejects wrong kernels, holes, stale selections and declaration packs', () => {
-  const text = '"' + mod + '.lookup.@unfolding" = (lam this_target (rec (returns (lam known z))))\n';
+  const header = [
+    '--@ antt-checked 98', '--@ seal ' + meta.seal, '--@ kernel ' + kernel, '--@ module ' + mod,
+    '--@ library ' + mod, '--@ source ' + meta.source, '--@ content ' + meta.content, '',
+  ].join('\n');
+  const text = header + '"' + mod + '.lookup.@unfolding" = (lam this_target (rec (returns (lam known z))))\n';
   const read = (changes = {}, listing = text) => unfoldings(
     JSON.stringify({ ...meta, ...changes }), listing, mod, owner);
   assert.deepEqual([...read().keys()], [owner]);
   for (const change of [{ module: mod + '.old' }, { kernel: 'other' }, { format: 97 },
       { kind: 'declarations' }, { refused_declarations: ['old'] }, { holes: [1] },
-      { skipped_declarations: ['lookup'] }, { source: null }]) assert.throws(() => read(change));
+      { skipped_declarations: ['lookup'] }, { source: null }, { content: meta.source },
+      { header_warnings: ['bad seal'] }, { seal: '0'.repeat(64) }]) assert.throws(() => read(change));
   assert.throws(() => read({}, text + text));
   assert.throws(() => read({}, text.replace('lookup', 'lookup-other')));
 });
 
 test('do not turn a missing field, truncated term or unsupported helper into an observed zero', () => {
-  const read = (s: string) => readTerms(s, mod, [owner, 'step'], 'returns');
+  const read = (s: string) => readTerms(s, mod, proof, [owner, 'step'], 'returns');
   assert.equal(read(rows).field.get(helper), 2);
   assert.equal(read(rows).helpers.get('step')!.get(helper), 1);
   assert.equal(read(rows.split('field\t@body')[0] + 'unsupported\n').helpers.size, 0);
-  assert.equal(readTerms(rows, mod, [owner, 'step'], 'other').field.size, 0);
-  for (const bad of [rows.slice(0, -5), rows + 'end\n', rows.replace('field\tother', 'field\treturns'),
+  assert.equal(readTerms(rows, mod, proof, [owner, 'step'], 'other').field.size, 0);
+  assert.throws(() => readTerms(rows, mod, proof, [owner, owner], 'returns'));
+  for (const bad of [rows.replace('field\tother', 'field\t@body'), rows.slice(0, -5), rows + 'end\n', rows.replace('field\tother', 'field\treturns'),
     rows.replace('fields-v1', 'fields-v0'), rows.replace('def\treturns', 'def\tother'),
     rows.replace('field\treturns', 'field\tnope'), 'sidefang-fields-v1\nunsupported\nunsupported\n'])
     assert.throws(() => read(bad));
@@ -77,15 +85,23 @@ function graph(answer: string, helpers = 'step : Type\nstep x = step x') {
 
 test('a source occurrence can have two, zero or unknown printed occurrences', () => {
   const g = graph('step known.requires');
-  const trace = (name?: string) => proofTrace('/crate', g, g.functions[0], 'returns', 'demo',
-    name ? readTerms(rows, mod, [owner, 'step'], name) : undefined);
-  const first = trace('returns').items;
+  const printed = readTerms(rows, mod, proof, [owner, 'step'], 'returns');
+  const trace = (terms?: typeof printed) => proofTrace('/crate', g, g.functions[0], 'returns', 'demo', terms);
+  const first = trace(printed).items;
   assert.equal(first[0].written, 1);
   assert.equal(first[0].printed, 2);
   assert.equal(first[0].branch!.items[0].detail, 'Cycle');
   assert.equal(first[0].branch!.items[0].printed, 1);
   assert.equal(first[1].printed, undefined);
-  assert.equal(trace('other').items[0].printed, 0);
+  const surplus = readTerms(rows.replaceAll('def\treturns\t' + helper + '\n', ''),
+    mod, proof, [owner, 'step'], 'returns');
+  assert.equal(trace(surplus).items[0].printed, 0);
+  for (const bad of [{ name: 'other' }, { owner: 'other' }, { module: mod + '.Old' },
+      { proof: 'proofs/Other.antt' }]) {
+    const nodes = trace({ ...printed, ...bad }).items;
+    assert.equal(nodes[0].printed, undefined);
+    assert.equal(nodes[0].branch!.items[0].printed, undefined);
+  }
   assert.equal(trace().items[0].printed, undefined);
   const twice = graph('step (step known.requires)');
   assert.equal(proofTrace('/crate', twice, twice.functions[0], 'returns', 'demo').items[0].written, 2);
@@ -94,7 +110,7 @@ test('a source occurrence can have two, zero or unknown printed occurrences', ()
 test('two source declarations cannot inherit one printed count', () => {
   const g = graph('step known.requires', 'step : Type\nstep = a\nstep : Type\nstep = b');
   const [node] = proofTrace('/crate', g, g.functions[0], 'returns', 'demo',
-    readTerms(rows, mod, [owner, 'step'], 'returns')).items;
+    readTerms(rows, mod, proof, [owner, 'step'], 'returns')).items;
   assert.match(node.detail, /Ambiguous/);
   assert.equal(node.printed, undefined);
   assert.equal(node.branch, undefined);

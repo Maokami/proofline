@@ -356,6 +356,9 @@ export function proofTrace(
 ): TraceBranch {
   const field = proofField(owner, name);
   if (!field) return { items: [], truncated: false };
+  if (terms && (!crate || terms.owner !== graph.keys[graph.functions.indexOf(owner)] ||
+      terms.name !== name || terms.proof !== path.relative(root, URI.parse(field.file.doc.uri).fsPath) ||
+      terms.module !== moduleName(crate, terms.proof))) terms = undefined;
   const direct = dependencies(graph, owner, field, crate, true, true);
   const stack = new Set<Declaration>();
   const visited = new Set<Declaration>();

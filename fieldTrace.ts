@@ -10,7 +10,10 @@ const kernel = 'antt-checked-98/0.0.0/src-1cdaee743c7e0d3e0b822a8d11d51727b2d718
 const bytes = 1024 * 1024;
 const digest = (input: Buffer | string) => createHash('sha256').update(input).digest('hex');
 type Counts = Map<string, number>;
-export type PrintedTerms = { module: string; field: Counts; helpers: Map<string, Counts> };
+export type PrintedTerms = {
+  module: string; proof: string; owner: string; name: string;
+  field: Counts; helpers: Map<string, Counts>;
+};
 
 export function moduleName(crate: string, file: string) {
   if (!/^proofs\/(?:[\w-]+\/)*[\w-]+\.antt$/.test(file)) return;
@@ -38,8 +41,14 @@ export function unfoldings(metadata: string, listing: string, module: string, ow
   const m = JSON.parse(metadata);
   if (m.kind !== 'module' || m.format !== 98 || m.kernel !== kernel || m.module !== module ||
       m.library !== module.split('.')[0] || !/^sha256:[a-f0-9]{64}$/.test(m.source) ||
-      [m.holes, m.refused_declarations, m.skipped_declarations].some(xs => !Array.isArray(xs) || xs.length))
+      !/^sha256:[a-f0-9]{64}$/.test(m.content) || !/^[a-f0-9]{64}$/.test(m.seal) ||
+      [m.holes, m.refused_declarations, m.skipped_declarations, m.header_warnings].some(xs => !Array.isArray(xs) || xs.length))
     throw Error('Unsupported proof module');
+  const header = [
+    'antt-checked ' + m.format, 'seal ' + m.seal, 'kernel ' + kernel, 'module ' + module,
+    'library ' + m.library, 'source ' + m.source, 'content ' + m.content,
+  ].map(line => '--@ ' + line + '\n').join('');
+  if (!listing.startsWith(header)) throw Error('Printed module differs from metadata');
   const terms = new Map<string, string>();
   for (const line of listing.split('\n')) {
     const match = /^"([\w.-]+)\.@unfolding" = (.+)$/.exec(line);
@@ -62,7 +71,9 @@ export function unfoldings(metadata: string, listing: string, module: string, ow
   return selected;
 }
 
-export function readTerms(rows: string, module: string, names: string[], field: string): PrintedTerms {
+export function readTerms(rows: string, module: string, proof: string, names: string[], field: string): PrintedTerms {
+  if (!names.length || names.some(s => !s) || new Set(names).size !== names.length ||
+      !/^[\w-]+$/.test(field)) throw Error('Invalid selection');
   const lines = rows.split('\n');
   if (lines.shift() !== 'sidefang-fields-v1' || lines.pop() !== '') throw Error('Unsupported field reader');
   let i = 0, selected: Counts | undefined;
@@ -73,7 +84,7 @@ export function readTerms(rows: string, module: string, names: string[], field: 
     let active = '';
     while (i < lines.length && lines[i] !== 'end') {
       const [kind, label, ref, ...tail] = lines[i++].split('\t');
-      if (kind === 'field' && label && !fields.has(label) && ref === undefined) {
+      if (kind === 'field' && label && !/\s/.test(label) && !fields.has(label) && ref === undefined) {
         active = label;
         fields.set(label, new Map());
       } else if (kind === 'def' && label === active && active && ref && !tail.length) {
@@ -82,11 +93,12 @@ export function readTerms(rows: string, module: string, names: string[], field: 
       } else throw Error('Invalid printed occurrence');
     }
     if (!fields.size || lines[i++] !== 'end') throw Error('Incomplete field projection');
+    if (fields.has('@body') && (fields.size !== 1 || n === 0)) throw Error('Invalid helper projection');
     if (n === 0) selected = fields.get(field);
     else if (fields.size === 1 && fields.has('@body')) helpers.set(name, fields.get('@body')!);
   }
   if (i !== lines.length || !selected) throw Error('No unique printed field');
-  return { module, field: selected, helpers };
+  return { module, proof, owner: names[0], name: field, field: selected, helpers };
 }
 
 export async function printTrace(
@@ -114,5 +126,5 @@ export async function printTrace(
   const input = path.join(dir, 'terms');
   fs.writeFileSync(input, [...terms.values()].join('\n') + '\n', { flag: 'wx' });
   const printed = await run(path.join(tools, 'read-fields.sh'), [toolchain, input], options);
-  return readTerms(printed.stdout, module, [...terms.keys()], field);
+  return readTerms(printed.stdout, module, proof, [...terms.keys()], field);
 }

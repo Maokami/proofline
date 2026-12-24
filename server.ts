@@ -525,6 +525,7 @@ connection.onRequest(
         let terms;
         let note = 'Printed counts require one attached record answer';
         if (field && crate && record.length === 1 && record[0].file === field.file &&
+            record[0].at <= field.start && field.end < record[0].until &&
             key && current.keys.indexOf(key) === current.keys.lastIndexOf(key)) {
           const proof = path.relative(root, URI.parse(field.file.doc.uri).fsPath);
           try {
