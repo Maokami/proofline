@@ -2,9 +2,9 @@ name: Sidefang engine
 on:
   push:
     branches: [main]
-    paths: ['package*.json', '*.ts', 'tsconfig.json', 'goal-reader/**', 'driver/**', 'engine/**', 'tools/**', 'research/**', 'test/**', 'site/vec.json', 'nvim.lua', 'lua/**', 'ftdetect/**', 'plugin/**', '.github/workflows/engine.yml']
+    paths: ['package*.json', '*.ts', 'tsconfig.json', 'goal-reader/**', 'field-reader/**', 'driver/**', 'engine/**', 'tools/**', 'research/**', 'test/**', 'site/vec.json', 'nvim.lua', 'lua/**', 'ftdetect/**', 'plugin/**', '.github/workflows/engine.yml']
   pull_request:
-    paths: ['package*.json', '*.ts', 'tsconfig.json', 'goal-reader/**', 'driver/**', 'engine/**', 'tools/**', 'research/**', 'test/**', 'site/vec.json', 'nvim.lua', 'lua/**', 'ftdetect/**', 'plugin/**', '.github/workflows/engine.yml']
+    paths: ['package*.json', '*.ts', 'tsconfig.json', 'goal-reader/**', 'field-reader/**', 'driver/**', 'engine/**', 'tools/**', 'research/**', 'test/**', 'site/vec.json', 'nvim.lua', 'lua/**', 'ftdetect/**', 'plugin/**', '.github/workflows/engine.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -52,13 +52,13 @@ jobs:
           bash test/trial-libraries.sh "$PROOFLINE_TOOLCHAIN"
           docker pull --platform linux/amd64 debian:bookworm-slim
           export PROOFLINE_VEC="$PROOFLINE_WORKSPACE/tests/programs/vec/app"
-          node --test dist/test/proofTree.test.js dist/test/scaffold.test.js dist/test/answerScope.test.js
+          node --test dist/test/proofTree.test.js dist/test/scaffold.test.js dist/test/answerScope.test.js dist/test/revisit.test.js
           node dist/test/driverGraph.js
           node dist/test/steps.js
           node dist/test/operationLinks.js > "$RUNNER_TEMP/operation-links.json"
           node dist/test/trialBenchmark.js
           node dist/tools/bench-incremental.js 1
-          for suite in driver boundaries info vec upstream goals answers scaffold unfinished feedback; do
+          for suite in driver boundaries info vec upstream goals answers scaffold unfinished feedback selfhost; do
             nvim --headless -i NONE -u nvim.lua -c "luafile test/$suite.lua"
           done
       - name: Check displayed observations and the experimental compiler hook
@@ -68,7 +68,10 @@ jobs:
           export PROOFLINE_LISTING="$RUNNER_TEMP/build/listing.rt"
           node --test dist/test/reportProbe.test.js
           bash research/report/probe.sh > "$RUNNER_TEMP/observations.jsonl"
-          python3 research/report/check-hook.py
+          python3 research/report/check-hook.py --producer
+          python3 -B research/report/test_origins.py
+          python3 -B research/checker/test_probe.py
+          python3 -B research/retained/check.py
       - name: Inspect proof fields in the pinned theorem environment
         env:
           FIELD_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -78,13 +81,21 @@ jobs:
           export ANTT_BIN="$RATTLE_ROOT/antt/target/debug/antt"
           if [[ ! -x "$ANTT_BIN" && -n "$FIELD_BASE" ]] &&
              git cat-file -e "$FIELD_BASE^{commit}" 2>/dev/null &&
-             git diff --quiet "$FIELD_BASE" HEAD -- research/fields tools/{bench-check,proof-trial,run-proof-trial}.sh .github/workflows/engine.yml; then
+             git diff --quiet "$FIELD_BASE" HEAD -- research/fields field-reader \
+               tools/{bench-check,proof-trial,run-proof-trial,read-fields}.sh .github/workflows/engine.yml \
+               fieldTrace.ts goals.ts proofTree.ts proofRefs.ts revisit.ts server.ts trialSession.ts test/{trace,revisit}.lua \
+               nvim.lua lua/sidefang/{focus,info,revisit}.lua; then
             python3 research/fields/probe.py --skip-print
           else
             if [[ ! -x "$ANTT_BIN" ]]; then
               cargo build --locked --manifest-path "$RATTLE_ROOT/antt/Cargo.toml" -p antt
             fi
             python3 research/fields/probe.py
+            export PROOFLINE_DRIVER="$RUNNER_TEMP/build/sidefang-driver"
+            export PROOFLINE_STDLIB="$RUNNER_TEMP/build/stdlib"
+            export PROOFLINE_WORKSPACE="$RATTLE_ROOT/rattle"
+            nvim --headless -n -i NONE -u nvim.lua -c 'luafile test/trace.lua'
+            nvim --headless -n -i NONE -u nvim.lua -c 'luafile test/revisit.lua'
           fi
       - run: |
           mkdir driver-package

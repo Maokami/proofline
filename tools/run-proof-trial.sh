@@ -17,7 +17,9 @@ exec docker run --init --rm --pull=never --platform linux/amd64 --network none \
     code=0
     bash /trial.sh /opt/rattle /input "$@" 3>&1 >/tmp/log 2>&1 || code=$?
     head -c 262144 /tmp/log >&2
-    if [[ $3 == verify ]]; then
+    if [[ $3 == trace ]]; then
+      exit "$code"
+    elif [[ $3 == verify ]]; then
       if (( code == 0 )); then echo crate-theorem; fi
     else
       /opt/rattle/goal-reader </tmp/log || exit 2

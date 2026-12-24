@@ -1,10 +1,11 @@
-"""Run the pinned Rattle front end on early-hook.patch. No link, proof or execution.
+"""Build proof_terms and prover MIR for the early hook or complete origin patches.
 
 Set RATTLE_ROOT to a local upstream Git checkout, PROOFLINE_TOOLCHAIN to the
 installed release and PROOFLINE_LISTING to listing.rt from tools/build-driver.sh.
 Requires a local linux/amd64 debian:bookworm-slim image.
 """
 
+import argparse
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -81,7 +82,7 @@ grep -aFq 'generator-default' /tmp/prover.rtm
 """
 
 
-def check(source):
+def check(source, producer):
     visit("compiler/proving/proof-terms:proof_terms")
     visit("compiler/proving/prover")
     extract(source, [f"rattle/{folder}/src" for name, (folder, _) in crates.items()
@@ -92,7 +93,13 @@ def check(source):
     listings = source / "rattle" / crates["table_listings"][0] / "src"
     listings.mkdir(parents=True)
     shutil.copyfile(LISTING, listings / "lib.rt")
-    subprocess.run(["git", "apply", PATCH], cwd=source, check=True)
+    patches = [PATCH]
+    if producer:
+        extract(source, ["rattle/compiler/cli/rattle/src"])
+        patches.extend(PATCH.with_name(name + ".patch") for name in ("producer", "companions"))
+    subprocess.run(["git", "init", "-q"], cwd=source, check=True)
+    for patch in patches:
+        subprocess.run(["git", "apply", "--whitespace=error", patch], cwd=source, check=True)
     with (source / "crates").open("w") as out:
         for name, (folder, deps) in crates.items():
             print(name, folder, *deps, file=out)
@@ -104,7 +111,8 @@ def check(source):
         "--user", f"{os.getuid()}:{os.getgid()}", "--memory=3g", "--cpus=2",
         "-v", f"{TOOL}:/release:ro", "-v", f"{source}:/source:ro",
         "debian:bookworm-slim", "timeout", "180", "bash", "-s"
-    ], input=CHECK, text=True, check=True)
+    ], input=CHECK + ("grep -aFq 'SIDEFANG_ORIGINS_V2' /tmp/proof_terms.rtm\n" if producer else ""),
+        text=True, check=True)
 
 
 if __name__ == "__main__":
@@ -112,5 +120,8 @@ if __name__ == "__main__":
         raise ValueError("wrong toolchain revision")
     require_hash(TOOL / "bin/rattle", "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0")
     require_hash(LISTING, "2a5acb1debb093a7256479eb12e43102df1d85501e24e9b339b794a7b73a36c5")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--producer", action="store_true", help="also apply and check the v2 hooks")
+    args = parser.parse_args()
     with TemporaryDirectory() as directory:
-        check(Path(directory).resolve())
+        check(Path(directory).resolve(), args.producer)

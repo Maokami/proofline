@@ -43,6 +43,7 @@ flowchart TD
 | 지금 어떤 식을 증명해야 하나 | `:RattleGoals` | 컴파일러가 이 줄에 생성한 목표와 각 목표에서 쓸 수 있는 가정을 본다. |
 | 작성한 증명을 적용하면 무엇이 남나 | `:RattleGoals!` | 기존 증명까지 넣고 다시 검사해 이 줄에서 보고된 목표를 본다. |
 | 증명이나 루프 조건으로 갈 수 있나 | `:RattleProof`, `:RattleInvariant` | 한 곳이면 바로 이동하고 여러 곳이면 선택한다. |
+| 전제조건이나 불변식을 고치면 어떤 증명을 다시 봐야 하나 | `\R` 또는 `:RattleRevisit` | 같은 함수의 답안으로 이어지는 참조 경로를 고른다. |
 | 명세를 바꾸면 어디까지 살펴봐야 하나 | `:RattleImpact`, `:RattleImpact!` | 직접 사용처와 여러 선언을 거치는 경로를 구분한다. |
 | 컴파일러는 어떻게 읽었나 | `:RattleStatus`, `:RattleCheck` | 설정 여부를 먼저 보고 실제 검사 결과를 확인한다. |
 | 어떤 메서드를 호출하나 | 함수 이름에서 `:RattleCalls` | function은 직접 호출, impl은 구체 구현, trait은 인터페이스의 메서드다. |
@@ -78,7 +79,7 @@ export SIDEFANG_WORKSPACE="$HOME/projects/rattle/rattle"
 nvim -u "$PWD/nvim.lua" +47 "$SIDEFANG_WORKSPACE/tests/programs/vec/app/src/main.rt"
 ```
 
-설치 스크립트는 Linux x86-64용 도구 모음의 체크섬을 확인하고 Rattle로 작성한 `goal-reader`를 빌드한다. `SIDEFANG_WORKSPACE`는 외부 crate를 디스크에서 읽을 때 기준이 되는 신뢰할 수 있는 Bazel 작업 공간이다. 이 예제에서는 `app`의 의존성인 `vec`을 찾는 데 쓴다. 평소 Neovim 설정으로 사용할 때도 두 환경 변수를 설정한 셸에서 Neovim을 시작한다. 행 단위 목표는 이 설정만으로도 볼 수 있다. 정확한 연산 범위까지 보려면 [같은 버전의 드라이버](design.md#compiler-session)를 설정한다. 구버전에서 올릴 때는 호스트를 빌드하고 `tools/install-goals.sh`를 다시 실행해 진단 리더도 갱신한다.
+설치 스크립트는 Linux x86-64용 도구 모음의 체크섬을 확인하고 Rattle로 작성한 `goal-reader`와 `field-reader`를 빌드한다. `SIDEFANG_WORKSPACE`는 외부 crate를 디스크에서 읽을 때 기준이 되는 신뢰할 수 있는 Bazel 작업 공간이다. 이 예제에서는 `app`의 의존성인 `vec`을 찾는 데 쓴다. 평소 Neovim 설정으로 사용할 때도 두 환경 변수를 설정한 셸에서 Neovim을 시작한다. 행 단위 목표는 이 설정만으로도 볼 수 있다. 정확한 연산 범위까지 보려면 [같은 버전의 드라이버](design.md#compiler-session)를 설정한다. 구버전에서 올릴 때는 호스트를 빌드하고 `tools/install-goals.sh`를 다시 실행해 리더 두 개도 갱신한다.
 
 ### 구현과 증명을 나란히 두기
 
@@ -97,6 +98,25 @@ nvim -u "$PWD/nvim.lua" +47 "$SIDEFANG_WORKSPACE/tests/programs/vec/app/src/main
 - **Helper candidates**에서 `with_this_child`를 확인한다. `D`로 직접 참조만 열고 이 이름 위에서 Space를 누르면 다음 단계가 펼쳐진다. `sum_from-next`나 `known.loop-index.invariant`에서 Enter로 선언을 연다. 이 경로는 소스에서 찾은 후보이며 증명 커널의 의존성 기록은 별도다.
 - **Answer**의 짧은 미리보기에서 Enter를 누르면 답안으로 이동한다. `Typed result · cached or shared`는 앞서 얻은 타입 검사 결과를 재사용했다는 뜻이다. 드라이버 프로세스의 상태는 `:RattleStatus`에서 확인한다.
 - 패널의 `v`는 같은 서버에 연결된 `src/main.rt` 또는 `src/lib.rt`를 통해 새 crate 정리 검사를 요청한다. 고정한 화면이 편집 후 `Stale view`로 표시되면 `p`로 추적을 재개한다.
+
+### 증명에 쓴 이름이 실제 증명 항에도 남을까?
+
+[같은 버전의 AnTT](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt/README.md#getting-started)를 빌드한다. Neovim을 시작하기 전에 `antt`를 PATH에 넣거나 `ANTT_BIN`에 실행 파일의 절대 경로를 지정한다.
+
+1. 47행에서 연 패널에서 `E`를 누른다. 현재 편집 내용으로 새 검사를 실행하므로 몇 초가 걸린다.
+2. `overflow_add-total`의 `with_this_child`에 `written 1`과 `printed 1`이 보인다. Space로 펼치면 이 보조 정리에서 참조하는 `sum_from-next`로 이동할 수 있다.
+3. `Nodes.antt` 76행으로 옮긴다. 패널이 `loop-index-preserved`로 바뀌면 다시 `E`를 누른다. 한 번 작성한 이름이 AnTT가 출력한 증명 항에는 두 번 등장한다.
+4. `D`로 닫는다. 소스에 직접 적힌 이름만 빠르게 탐색할 때도 `D`를 쓴다.
+
+`printed 0`은 해당 항에서 그 정의가 한 번도 나타나지 않았다는 뜻이다. 검사가 실패하거나 `known.requires`처럼 정의 하나와 대응할 수 없는 경우에는 횟수를 알 수 없다. 이 수치로 보조 정리가 반드시 필요한지, 전술이 어떤 순서로 실행됐는지는 판단할 수 없다. crate 전체 검사는 `v`로 따로 요청한다.
+
+### 선택 실험 · 컴파일러가 목표를 만든 문장으로 돌아가기
+
+기본 설치에서는 `D`로 소스의 참조를 따라가고 `E`로 AnTT가 출력한 증명 항을 볼 수 있다. `O`는 [별도로 빌드한 실험용 컴파일러](research/compiler-origins.md)가 필요하다. 배포 파일에는 이 컴파일러가 들어 있지 않다.
+
+1. `proofs/Nodes.antt` 70행의 `overflow_add-total`에서 `:RattleWorkbench`를 열고 오른쪽 패널에서 `O`를 누른다. 현재 버퍼로 두 번 검사하므로 시간이 걸린다.
+2. `Compiler origin`에서 컴파일러가 기록한 문장 번호, 목표, 가정을 확인한다. 같은 이름이 반복돼도 바인더 번호와 순서를 유지한다. `Answer route`는 생성기가 선택한 경로다. 증명 성공 여부는 `v`로 따로 확인한다.
+3. `Statement span`에서 Enter를 누르면 `src/main.rt` 47행의 덧셈 문장으로 돌아간다. `Expansion site`는 매크로 호출 범위, `Enclosing span`은 여러 줄을 감싼 범위다. 위치를 확인할 수 없으면 링크가 나오지 않는다. `D`로 닫는다.
 
 ### 실습 1 이어서 · 같은 줄에 있는 네 가지 목표 읽기
 
@@ -229,6 +249,15 @@ total → sum → impl Node::sum → overflow_add-total
 
 왼쪽부터 명세 선언, 이를 사용하는 명세, 계약이 그 명세를 참조하는 Rattle 함수, 해당 함수의 증명 필드다. Rattle의 너비 우선 탐색이 한 선언까지의 최단 경로 하나를 고른다. 목록은 변경 후 깨질 증명 전체를 보장하지 않는다.
 
+### 전제조건과 루프 불변식에서 거꾸로 찾기
+
+1. `src/main.rt` 41행의 `requires` 안에서 `\R`을 누른다. 저장하기 전에도 바뀐 내용을 읽는다. 이 전제조건을 직접 언급한 `sum-requires`와 `overflow_add-total`이 보인다.
+2. `proofs/Invariants.antt` 28행의 `now.total`에서 같은 명령을 실행한다. 이번에는 네 개의 답안이 보인다. `with_this_child → overflow_add-total`을 고르면 `Nodes.antt` 70행이 열린다. 목록을 보는 사이 입력이 바뀌면 새로 선택해야 한다.
+3. `\w`로 워크벤치를 열어 **Revisit**을 확인한다. Enter로 각 단계의 실제 사용 위치에 갈 수 있다. `with_this_child`가 불변식을 읽는 곳은 56행이고, 덧셈의 답안에서 이 보조 정리를 호출하는 곳은 70행이다.
+4. 패널에서 `E`를 누르면 마지막 단계에 `printed 1`이 붙는다. 첫 단계의 `known.loop-index.invariant`는 소스에서 읽은 필드라 `source only`로 남는다. `src/main.rt`가 열린 상태에서 `v`로 crate 전체를 새로 검사한다.
+
+Rattle의 너비 우선 탐색이 같은 함수 안에서 찾은 최단 경로를 답안마다 하나씩 보여 준다. 다른 crate, 모호한 선언, 암묵적 의존성은 빠질 수 있다. 목록이 비어 있어도 변경이 안전하다는 뜻은 아니다.
+
 ## 실습 3 · 컴파일러가 선택한 호출 따라가기
 
 1. [드라이버 설정](design.md#compiler-session)을 마친 뒤 같은 예제에서 `:RattleStatus`와 `:RattleCheck`를 차례로 실행한다. 첫 요청에서만 컨테이너가 시작된다.
@@ -237,6 +266,21 @@ total → sum → impl Node::sum → overflow_add-total
 4. 현재 crate의 편집 내용은 저장 전에도 전송된다. 편집하면 기존 컴파일러 결과가 무효화된다. 다시 `:RattleCheck`를 실행한다. 다른 crate의 변경은 저장한 뒤 검사한다.
 
 검사에 실패하면 오류 위치에서 `:lua vim.diagnostic.open_float()`로 진단을 읽는다. `configured`는 실행 경로 설정을 뜻한다. Docker 데몬과 바이너리의 실제 동작은 `:RattleCheck`로 확인한다.
+
+## Sidefang 자체의 계약 검사하기
+
+[컴파일러와 드라이버](guide.md#optional-rattle-compiler)를 설정한 후 Sidefang 저장소의 루트에서 다음 명령으로 연다. 이번에 여는 Neovim에서만 엔진을 검사 대상으로 지정한다.
+
+```sh
+SIDEFANG_WORKSPACE="$PWD/engine" nvim -u "$PWD/nvim.lua" engine/src/main.rt
+```
+
+1. `/fn cancel(`로 찾는다. `ensures`에서 `:RattleGoals`를 열고 `for x in base`로 내려가면 반복을 시작할 때 풀어야 할 `loop-x-init`이 보인다.
+2. 소스에서 `:RattleInvariant`를 실행하고 `loop-x`를 고르면 `proofs/Invariants.antt`가 열린다. 이 가정은 현재 상태에서 남은 항을 처리한 결과가 처음부터 전부 처리한 결과와 같다는 뜻이다.
+3. `:set hidden` 후 `now.state`를 `now.missing_state`로 바꾸고 저장하지 않는다. `:buffer src/main.rt`로 돌아가 `:RattleVerify`를 실행하면 없는 필드가 표시된다.
+4. `:buffer Invariants.antt`에서 `u`로 되돌린다. 다시 소스에서 검사하면 현재 crate의 정리 표시가 생기고, 증명을 고치면 사라진다.
+
+이 검사는 편집한 소스를 사용한다. 실행 중인 편집기의 Wasm 엔진은 별도로 다시 빌드해야 바뀐다. [검증 범위 표와 재현 절차](self-hosting.md)에서 확인할 수 있다.
 
 ## 실습 4 · AnTT 목표 확인
 

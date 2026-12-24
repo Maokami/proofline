@@ -18,11 +18,13 @@ With the [compiler tools](docs/guide.md#compiler-goals) and [driver](docs/design
 
 ![Actual Neovim session with the addition in main.rt, its proof in Nodes.antt and the overflow goal in the Infoview](docs/workbench.png)
 
+Change a precondition and use [`\R` to find proofs to revisit](docs/guide.md#revisit-proofs-after-an-edit). In the panel, [`E` compares written names with the printed AnTT term](docs/guide.md#trace-one-answer).
+
 The Infoview shows a **compiler trial**. Run `:RattleVerify` for a fresh crate theorem under dependency contracts. [What the results mean](docs/design.md#compiler-evidence)
 
 ## Try it locally
 
-Explore Sidefang’s own [Rattle resolver](engine/src/main.rt#L6) and [AnTT specification](engine/specs/Lib.antt#L12). You need **Node.js 20+** and **Neovim 0.11+**. The demo runs in a separate Neovim session with the bundled WebAssembly resolver. It needs no Docker or Rattle installation.
+Explore Sidefang’s own [Rattle resolver](engine/src/main.rt#L6) and [AnTT specification](engine/specs/Lib.antt#L16). You need **Node.js 20+** and **Neovim 0.11+**. The demo runs in a separate Neovim session with the bundled WebAssembly resolver. It needs no Docker or Rattle installation.
 
 ```sh
 git clone https://github.com/Maokami/sidefang.git

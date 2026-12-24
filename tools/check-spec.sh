@@ -6,5 +6,12 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/src"
 cp engine/specs/Lib.antt "$tmp/src/Lib.antt"
-node -e 'console.log(JSON.stringify({name:"proofline", mounts:{std:process.argv[1],native:process.argv[1]+"/native"}, "native-extensions":["nat"]}))' "$lib" > "$tmp/antt-project.json"
+node -e '
+  const std = process.argv[1];
+  console.log(JSON.stringify({
+    name: "proofline",
+    mounts: { std, native: std + "/native", text: std + "/native-text" },
+    "native-extensions": ["nat", "char", "string"]
+  }));
+' "$lib" > "$tmp/antt-project.json"
 "${ANTT_BIN:-antt}" check "$tmp/src"

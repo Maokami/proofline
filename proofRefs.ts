@@ -12,11 +12,11 @@ function parameters(body: string, offset: number, args = '') {
   return { binder, bound, expression: offset + (lambda?.[0].length ?? 0) };
 }
 
-function fields(answer: Owner['answers'][number]) {
+export function answerFields(answer: Owner['answers'][number], given = false) {
   const { file, at, until, symbol, query, ownerKey } = answer;
   if (!ownerKey || !/^[\w-]+$/.test(symbol.name)) return [];
-  const named = answer.kind === 10 && query === symbol.name + '-goal';
-  const record = answer.kind === 2 && symbol.name === ownerKey;
+  const named = !given && answer.kind === 10 && query === symbol.name + '-goal';
+  const record = answer.kind === (given ? 3 : 2) && symbol.name === ownerKey;
   if (!named && !record) return [];
   const equation = new RegExp(
     '^([ \\t]*)' + symbol.name + "((?:[ \\t]+[\\p{L}\\p{N}_'-]+)*)[ \\t]*=[ \\t\\r\\n]*",
@@ -82,12 +82,12 @@ function fields(answer: Owner['answers'][number]) {
 }
 
 export function proofField(owner: Owner, name: string) {
-  const matches = owner.answers.flatMap(fields).filter((field) => field.name === name);
+  const matches = owner.answers.flatMap(answer => answerFields(answer)).filter((field) => field.name === name);
   if (matches.length === 1) return matches[0];
 }
 
 export function fieldAt(owner: Owner, file: Owner['file'], cursor: number) {
-  const fieldsHere = owner.answers.flatMap(fields);
+  const fieldsHere = owner.answers.flatMap(answer => answerFields(answer));
   const found = fieldsHere.filter((f) => f.file === file && f.start <= cursor && cursor <= f.end);
   if (found.length === 1 && fieldsHere.filter((f) => f.name === found[0].name).length === 1)
     return found[0];

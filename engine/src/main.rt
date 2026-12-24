@@ -83,6 +83,40 @@ pub fn diff_counts(base: usize, current: usize) -> (usize, usize, usize)
 
 ghost { from Rattle.core.specs.Traits.Cmp use text_eq };
 
+#[total]
+fn same_token(old: &str, new: &str) -> bool
+    ensures { result ≡ true ↔ specs.SameToken old.now new.now }
+{
+    !old.is_empty() && old == new
+}
+
+#[total]
+fn reusable(mode: &str, tool: &str, plan: &str, inputs: &str,
+            new_tool: &str, new_plan: &str, new_inputs: &str) -> bool
+    ensures {
+        result ≡ true ↔ specs.Reusable mode.now tool.now plan.now inputs.now
+            new_tool.now new_plan.now new_inputs.now
+    }
+{
+    (mode == "generated" || mode == "remaining")
+        && same_token(tool, new_tool)
+        && same_token(plan, new_plan)
+        && same_token(inputs, new_inputs)
+}
+
+fn bundle(text: &str) -> Option<bool> {
+    let mut fields = text.split('\t');
+    let mode = fields.next()?;
+    let tool = fields.next()?;
+    let plan = fields.next()?;
+    let inputs = fields.next()?;
+    let new_tool = fields.next()?;
+    let new_plan = fields.next()?;
+    let new_inputs = fields.next()?;
+    if fields.next().is_some() { return None; }
+    Some(reusable(mode, tool, plan, inputs, new_tool, new_plan, new_inputs))
+}
+
 type Pick = (Vec<String>, bool);
 type Delta = (Vec<String>, Vec<String>, Vec<String>);
 
@@ -199,6 +233,30 @@ pub fn contains(start: usize, end: usize, position: usize) -> bool
     start <= position && position < end
 }
 
+#[total]
+fn root_queue(root: usize) -> Vec<usize>
+    ensures { result ≡ [ root ] }
+    ensures reach { specs.Seeded root result }
+{
+    let mut queue = Vec::new();
+    queue.push(root);
+    queue
+}
+
+#[total]
+fn discover(parent: &mut [usize], queue: &mut Vec<usize>, current: usize, next: usize)
+    ensures update {
+        (parent.new, queue.new) ≡ specs.discovery current next parent.old queue.old
+    }
+    ensures reach { specs.Preserves current next queue.old queue.new }
+{
+    let count = parent.len();
+    if current < count && contains(0, count, next) && parent[next] == count {
+        parent[next] = current;
+        queue.push(next);
+    }
+}
+
 // Row i lists the dependents of symbol i. Emit a shortest-path tree.
 #[unconfined]
 fn impact(input: &str) {
@@ -211,7 +269,7 @@ fn impact(input: &str) {
         return;
     }
     let mut parent = vec![rows.len(); rows.len()];
-    let mut queue = vec![start];
+    let mut queue = root_queue(start);
     parent[start] = start;
     let mut cursor = 0;
     while cursor < queue.len() {
@@ -219,11 +277,7 @@ fn impact(input: &str) {
         let Some(row) = rows.get(current) else { return; };
         for edge in row.split(',') {
             if let Ok(next) = edge.parse::<usize>() {
-                let Some(slot) = parent.get_mut(next) else { continue; };
-                if contains(0, rows.len(), next) && *slot == rows.len() {
-                    *slot = current;
-                    queue.push(next);
-                }
+                discover(&mut parent, &mut queue, current, next);
             }
         }
         cursor += 1;
@@ -298,9 +352,13 @@ fn context_request(input: &str) {
 #[unconfined]
 fn answer(line: &str) {
     let Some((query, candidates)) = line.split_once('\t') else {
-        println!("0");
+        if line == "@bundle" { println!("fresh"); } else { println!("0"); }
         return;
     };
+    if query == "@bundle" {
+        if let Some(true) = bundle(candidates) { println!("reuse"); } else { println!("fresh"); }
+        return;
+    }
     if query == "@evidence" {
         if let Some(state) = delivery(candidates) {
             println!("{state}");

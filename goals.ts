@@ -9,6 +9,9 @@ import { snapshot } from './compiler';
 import { project, sameSnapshot } from './workspace';
 import { candidateEvidence, replacementRange, trialIssues, type TrialIssue } from './trialIssues';
 import { toolchainIdentity, TrialSession } from './trialSession';
+import { printTrace } from './fieldTrace';
+import { observeOrigin } from './compilerOrigin';
+import type { Observation } from './observations';
 
 export type Goal = {
   name: string;
@@ -116,6 +119,16 @@ function generatedInputs(data: Map<string, string>) {
 
 const session = new TrialSession();
 
+function writeSnapshot(dir: string, data: Map<string, string>) {
+  for (const [name, text] of data) {
+    if (!/^[\w./-]+$/.test(name) || name.split('/').includes('..'))
+      throw Error('Unsupported source path');
+    const dest = path.join(dir, name);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, text);
+  }
+}
+
 async function run(
   toolchain: string,
   data: Map<string, string>,
@@ -127,13 +140,7 @@ async function run(
   const verify = args[2] === 'verify';
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'proofline-'));
   try {
-    for (const [name, text] of data) {
-      if (!/^[\w./-]+$/.test(name) || name.split('/').includes('..'))
-        throw Error('Unsupported source path');
-      const dest = path.join(dir, name);
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.writeFileSync(dest, text);
-    }
+    writeSnapshot(dir, data);
     const collect = session.prepare(toolchain, data, args, dir);
     return await new Promise<Report>((resolve, reject) => {
       const stop = () => child.kill();
@@ -304,6 +311,48 @@ export class ProofGoals {
         ? candidateEvidence(report.failure, trialData, file, edit)
         : undefined;
     return { ...report, evidence, reused, detached, crate: args[0] };
+  }
+
+  // Share cancellation and scheduling with the trial that issued the selected
+  // goal. Never cache artifacts or use the dependency bundle for this check.
+  private async inspect<T>(root: string, files: Source[], inspect: (
+    toolchain: string, dir: string, args: string[], data: Map<string, string>, signal: AbortSignal,
+  ) => Promise<T>) {
+    const toolchain = process.env.PROOFLINE_TOOLCHAIN;
+    const snapshot = this.snapshot;
+    if (!toolchain || !snapshot) return;
+    const current = () => {
+      if (snapshot !== this.snapshot) return;
+      const { args, data, detached } = inputs(root, files);
+      if (!detached && identity(root, toolchain, args, detached) === snapshot.id &&
+          sameSnapshot(snapshot.data, data)) return args;
+    };
+    const task = this.queue.then(async () => {
+      const args = current();
+      if (!args) return;
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sidefang-inspect-'));
+      try {
+        writeSnapshot(dir, snapshot.data);
+        const result = await inspect(toolchain, dir, args, snapshot.data, snapshot.controller.signal);
+        if (current()) return result;
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+    this.queue = task.then(() => {}, () => {});
+    return task;
+  }
+
+  trace(root: string, files: Source[], proof: string, owner: string, field: string) {
+    return this.inspect(root, files, async (toolchain, dir, args, data, signal) => {
+      const source = data.get('app/' + proof);
+      if (source) return printTrace(toolchain, dir, args, proof, owner, field, source, signal);
+    });
+  }
+
+  origin(root: string, files: Source[], goal: Observation, bodyStart: number, bodyEnd: number) {
+    return this.inspect(root, files, (toolchain, dir, args, data, signal) =>
+      observeOrigin(toolchain, dir, { root, args, data, goal, bodyStart, bodyEnd }, signal));
   }
 
   async verify(root: string, files: Source[], file: string, candidate?: Candidate) {

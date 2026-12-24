@@ -28,6 +28,9 @@ const cases = new Map([
   ['@guide\t\tloop-i-init', '0\tEstablish the invariant before entering the loop.'],
   ['@impact\t0\t1,2\t2\t0,3\t', '0:0,1:0,2:0,3:2,'],
   ['@impact\t1\t1\t1,8\t', '1:1,'],
+  ['@impact\t3\t1\t1\t', 'invalid'],
+  ['@impact\t0\t1,bad,1,7,1\t0,0', '0:0,1:0,'],
+  ['@impact\t2\t\t3\t2,1,0,0\t0', '2:2,1:2,0:2,3:1,'],
   ['add_scaled-asm-by_hand\tadd_scaled', '5\tadd_scaled'],
   ['impl-Node-sum-at-sum-requires\timpl-Node-sum', '12\timpl-Node-sum'],
   ['@step\toverflow_add-total', '+\ttotal'],
@@ -64,6 +67,50 @@ for (const owner of ['x', 'impl-Node-sum', 'expr-impl-BinOp-eval', 'loop-index',
     }
   }
 }
+const bundle = ['tool', 'plan', 'inputs', 'tool', 'plan', 'inputs'];
+cases.set('@bundle', 'fresh');
+cases.set('@bundle\t', 'fresh');
+for (const mode of ['verify', 'candidate', 'trace', 'traces', '', 'Generated', 'remaining ']) {
+  cases.set(['@bundle', mode, ...bundle].join('\t'), 'fresh');
+}
+for (const mode of ['generated', 'remaining']) {
+  const key = ['@bundle', mode, ...bundle].join('\t');
+  cases.set(key, 'reuse');
+  cases.set(key + '\t', 'fresh');
+  cases.set(key + '\textra', 'fresh');
+  cases.set(key.slice(0, key.lastIndexOf('\t')), 'fresh');
+  for (let i = 0; i < bundle.length; i++) {
+    for (const value of ['', 'different']) {
+      const fields = bundle.slice();
+      fields[i] = value;
+      cases.set(['@bundle', mode, ...fields].join('\t'), 'fresh');
+    }
+    if (i < 3) {
+      const fields = bundle.slice();
+      fields[i] = fields[i + 3] = '';
+      cases.set(['@bundle', mode, ...fields].join('\t'), 'fresh');
+    }
+  }
+}
+
+// Every directed graph on three vertices, including self-loops. Two hops
+// suffice for every shortest path, so the oracle can enumerate by depth.
+const vertices = [0, 1, 2];
+for (let mask = 0; mask < 512; mask++) {
+  const rows = vertices.map((u) => vertices.filter((v) => mask & (1 << (3 * u + v))));
+  for (const root of vertices) {
+    const parents = new Map([[root, root]]);
+    for (const v of rows[root]) parents.set(v, root);
+    for (const u of rows[root]) {
+      for (const v of rows[u]) if (!parents.has(v)) parents.set(v, u);
+    }
+    cases.set(
+      ['@impact', root, ...rows.map((row) => row.join(','))].join('\t'),
+      [...parents].map(([node, parent]) => `${node}:${parent},`).join(''),
+    );
+  }
+}
+
 let seed = 71;
 function sample() {
   seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;

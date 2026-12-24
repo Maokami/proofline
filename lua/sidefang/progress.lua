@@ -197,7 +197,9 @@ function M.verify(buf, client, report, revision)
       vim.lsp.util.open_floating_preview(vim.split(status, '\n'), 'rattle', { border = 'rounded' })
     end
   end
-  if not client:request('proofline/verify', { textDocument = { uri = vim.uri_from_bufnr(buf) }, revision = revision }, finish, buf) then
+  -- A proof panel can request verification while another buffer has pending edits.
+  local request = { textDocument = { uri = vim.uri_from_bufnr(buf) }, revision = revision }
+  if not client:request('proofline/verify', request, finish) then
     finish({ message = 'Could not request Rattle verification' })
   end
 end

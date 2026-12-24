@@ -45,6 +45,7 @@ The prefix follows `<LocalLeader>` (default `\`). Existing mappings take precede
 | `\[` · `\]` | Jump to the previous or next goal line in the current function |
 | `\r` · `\f` · `\l` | Related code, proof, loop invariant |
 | `\a` · `\A` | Direct or transitive impact |
+| `\R` | Pick a proof to revisit from a precondition or loop invariant |
 | `\c` · `\t` · `\m` · `\s` | Compiler check, calls, macro expansion, status |
 
 The panel numbers goals in the compiler's order on one line, even when the focused answer comes first. The preview separates explicit fields from possible helpers. Press Enter to visit a link, Space to expand a branch, and `v` to request a fresh theorem for the open crate entry point. A pinned panel marks edits as stale. Refresh before following old links.
@@ -137,11 +138,15 @@ Run `:RattleStatus` to see which mode is configured. The default runs locally on
 - `:RattleCalls` on a function name shows the compiler's direct call targets and trait methods.
 - `:RattleExpandMacro` on a function name shows its expanded body. For item macros, place the cursor on the invocation.
 
-This adapter needs one root, `src/lib.rt` or `src/main.rt`. The driver can load matching standard interfaces and literal workspace dependencies. After a successful check, hover and definition on supported calls use typed targets until the source changes. Other navigation uses the portable index.
+This adapter needs one root, `src/lib.rt` or `src/main.rt`. The driver can load matching standard interfaces and literal workspace dependencies. After a successful check, hover and definition on supported calls use typed targets until the source changes. On a linked call, Find References lists the calls that match its compiler path in the checked crate, including imported aliases. It can also include the declaration. This list omits uses as values, unresolved indirect calls and callers outside the crate. Queries from declarations and other positions still use the portable index.
+
+If `Vec::new()` has a compiler path but no source file in the project, hover shows the path. Definition and references at that call stay empty even if there is a local `fn new`. If one macro span calls two different targets with the same name, Sidefang withholds the ambiguous result. Repeated calls to the same target in one expansion can still identify that target.
+
+With a trusted workspace, the literal `load("@rattle//bazel:rules.bzl", "rattle_binary")` and corresponding library rule refer to the installed Rattle toolchain. Only its seven standard libraries may use the `@rattle//library/` prefix. The adapter does not evaluate Bazel repository mappings. Use this setup only if those labels refer to the pinned libraries. Other external targets remain unsupported. [Try the resolver's own contract](self-hosting.md) in a separate Neovim process.
 
 ### Compiler goals
 
-For trusted projects, install the pinned Linux x86-64 toolchain and the [Rattle diagnostic reader](../goal-reader/src/main.rt). This uses Docker, curl, zstd and several GB of disk. The installer verifies the [preserved Linux distribution](https://github.com/Maokami/sidefang/releases/tag/toolchain-3237c1496-r1), the original file manifest and the compiler using the same pins as CI. [ADR 0003](adr/0003-build-inputs.md) explains the packaging and trust boundary.
+For trusted projects, install the pinned Linux x86-64 toolchain and both Rattle readers for [diagnostics](../goal-reader/src/main.rt) and [proof terms](../field-reader/src/main.rt). This uses Docker, curl, zstd and several GB of disk. The installer verifies the [preserved Linux distribution](https://github.com/Maokami/sidefang/releases/tag/toolchain-3237c1496-r1), the original file manifest and the compiler using the same pins as CI. [ADR 0003](adr/0003-build-inputs.md) explains the packaging and trust boundary.
 
 ```sh
 docker pull --platform linux/amd64 debian:bookworm-slim
@@ -151,7 +156,7 @@ export SIDEFANG_WORKSPACE="$HOME/projects/rattle/rattle"
 nvim "$SIDEFANG_WORKSPACE/tests/programs/vec/app/src/main.rt" +47
 ```
 
-When upgrading, rebuild the TypeScript host, install the matching driver and rerun `bash tools/install-goals.sh` to update the reader. A detached snapshot outside the trusted workspace ignores BUILD settings and receives no green gutter mark. See [supported inputs](trial-dependencies.md#supported-build-inputs).
+When upgrading, rebuild the TypeScript host, install the matching driver and rerun `bash tools/install-goals.sh` to update both readers. A detached snapshot outside the trusted workspace ignores BUILD settings and receives no green gutter mark. See [supported inputs](trial-dependencies.md#supported-build-inputs).
 
 Run `:RattleGoals` on the addition. The panel shows four obligations on that line, including `(loop-index.total + sum.result) < (2 ^ 8)`. Press `\]` to jump to line 48 for the index bound and again for the return on line 50. At the return the local fact about `sum` has left scope. The optional driver supplies typed step ranges. Matching a unique step in the same file, function and line distinguishes repeated calls and highlights the selected operation. Without a match, line-level goals and inferred links remain available. Goals with no line are listed separately from located goals and receive no gutter mark.
 
@@ -165,12 +170,46 @@ To compare the recursive call with the addition, expand `sum-requires` and press
 | --- | --- |
 | `t` | Pick a goal in the current function. Rows follow source lines, with compiler order on ties. Plus and minus mark fact names entering or leaving the list since the preceding row. |
 | `D` | Expand or hide source dependencies. Follow a helper, loop invariant or contract with Enter. |
+| `E` | Run a fresh trial for the selected answer. Compare written references with explicit definitions in the printed term. Use Space to expand, Enter to visit and `D` to close. |
+| `O` | Inspect an ordinary goal in an optional [instrumented compiler trial](#inspect-a-compiler-origin). |
 | `r` | Jump to an explicit `known.*` occurrence or possible helper in the selected goal's proof source. |
 | `K` | Inspect the local fact or given under the cursor, including the full record for a projection such as `at.result`. Falls back to declaration lookup. |
 | `gd` | List AnTT declarations matching the last component of a name such as `specs.sum`. |
 | `s` / `S` | Rank local AnTT declarations by the goal, or filter signatures by text, `type: Node → ℕ` or `conclusion: ?x ≡ ?x`. Choose a candidate to visit its source. |
 
 Try `r` on `overflow_add-total` to visit `known.sum.ensures.value` in Nodes.antt. The reference list requires a unique record field or named answer and shows source occurrences only. It cannot identify every dependency introduced by elaboration or tactics. The timeline describes reported obligations in source order. Search returns up to 30 source candidates. In type patterns `_` matches a subterm, and repeated `?x` matches the same written structure. This bounded parser does no elaboration or proof search. The source tree flags cycles and ambiguous declarations.
+
+### Inspect a compiler origin
+
+The standard installation supports `D` and `E` without a custom compiler. For `O`, first [build the experimental producer](research/compiler-origins.md) in separate directories. Open `proofs/Nodes.antt` at line 70, run `:RattleWorkbench` and press `O` inside the panel. Sidefang compares a fresh development trial with its control. Select the statement row and press Enter to return to the full addition on line 47. Press `D` to leave the inspection.
+
+The point number identifies a statement within that compiler run. The panel shows the answer route and each recorded binder in compiler order. A macro may point to its invocation and a return to its enclosing block. Missing or mismatched evidence gives no jump. Use `v` for a separate check of the crate.
+
+### Trace one answer
+
+Build [AnTT at the supported revision](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt/README.md#getting-started). Put `antt` on PATH or export `ANTT_BIN` with its absolute path before starting Neovim. The toolchain above includes the Rattle field reader. The source tree on `D` works without the printer.
+
+Open the workbench on line 47 of the example. Press `E` in the panel and expand `with_this_child`. In `overflow_add-total` the helper is written once and appears once in the printed term. Its own body names `sum_from-next`. Now move to `Nodes.antt:76`, wait for `loop-index-preserved` and press `E` again. The one written helper appears twice in that term.
+
+A printed zero means the inspected term contains no explicit reference to that definition. Unavailable means the field, source link or trial supplied insufficient evidence. For example, a projection such as `known.requires` stays a source reference. A failed check discards the counts. The [limits and examples](research/field-dependencies.md) explain why counts cannot establish necessity or tactic order. Press `v` for a separate crate theorem check.
+
+### Revisit proofs after an edit
+
+Place the cursor inside `requires` on line 41 of `vec/app/src/main.rt` and press `\R` (`:RattleRevisit`). Two answers explicitly mention the bound. Pick `overflow_add-total` to jump to the proof on line 70. The picker reads unsaved changes and rechecks the chosen path before jumping.
+
+Try the same command in `proofs/Invariants.antt:28`. Four answers are reachable. Pick the addition and use `\w` to open the workbench. The path shows the shortest sequence of written uses found in the current owner.
+
+```text
+loop-index.invariant
+  → with_this_child       · source only
+  → overflow_add-total    · printed 1
+```
+
+The last count appears **after pressing E**. AnTT's printed answer contains one occurrence of the helper. The first link is a projection in source. Enter visits the use at each step. Use `v` to request a fresh crate theorem check with the entry point open. Editing clears both the path and any prior verification mark.
+
+The [reverse search](../revisit.ts) uses the Rattle traversal behind `:RattleImpact!`. It visits at most 512 consumers and 4,096 references and returns at most 2,048 path steps. Ambiguity, unsupported forms and skipped imports can leave gaps. A missing path cannot rule out implicit uses or effects in other functions and crates. For changes to a top-level spec, use `:RattleImpact!`.
+
+### Try a replacement
 
 In an answer under `proofs/`, `:RattleGoals!` can report the expected type of a hole such as `?goal`. Place the cursor on it and run `:RattleTry <term>` to check a single-line expression on a temporary snapshot. The command runs the full crate theorem step, so an unrelated error can block a replacement. `:RattleTry! <term>` checks again and applies the edit only on success while the buffer and cursor still match. It never writes to disk or marks the original crate as verified.
 
