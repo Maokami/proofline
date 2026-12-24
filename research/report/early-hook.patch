@@ -1,0 +1,112 @@
+--- a/rattle/compiler/proving/proof-terms/src/lib.rt
++++ b/rattle/compiler/proving/proof-terms/src/lib.rt
+@@ -158,7 +158,17 @@
+ }
+
++/// Research capture. Entry IDs and statement points are local to this generation.
++#[derive(Drop)]
++pub struct Observation {
++    pub point: Point,
++    pub written: Option<(u32, Span)>,
++    pub claim_display: String,
++    pub context: Option<Vec<(u32, String, String)>>,
++}
++
+ /// One field of `NAME-needs`.
+ #[derive(Drop)]
+ pub struct Goal {
++    pub observation: Observation,
+     pub name: String,
+     /// Its type, for any of the function's generics and ghosts.
+--- a/rattle/compiler/proving/proof-terms/src/terms/text.rt
++++ b/rattle/compiler/proving/proof-terms/src/terms/text.rt
+@@ -142,4 +142,19 @@
+             }
+
++            let span = goal.point.span();
++            let written = match self.written {
++                Some(source) if span.start() != 0 => Some((source.file_number, span)),
++                _ => None,
++            };
++            let context = if let Some(record) = &goal.known {
++                let mut entries = Vec::new();
++                for entry in record.entries_after(None) {
++                    let ty = self.asked.parts.ty(x, entry);
++                    entries.push((entry.number, x.text(entry.binder.name), self.text(ty)));
++                }
++                Some(entries)
++            } else {
++                None
++            };
+             let line = self.line_text(goal.point)?;
+             let mut hint = match &goal.known {
+@@ -165,4 +180,10 @@
+             };
+             goals.push(Goal {
++                observation: crate::Observation {
++                    point: goal.point.get(),
++                    written,
++                    claim_display: text.clone(),
++                    context,
++                },
+                 name: x.text(name.name),
+                 claim: exported,
+--- a/rattle/compiler/proving/prover/src/generated/answers.rt
++++ b/rattle/compiler/proving/prover/src/generated/answers.rt
+@@ -46,4 +46,5 @@
+ #[derive(Drop)]
+ pub struct Answers {
++    pub observations: Vec<(ItemId, String, proof_terms::Observation, String)>,
+     /// What `proofs/` declares, each with its module.
+     written: BTreeMap<String, ItemPath>,
+@@ -80,4 +81,5 @@
+         let calls = statements::module_for_any_target();
+         Answers {
++            observations: Vec::new(),
+             written,
+             calls,
+@@ -123,4 +125,5 @@
+             let Goal {
+                 name: goal,
++                observation,
+                 claim,
+                 has_record,
+@@ -143,8 +146,11 @@
+             );
+             if is_whole || !is_proved {
++                let route = if is_proved { "whole" } else { "unselected" };
++                self.observations.push((id, goal, observation, String::from(route)));
+                 continue;
+             }
+
+             let (mut module, mut open) = (Library::Proofs.path(plan.krate()), None);
++            let mut route = String::from("written");
+             if let Some(written) = self.written.get(&answer) {
+                 module = written.clone();
+@@ -159,8 +165,17 @@
+
+                 let mut call = match take_shared(&mut proof.shared_goals, &goal) {
+-                    Some(shared) => self.answer_once(plan.krate(), location, shared),
+-                    None => default_tactic(plan.krate(), name),
++                    Some(shared) => {
++                        route = format!("shared:{}", shared.answer);
++                        self.answer_once(plan.krate(), location, shared)
++                    },
++                    None => {
++                        route = String::from("tactic");
++                        default_tactic(plan.krate(), name)
++                    },
+                 };
+                 self.calls.set_signature(plan.signature_of(id));
++                if by_default.is_some() {
++                    route = String::from("generator-default");
++                }
+                 if has_record {
+                     call = Term::lambda("known", call);
+@@ -179,5 +194,6 @@
+             }
+
++            self.observations.push((id, goal.clone(), observation, route));
+             proof.answered_in.push((goal, module));
+
+             // Copies, so that the pool's threads can give back the memory where they made these.

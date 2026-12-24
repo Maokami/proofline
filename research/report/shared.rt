@@ -1,0 +1,15 @@
+#[derive(Clone, Copy)]
+pub struct Even {
+    pub value: u8,
+    ghost is_even: { value % 2 ≡ 0 },
+}
+
+static EVENS: [Even; 2] = [Even { value: 4 }, Even { value: 6 }];
+
+pub fn first() -> u8 {
+    EVENS[0].value
+}
+
+pub fn second() -> u8 {
+    EVENS[1].value
+}
