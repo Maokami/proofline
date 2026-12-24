@@ -17,15 +17,12 @@ function proofRule(text: string, dir: string, requested: string | undefined, met
   );
   if (!call) throw Error('Unsupported or computed BUILD rule in ' + dir);
   const [, imports, kind, body] = call;
+  let externalRules = false;
   if (imports !== undefined) {
     const module = kind === 'program_test' ? '//tests:defs.bzl' : '//bazel:rules.bzl';
-    if (
-      imports
-        .replace(/,\s*$/, '')
-        .split(',')
-        .map((s) => s.trim())
-        .join(',') !== `"${module}","${kind}"`
-    )
+    const load = imports.replace(/,\s*$/, '').split(',').map((s) => s.trim()).join(',');
+    externalRules = kind !== 'program_test' && load === `"@rattle${module}","${kind}"`;
+    if (!externalRules && load !== `"${module}","${kind}"`)
       throw Error('Unsupported BUILD load in ' + dir);
   }
   if (requested && kind !== 'rattle_library') throw Error('Expected library dependency in ' + dir);
@@ -59,10 +56,10 @@ function proofRule(text: string, dir: string, requested: string | undefined, met
   }
   const list = (attrs.get('deps') ?? '[]').slice(1, -1).trim();
   if (/^,|,\s*,/.test(list)) throw Error('Expected literal dependencies');
-  return list;
+  return { list, externalRules };
 }
 
-// Only literal local labels in a trusted Bazel workspace. Never evaluate Starlark.
+// Literal workspace labels and the pinned Rattle libraries only. Never evaluate Starlark.
 export function dependencies(
   root: string,
   workspace = process.env.PROOFLINE_WORKSPACE,
@@ -144,8 +141,9 @@ export function dependencies(
       return;
     }
     let list: string | undefined;
+    let externalRules = false;
     if (trial) {
-      list = proofRule(read(build), dir, requested, trial);
+      ({ list, externalRules } = proofRule(read(build), dir, requested, trial));
     } else {
       const text = read(build).replace(/#.*$/gm, '');
       const rules = [
@@ -167,13 +165,16 @@ export function dependencies(
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean)) {
-      const match = label.match(/^"\/\/([\w-]+(?:\/[\w-]+)*)(?::(\w+))?"$/);
+      const external = label.startsWith('"@rattle//');
+      const local = external ? label.replace('"@rattle//', '"//') : label;
+      const match = local.match(/^"\/\/([\w-]+(?:\/[\w-]+)*)(?::(\w+))?"$/);
       if (!match) throw Error('Unsupported dependency ' + label);
       if (/^library\/(core|os|std|heap|global|access|alloc)$/.test(match[1])) {
-        if (trial && match[2] && match[2] !== path.basename(match[1]))
+        if (external !== externalRules || (trial && match[2] && match[2] !== path.basename(match[1])))
           throw Error('Unsupported pinned dependency ' + label);
         continue;
       }
+      if (external) throw Error('Unsupported dependency ' + label);
       const name = match[2] ?? path.basename(match[1]);
       if (!/^\w+$/.test(name)) throw Error('Invalid crate name');
       if (trial && (direct.has(name) || name === trial.crate))
