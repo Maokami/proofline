@@ -4,7 +4,7 @@
 
 Start with immutable inputs to the Rattle resolver. Give every trial a fresh project and run the existing multi-root checker. This preserves the path to the ordinary checker while testing whether repeated archive scans and folder indexing are worth avoiding. Keeping elaborated modules alive would require further work inside AnTT.
 
-The [experimental patch](../../research/retained/inputs.patch) targets the Rust facade at [3237c1496](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56). Sidefang does not apply it. No worker, language binding or editor setting is installed. The patch applied and Rustfmt parsed the resulting files. Type checking, execution, diagnostic parity, memory use and speed remain untested.
+The [experimental patch](../../research/retained/inputs.patch) targets the Rust facade at [3237c1496](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56). Sidefang does not apply it. No worker, language binding or editor setting is installed. The patched Rust facade compiled on Apple silicon and both new integration tests passed. The wider suites exposed one platform-specific cache failure. Whole-trial diagnostic parity, worker memory and speed remain untested.
 
 ## Why the IDE session cannot stand in for Rattle
 
@@ -53,4 +53,30 @@ python3 research/retained/check.py
 
 The script applies the patch to a temporary Git archive and parses the seven changed Rust files. The size calculation reads the tail length from the last eight bytes and the hexadecimal header length from the interface, following `rattle/compiler/cli/src/disk.rt:308–319` and `interface.rs:204–245`. It does not validate the installation.
 
-Next run the patched facade's existing Bazel targets `//compiler/antt-facade:linking_test` and `//compiler/antt-facade:checked_folders_test` from the pinned Rattle workspace. The added cases compare the exported bytes or first error with a separate stored-input check, reject damage and malformed records, and exercise changed then restored logic. Before enabling any worker, compare **all** diagnostics and identities with fresh trials, including earlier declarations, dependencies, replacements and cancellation. Repeat the [benchmark](incremental-checking.md#reproduce) with at least 30 edits per fixture, phase timings, error counts and worker memory. Keep the fallback until both fixtures pass correctness controls and p95 is under one second.
+## Native facade checks
+
+On Apple silicon with APFS, point `ANTT_HOME` at an existing offline AnTT installation with its Cargo registry, debug target and `nightly-2026-08-15-aarch64-apple-darwin` toolchain. The [replay script](../../research/retained/native.py) clones the registry and target into a temporary directory. It exports the pin, applies the patch and adds a temporary Cargo package for the Bazel facade with the six path dependencies from its BUILD file. Only that package is added to the exported lockfile. Cargo runs offline with `--locked -j1` and one test thread. Recompiling dependencies can still take tens of minutes.
+
+```sh
+export RATTLE_ROOT="$HOME/projects/rattle"
+export ANTT_HOME="$HOME/.local/share/rattle-lsp"
+python3 -B research/retained/native.py         # two new tests
+python3 -B research/retained/native.py --full # both suites and the unpatched control
+```
+
+The local run used that manifest and lockfile, with these commands in the temporary AnTT workspace. The first command stopped after the failing suite, so the second ran the linking tests separately.
+
+```sh
+cargo test --locked --offline -j1 -p antt-facade --test linking --test checked_folders -- --test-threads=1
+cargo test --locked --offline -j1 -p antt-facade --test linking -- --test-threads=1
+# After reversing inputs.patch in the temporary export
+cargo test --locked --offline -j1 -p antt-facade --test checked_folders -- the_cache_has_the_hashes_and_the_built_in_modules --exact --test-threads=1
+```
+
+* `linking` passed 12/12. The new `frozen_inputs_match_stored_on_success_and_refusal` rejects a short budget, incomplete records and a corrupted body. After removing the backing file it reuses one snapshot across three projects and compares exported bytes or the first error against stored-input checks in separate caches.
+* `checked_folders` passed 3/4. The new `frozen_folder_keeps_the_change_flag_local_to_each_check` checks a folder, refuses changed contents and accepts the original contents again with the same immutable input in a new project.
+* The existing `the_cache_has_the_hashes_and_the_built_in_modules` failed at `checked_folders.rs:112` on **both** the patch and the unmodified pin. The control used the same Cargo target, after verifying that all seven restored files matched the Git blobs. Both lacked `records/built-in`. AnTT gates the prelude cache on `build_is_identified()` (`session/prelude.rs:163`). The pin checks for an ELF build ID via `/proc/self/exe` (`antt-elab/src/artifact.rs:455–461,543–545`), unavailable on this Mac. The full replay intentionally reports a nonzero exit for either failure.
+
+Cargo warned on both builds that `rust-objcopy` could not find `libLLVM.dylib` to strip debug information. Both binaries executed. The initial 26m06s build and its memory use included recompiling AnTT. These tests measure neither retained worker performance nor Linux cache behavior.
+
+Before enabling any worker, compare **all** diagnostics and identities with fresh Linux trials, including earlier declarations, dependencies, replacements and cancellation. Repeat the [benchmark](incremental-checking.md#reproduce) with at least 30 edits per fixture, phase timings, error counts and worker memory. Keep the fallback until both fixtures pass correctness controls and p95 is under one second.
