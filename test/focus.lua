@@ -22,14 +22,14 @@ local function run()
   local function mockGoal(name)
     return { line = 1, name = name, given = {}, facts = {}, claim = 'True', proof = loc }
   end
-  local driver = 'unavailable'
+  local driver, revision = 'unavailable', 7
   function client:request(method, params, callback)
     if method == 'proofline/info' then callback(nil, {})
     elseif method == 'proofline/goals' then
       callback(nil, { goals = { mockGoal('x'), mockGoal('y') }, timeline = timeline, preferred = 'y',
-        status = 'no proof verdict', revision = 7, driver = driver })
+        status = 'no proof verdict', revision = revision, driver = driver, proofState = 'generated' })
     elseif method == 'proofline/explore' then
-      assert(params.revision == 7)
+      assert(params.revision == revision)
       if params.action == 'summary' then stale = callback
       elseif params.action == 'references' then pending = callback
       else
@@ -142,9 +142,12 @@ local function run()
   pending(nil, { status = 'success', verified = true, proofState = 'crate', detached = false, revision = 7 })
   assert(has('success') and marks() > 0)
   local progress = require('proofline.progress')
-  assert(progress.observed(client, { revision = 7, proofState = 'empty' }))
-  assert(not progress.observed(client, { revision = 8, proofState = 'generated' }))
-  assert(marks() == 0)
+  local saved = p.result.verification
+  p.result.revision, p.result.verification = 6, nil
+  p.redraw()
+  assert(marks() > 0, 'drawing an older snapshot removed the current theorem')
+  p.result.revision, p.result.verification = 7, saved
+  p.redraw()
   pinAndVerify()
   pending(nil, { status = 'success', verified = true, proofState = 'crate', detached = false, revision = 7 })
   local late = stale
@@ -161,6 +164,18 @@ local function run()
   pending(nil, { status = 'wrong source', verified = true })
   api.nvim_win_set_buf(source, buf)
   assert(has('Stale view') and not has('Checking crate theorem') and marks() == 0)
+  pinAndVerify()
+  pending(nil, { status = 'success', verified = true, proofState = 'crate', detached = false, revision = 7 })
+  assert(has('success') and marks() > 0)
+  assert(progress.observe(client, { revision = 7, proofState = 'empty' }))
+  assert(marks() > 0)
+  api.nvim_set_current_win(source)
+  vim.cmd('tab split')
+  revision = 8
+  vim.cmd.RattleGoals()
+  assert(not has('success') and p.stale and marks() == 0, panel())
+  assert(not progress.observe(client, { revision = 7, proofState = 'generated' }))
+  vim.cmd.tabclose()
   api.nvim_set_current_win(source)
   vim.cmd.RattleGoals()
   local old = stale

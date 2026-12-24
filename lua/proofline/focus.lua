@@ -187,12 +187,13 @@ function M.verify(panel)
   end
   if not entry then return vim.notify('Proofline · open src/main.rt or src/lib.rt first') end
   local attempt = {}
-  result.attempt = attempt
+  result.attempt, result.receipt = attempt, nil
   result.verification = 'Checking crate theorem…'
   panel.redraw()
-  require('proofline.progress').verify(entry, client, function(status, stale)
+  require('proofline.progress').verify(entry, client, function(status, stale, receipt)
     if result.attempt ~= attempt then return end
     if stale or not M.current(panel, result) then return M.expire(panel, result) end
+    result.receipt = receipt
     result.verification = status:match('^[^\r\n]+') or 'No theorem result'
     panel.redraw()
   end, result.revision)

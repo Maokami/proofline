@@ -438,19 +438,19 @@ connection.onRequest(
     if (!root || companion) return { status: 'Open a Rattle crate', goals: [] };
     const before = graph(file, true);
     if (p.revision !== undefined && p.revision !== revision)
-      return { status: 'Sources changed, refresh goals', goals: [] };
+      return { status: 'Sources changed, refresh goals', goals: [], revision };
     const issued = revision;
     const result = await bench.query(root, before, file, p.position, p.remaining === true,
       Number.isSafeInteger(p.panel) ? p.panel : undefined,
       () => opened.get(file.doc.uri) === file && graph(file, true) === before, issued);
     if (opened.get(file.doc.uri) !== file || graph(file, true) !== before)
-      return { status: 'Sources changed, retry', goals: [] };
+      return { status: 'Sources changed, retry', goals: [], revision };
     if (!('ownerOrdinal' in result) || !result.timeline) return { ...result, revision };
     const focus = navigation.focus(before, file, file.doc.offsetAt(p.position));
     const owner = focus ? before.functions.indexOf(focus) + 1 : 0;
     const proofState = evidence({ revision, owner }, { revision: issued, owner: result.ownerOrdinal },
       p.remaining ? 'remaining' : 'generated', result.detached === false, result.goals.length);
-    if (proofState === 'invalidated') return { status: 'Scope changed, refresh goals', goals: [], proofState };
+    if (proofState === 'invalidated') return { status: 'Scope changed, refresh goals', goals: [], proofState, revision };
     if (p.remaining && result.issues) publishTrial(root, result.issues);
     return { ...result, revision, proofState };
   },

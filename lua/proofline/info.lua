@@ -10,6 +10,20 @@ function M.panel()
   if panel and focus.owned(panel) then return panel end
 end
 
+function M.refresh_evidence(client, revision)
+  for _, panel in pairs(panels) do
+    local result = panel.result
+    if not panel.stale and focus.owned(panel) and result and result.origin
+      and result.origin.client == client and result.revision then
+      if revision and result.revision < revision then
+        panel.stale = true
+        result.attempt, result.verification, result.receipt = nil, nil, nil
+      end
+      panel.redraw()
+    end
+  end
+end
+
 local function difference(panel, base, selected)
   local result = panel.result
   local cached = result.diffs or {}
@@ -58,9 +72,11 @@ local function draw(panel, rows, diagnostics, native, result)
     add('Rattle  ·  ' .. mode .. count .. (result.reused and '  ·  reused' or '') .. snapshot, nil, 'Title')
     for _, line in ipairs(vim.split(result.status, '\n', { plain = true })) do add(line, nil, 'Comment') end
     focus.header(panel, result, add)
-    if result.verification and not panel.stale then
+    local receipt = result.origin and not panel.stale
+      and require('proofline.progress').receipt(result.origin.client, result.revision)
+    if result.verification and not panel.stale and (not result.receipt or result.receipt == receipt) then
       add(result.verification, nil, 'DiagnosticInfo')
-    elseif result.origin and not panel.stale and require('proofline.progress').observed(result.origin.client, result) then
+    elseif receipt then
       add('Crate theorem current · under dependency contracts', nil, 'ProoflineTheorem')
     end
     if result.owner then
@@ -320,6 +336,9 @@ local function ask(panel, win)
     finish_progress = require('proofline.progress').start(source, cursor[1], panel.remaining, params)
   end
   local function finish(err, reply)
+    if not err and not require('proofline.progress').observe(client, reply) then
+      err = { message = 'Sources changed, refresh goals' }
+    end
     finish_progress(err, reply)
     result = err and { status = err.message, goals = {} } or reply
     result.origin = { client = client, buf = source, tick = tick, params = params }
