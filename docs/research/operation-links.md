@@ -1,5 +1,9 @@
 # How precisely can Proofline locate an obligation?
 
+The conservative join keeps **11 exact spans, eight line-only links, zero missing and zero wrong** on **operation-links-v1**. All 11 exact expressions support both cursor selection and a reverse jump. The same pinned reader and driver produced the following baseline before the change.
+
+## Original measurement
+
 On **operation-links-v1**, the line reader found all 19 source lines. Joining its results to typed driver steps located **11 exact expressions**. One join returned a wider range than the written operation. All six exact results from the local probe were on repeated or multiline operations. The upstream examples alone yielded five exact spans in 13 cases.
 
 This is a measurement of the resolver at Proofline `0f6c0c5` using Rattle [`3237c1496`](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56). The theorem reader emits a name and a line. The separate typed driver supplies byte spans for named compute, call and loop steps. Proofline joins those sources and chooses cursor anchors. **No compiler-issued goal ID or goal column is assumed.**
@@ -29,6 +33,18 @@ The [driver join](../../operations.ts) put the labeled obligation in `focus` at 
 In upstream `rattle/tests/programs/macros/src/main.rt` line 44 the caller writes `let_double!(twice = value + 1)`. The first overflow claim concerns `args.value + 1`. The second concerns `value!.result + value!.result` from the macro body. Both typed ranges cover columns `[4, 34)` of the invocation. Neither has a unique reverse anchor. The first misses the smaller written expression, while the second has only a generated operation. A consumer should keep both goal names, withhold an exact operator jump and show the invocation line if it cannot disambiguate the origins.
 
 The ordinary returns at `vec/app:50` and `macros:46`, the whole conditional returned at `separate/a:28`, and `prove!` at `macros:45` retained line-only links. Source-level branches here cover one joined return and a generated abort path. This small, deliberately selected corpus does not estimate project-wide accuracy or cover every form of early return.
+
+## Conservative join
+
+Rerunning the same fixture after withholding expansion labels and ranges shared by multiple steps produced the following results. The reader-only results were unchanged.
+
+| Resolver | Exact | Line only | Missing | Wrong | Selected | Round trip |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Reader | 0 | 19 | 0 | 0 | 0 | 0 |
+| Original typed | 11 | 7 | 0 | 1 | 13 | 13 |
+| Conservative typed | 11 | 8 | 0 | 0 | 11 | 11 |
+
+All six macro cases now link to the beginning of the invocation or return line. The two generated abort obligations lose their invocation-level cursor shortcut. They remain in the line listing. At an ordinary call with several obligations, a single typed step still supports all of its uniquely named goals. The marker `!` in the pinned driver's expansion labels is a heuristic. This experiment cannot establish that every generated step has that marker.
 
 ## Repeat the measurement
 

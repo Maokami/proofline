@@ -4,7 +4,7 @@ import type { Location, Position } from 'vscode-languageserver/node';
 import { Compiler, driverProject, sameProject, snapshot } from './compiler';
 import { sameSnapshot } from './workspace';
 import { focus, operationAt, type Graph } from './navigation';
-import { operations, operationAtCursor, stepAnchor, stepsFor, type Operation } from './operations';
+import { containsCursor, operations, operationAtCursor, stepAnchor, stepsFor, type Operation } from './operations';
 import { scaffold } from './scaffold';
 import { fieldAt, proofField } from './proofRefs';
 import { projectionCompletions } from './proofContext';
@@ -95,7 +95,7 @@ export class Workbench {
     const focused = hit ? ops.find((op) => op.range === hit.range)
       : ops.find((op) => field && op.goals.includes(field.name));
     const names = result.goals.filter((g) => g.line).map((g) => g.name);
-    const covered = !field && (hit || steps.some((step) => operationAtCursor([step], position)));
+    const covered = !field && steps.some((step) => containsCursor(step, position));
     const suggested = !field && !covered ? operationAt(owner, at, names) : undefined;
     const preferred = field?.name ?? focused?.goals[0] ?? suggested;
     const step = hit ?? focused;
