@@ -24,6 +24,7 @@ const report = {
   host: 'linux/amd64', avx512: false, compiler: 'a'.repeat(64), inputs: '1'.repeat(64),
   snapshot: fingerprint(files), stream: 'b'.repeat(64), files: { 1: '/input/app/' + file },
   args: ['app', 'sum', 'generated', 'vec'], goal: selected,
+  timing: { control: 5, producer: 6, total: 20 },
 };
 const read = (change = {}, req = request) => readOrigin(JSON.stringify({ ...report, ...change }), req);
 
@@ -45,7 +46,7 @@ test('preserve point, binder identity and order, including duplicate display nam
 test('refuse mismatched controls, snapshots, owners, modes and malformed contexts', () => {
   for (const bad of [{ schema: 'old' }, { pin: 'old' }, { scope: 'manual' }, { coverage: 'unobserved' }, { compiler: '' },
     { inputs: null }, { snapshot: report.stream }, { selection: 'theorem' }, { avx512: true },
-    { host: 'mac' }, { args: ['app', 'sum', 'remaining', 'vec'] }, { args: report.args.slice(0, -1) }])
+    { host: 'mac' }, { timing: null }, { timing: { ...report.timing, control: -1 } }, { args: ['app', 'sum', 'remaining', 'vec'] }, { args: report.args.slice(0, -1) }])
     assert.throws(() => read(bad));
   for (const bad of [{ point: -1 }, { item: 3 }, { owner: 'next' }, { name: 'other' },
     { context: [ref, ref] }, { nodeCount: 0 }, { nodeCount: 16385 }, { route: 'verified' },

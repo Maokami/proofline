@@ -59,6 +59,9 @@ export function readOrigin(json: string, request: Request) {
       report.selection !== 'trial-no-callees' || args[0] !== goal.crate ||
       !isDeepStrictEqual(report.args, [goal.crate, goal.owner, goal.mode, ...args.slice(1)]))
     throw Error('Mismatched producer or inputs');
+  const timing: { control: number; producer: number; total: number } = report.timing;
+  if (!timing || ![timing.control, timing.producer, timing.total].every(t => Number.isFinite(t) && t >= 0))
+    throw Error('Missing trial timings');
   const g = report.goal;
   if (g === null) return;
   if (report.coverage !== 'observed' || g.owner !== goal.owner || g.name !== goal.name || !integer(g.point) ||
@@ -81,7 +84,7 @@ export function readOrigin(json: string, request: Request) {
     compiler: report.compiler as string, inputs: report.inputs as string, stream: report.stream as string,
     mode: goal.mode, owner: goal.owner, name: goal.name, item: g.item, point: g.point as number,
     route: g.route, claim: g.display, context, nodes: g.nodeCount as number, root: g.root as number,
-    location, expansion: !!site && !isDeepStrictEqual(site.raw, placed),
+    location, timing, expansion: !!site && !isDeepStrictEqual(site.raw, placed),
   };
 }
 
@@ -95,6 +98,6 @@ export async function observeOrigin(
   const observer = path.join(__dirname, '../tools/observe-origin.py');
   const reply = await run('python3', ['-IB', observer, work, checker, toolchain, folder,
     goal.name, goal.crate, goal.owner, goal.mode, ...args.slice(1)],
-    { cwd: folder, timeout: 180000, signal, maxBuffer: 1024 * 1024 });
+    { cwd: folder, timeout: 300000, signal, maxBuffer: 1024 * 1024 });
   return readOrigin(reply.stdout, request);
 }

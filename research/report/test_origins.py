@@ -4,9 +4,11 @@ import json
 import tempfile
 from pathlib import Path
 import unittest
+from unittest.mock import patch
+import subprocess
 
 from origins import decode, PIN, SCHEMA
-from sample import tree, unchanged
+from sample import tree, unchanged, run_interactive
 from replay import check
 
 HEADER = f"{SCHEMA}\t{PIN}\tapp\towner\ttrial-no-callees\tfalse\nfile\t0\t/input/app/src/main.rt\n"
@@ -29,6 +31,23 @@ def parse(text):
 
 
 class TestOrigins(unittest.TestCase):
+    def test_cancel_only_this_invocation(self):
+        for receipt in ("0" * 64, "", "unrelated", "../bad"):
+            def interrupt(command, **kwargs):
+                if command[:2] == ["docker", "run"]:
+                    path = Path(command[command.index("--cidfile") + 1])
+                    if receipt:
+                        path.write_text(receipt)
+                    self.assertIn("--kill-after=5", command)
+                    self.assertEqual(kwargs["timeout"], 130)
+                    raise SystemExit(143)
+            with self.subTest(receipt=receipt), patch.object(subprocess, "run", side_effect=interrupt) as run:
+                with self.assertRaises(SystemExit):
+                    run_interactive(["docker", "run"], ["bash"])
+                self.assertEqual(run.call_count, 2 if len(receipt) == 64 else 1)
+                if len(receipt) == 64:
+                    self.assertEqual(run.call_args.args[0], ["docker", "kill", receipt])
+
     def test_structure(self):
         goal, = parse(FRAME)["goals"]
         self.assertEqual(goal["item"], "18446744073709551615")

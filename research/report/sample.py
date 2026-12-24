@@ -3,6 +3,7 @@ import argparse
 from hashlib import sha256
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -89,7 +90,7 @@ def fixture(work, folder, case, mode):
     return [crate, owner, mode, *deps]
 
 
-def run(binary, profile, release, adapter, folder, params, capture):
+def run(binary, profile, release, adapter, folder, params, capture, *, interactive=False):
     command = [
         "docker", "run", "--rm", "--init", "--pull=never", "--platform", "linux/amd64",
         "--memory", "3g", "--cpus", "1", "--read-only", "--tmpfs", "/tmp:rw,size=512m",
@@ -99,15 +100,34 @@ def run(binary, profile, release, adapter, folder, params, capture):
     for src, dst in [(binary, "/work/" + str(COMPILER)), (profile, "/work/profile"),
                      (release, "/release"), (adapter, "/trial.sh"), (folder, "/input")]:
         command.extend(["--mount", f"type=bind,source={src},target={dst},readonly"])
-    result = subprocess.run([
-        *command, "debian:bookworm-slim", "bash", "-c", 'exec bash /trial.sh "$@" 3>&1',
-        "trial", "/work/profile", "/input", *params,
-    ], capture_output=True, timeout=300)
+    invocation = ["bash", "-c", 'exec bash /trial.sh "$@" 3>&1', "trial", "/work/profile", "/input", *params]
+    if interactive:
+        # Limit each trial inside the container even if the caller disconnects.
+        result = run_interactive(command, invocation)
+    else:
+        result = subprocess.run([*command, "debian:bookworm-slim", *invocation],
+                                capture_output=True, timeout=300)
     wire, marker, timer = result.stdout.rpartition(b"elapsed\t")
     require(marker and result.returncode in (0, 1), repr(result.stderr[-1600:]))
     start, stop = timer.split(b"\t")
     require(capture or not wire, "unexpected control output")
     return (result.returncode, result.stderr), wire, round((float(stop) - float(start)) * 1000, 3)
+
+
+def run_interactive(command, invocation):
+    with tempfile.TemporaryDirectory() as folder:
+        receipt = Path(folder) / "cid"
+        try:
+            return subprocess.run([*command, "--cidfile", str(receipt), "debian:bookworm-slim",
+                                   "timeout", "--kill-after=5", "120", *invocation],
+                                  capture_output=True, timeout=130)
+        except (subprocess.TimeoutExpired, SystemExit, KeyboardInterrupt):
+            # The Docker client can exit before the one container it started.
+            if receipt.is_file():
+                container = receipt.read_text().strip()
+                if re.fullmatch(r"[0-9a-f]{64}", container):
+                    subprocess.run(["docker", "kill", container], timeout=5, capture_output=True)
+            raise
 
 
 def unchanged(before, after):

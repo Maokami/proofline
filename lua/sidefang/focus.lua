@@ -200,7 +200,7 @@ end
 local function origin(trace, add)
   add('Compiler origin · experimental', nil, 'Statement')
   if trace.pending then
-    add('  Comparing the selected trial with its control…', nil, 'Comment')
+    add('  Comparing two fresh trials… · D to leave', nil, 'Comment')
     return
   end
   local r = trace.report
@@ -209,6 +209,10 @@ local function origin(trace, add)
     return
   end
   add(('  %s · %s trial · no proof verdict'):format(r.compiler:sub(1, 10), r.mode), nil, 'Comment')
+  if r.timing then
+    add(('  %.1fs total · theorem calls %.1fs + %.1fs'):format(r.timing.total / 1000,
+      r.timing.control / 1000, r.timing.producer / 1000), nil, 'Comment')
+  end
   add(('  %s · item %s · point %d'):format(r.owner, r.item, r.point), nil, 'Identifier')
   if r.location then
     local range = r.location.range

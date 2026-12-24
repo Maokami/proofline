@@ -139,7 +139,7 @@ local function run()
   press('D')
   assert(not has('Trace ·') and not has('printed 2') and has('ctx.requires'))
   press('O')
-  assert(has('Comparing the selected trial'))
+  assert(has('Comparing two fresh trials'))
   local origin = { compiler = 'abcd0123456789', mode = 'generated', owner = 'example', item = '1025',
     point = 34, nodes = 5, root = 4, route = 'written', location = loc, claim = 'x < 256',
     context = { { binder = 16, name = 'x', display = 'ℕ' }, { binder = 2, name = 'x', display = 'ℕ' } } }

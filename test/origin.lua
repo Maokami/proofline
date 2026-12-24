@@ -23,7 +23,7 @@ local function check()
   end), contents())
   press('O')
   assert(info.panel().trace and info.panel().trace.action == 'origin')
-  assert(vim.wait(195000, function()
+  assert(vim.wait(315000, function()
     local trace = info.panel().trace
     return trace and not trace.pending
   end), contents())
@@ -33,6 +33,9 @@ local function check()
   assert(#result.context > 0 and not info.panel().result.verification)
   assert(result.location and result.location.range.start.line == 46, contents())
   assert(result.point == 17 and result.nodes == 121 and #result.context == 14 and result.route == 'tactic')
+  assert(result.timing and result.timing.control > 0 and result.timing.producer > 0)
+  print(('Theorem times · control %.2fs · producer %.2fs · full inspection %.2fs')
+    :format(result.timing.control / 1000, result.timing.producer / 1000, result.timing.total / 1000))
   assert(result.claim == '(loop-index.total + sum.result) < (2 ^ 8)')
   local index
   for i, row in ipairs(lines()) do

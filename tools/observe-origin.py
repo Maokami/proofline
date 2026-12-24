@@ -6,6 +6,7 @@ from pathlib import Path
 import signal
 import sys
 import tempfile
+from time import monotonic
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "research/report"))
 from origins import PIN, decode, require
@@ -26,14 +27,17 @@ def observe(work, checker, release, folder, params, field):
     profile = checker / "profile"
     require(os.readlink(profile / "bin/rattle") == "/work/" + str(COMPILER), "unexpected compiler")
     require(params[2] in ("generated", "remaining"), "trial only")
+    start = monotonic()
     snapshot = fingerprint(folder)
     with tempfile.TemporaryDirectory() as temp:
         adapter = Path(temp) / "trial.sh"
         prepare_adapter(adapter)
         before = inputs(work, checker, release, adapter)
         require(before["control"] != before["producer"], "missing control")
-        control, _, _ = run(checker / COMPILER, profile, release, adapter, folder, params, False)
-        log, wire, _ = run(work / COMPILER, profile, release, adapter, folder, params, True)
+        control, _, control_ms = run(checker / COMPILER, profile, release, adapter, folder,
+                                     params, False, interactive=True)
+        log, wire, producer_ms = run(work / COMPILER, profile, release, adapter, folder,
+                                     params, True, interactive=True)
         unchanged(control, log)
         report = decode(wire, *params[:2])
         unchanged(before, inputs(work, checker, release, adapter))
@@ -50,6 +54,8 @@ def observe(work, checker, release, folder, params, field):
         "schema": report["schema"], "pin": report["pin"], "scope": report["scope"],
         "selection": report["selection"], "coverage": report["coverage"],
         "args": params, "snapshot": snapshot,
+        "timing": {"control": control_ms, "producer": producer_ms,
+                   "total": round((monotonic() - start) * 1000, 3)},
         "host": before["host"], "avx512": report["avx512"], "compiler": before["producer"],
         "inputs": sha256(json.dumps(before, sort_keys=True).encode()).hexdigest(),
         "stream": sha256(wire).hexdigest(), "files": report["files"], "goal": selected,
@@ -57,7 +63,8 @@ def observe(work, checker, release, folder, params, field):
 
 
 def cancel(*_):
-    raise InterruptedError("origin cancelled")
+    # I/O helpers can silently retry InterruptedError. Cancellation must unwind.
+    raise SystemExit(143)
 
 
 if __name__ == "__main__":
