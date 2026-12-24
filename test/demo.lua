@@ -1,9 +1,11 @@
 local function run()
-  local function at(path, line)
-    return vim.fn.expand('%:p'):sub(-#path) == path and vim.fn.line('.') == line
+  local function at_merge(path, pattern)
+    return vim.fn.expand('%:p'):sub(-#path) == path
+      and vim.fn.expand('<cword>') == 'merge' and vim.api.nvim_get_current_line():match(pattern) ~= nil
   end
   assert(vim.wait(6000, function() return vim.fn.maparg('gd', 'n', false, true).callback == vim.lsp.buf.definition end), 'missing demo keymap')
-  assert(at('engine/src/main.rt', 6) and vim.fn.expand('<cword>') == 'merge')
+  assert(at_merge('engine/src/main.rt', 'ensures .*specs%.merge '))
+  local contract = vim.fn.getpos('.')
   assert(vim.bo.readonly)
   assert(require('sidefang.info') == require('proofline.info'))
   assert(require('sidefang.progress') == require('proofline.progress'))
@@ -18,9 +20,12 @@ local function run()
     assert(not enabled(key))
   end
   vim.api.nvim_feedkeys('gd', 'mx', false)
-  assert(vim.wait(6000, function() return at('engine/specs/Lib.antt', 12) end), vim.fn.expand('%:p'))
+  assert(vim.wait(6000, function()
+    return at_merge('engine/specs/Lib.antt', '^abbrev pub merge :')
+  end), vim.fn.expand('%:p') .. ' ' .. vim.api.nvim_get_current_line())
   vim.cmd([[execute "normal! \<C-O>"]])
-  assert(at('engine/src/main.rt', 6))
+  assert(at_merge('engine/src/main.rt', 'ensures .*specs%.merge '))
+  assert(vim.deep_equal(vim.fn.getpos('.'), contract))
   print('Sidefang demo, contract round trip and legacy aliases passed')
 end
 local ok, err = xpcall(run, debug.traceback)

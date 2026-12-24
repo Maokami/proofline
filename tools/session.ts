@@ -16,12 +16,17 @@ async function smoke() {
   assert.equal(fixed.at(-1), 'ok');
   assert.ok(fixed.some((row) => row.endsWith('\tfixed')));
   assert.ok(fixed.some((row) => row.endsWith('helper::value')));
-  const trait = await check(
-    'pub trait Gives { fn give(&self) -> bool; } pub fn run<T: Gives>(x: &T) -> bool { x.give() }',
-  );
+  const generic =
+    'pub trait Gives { fn give(&self) -> bool; } pub fn run<T: Gives>(x: &T) -> bool { x.give() }';
+  const trait = await check(generic);
   console.log(trait);
   assert.equal(trait.at(-1), 'ok');
-  assert.ok(trait.some((row) => row.endsWith('Gives::give')));
+  assert.deepEqual(trait.filter((row) => row.startsWith('call\t')), [
+    `call\tsrc/lib.rt\t${generic.indexOf('run<')}\t3\ttrait app::Gives::give`,
+  ]);
+  assert.deepEqual(trait.filter((row) => row.startsWith('site\t')), [
+    `site\tsrc/lib.rt\t${generic.indexOf('x.give()')}\t8\tapp::Gives::give`,
+  ]);
   const concrete = await check(
     'pub trait Gives { fn give(&self) -> bool; } pub struct X {} impl Gives for X { fn give(&self) -> bool { true } } pub fn run(x: &X) -> bool { x.give() }',
   );

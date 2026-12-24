@@ -51,6 +51,16 @@ local function check()
     print('Trace', info.panel().trace.goal.name, tree.evidence)
     return tree
   end
+  if not vim.env.SIDEFANG_ORIGIN_BUILD or not vim.env.SIDEFANG_CHECKER_BUILD then
+    assert(not contents():find('O origin', 1, true))
+    press('O')
+    await('No origin producer configured')
+    assert(not info.panel().trace.report and not info.panel().result.verification)
+    press('D')
+    assert(not info.panel().trace)
+    press('D')
+    await('Dependencies · source candidates')
+  end
   local first = trace('printed')
   local helper = child(first, 'with_this_child')
   assert(helper.written == 1 and helper.printed == 1)

@@ -13,28 +13,28 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           fetch-depth: 2
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
       - run: npm ci --ignore-scripts && npm run build
       - run: bash tools/build-engine.sh "$RUNNER_TEMP/build"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: sidefang
           path: ${{ runner.temp }}/build/sidefang.wasm
           if-no-files-found: error
       - run: cmp "$RUNNER_TEMP/build/sidefang.wasm" engine/sidefang.wasm
-      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         id: listing
         with:
           path: ${{ runner.temp }}/build/listing.rt
           key: listing-3237c1496-v1
       - run: bash tools/build-driver.sh "$RUNNER_TEMP/build"
-      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         if: always() && steps.listing.outcome == 'success' && steps.listing.outputs.cache-hit != 'true'
         with:
           path: ${{ runner.temp }}/build/listing.rt
@@ -58,7 +58,7 @@ jobs:
           node dist/test/operationLinks.js > "$RUNNER_TEMP/operation-links.json"
           node dist/test/trialBenchmark.js
           node dist/tools/bench-incremental.js 1
-          for suite in driver boundaries info vec upstream goals answers scaffold unfinished feedback; do
+          for suite in driver boundaries info vec upstream goals answers scaffold unfinished feedback selfhost; do
             nvim --headless -i NONE -u nvim.lua -c "luafile test/$suite.lua"
           done
       - name: Check displayed observations and the experimental compiler hook
@@ -68,7 +68,8 @@ jobs:
           export PROOFLINE_LISTING="$RUNNER_TEMP/build/listing.rt"
           node --test dist/test/reportProbe.test.js
           bash research/report/probe.sh > "$RUNNER_TEMP/observations.jsonl"
-          python3 research/report/check-hook.py
+          python3 research/report/check-hook.py --producer
+          python3 -B research/report/test_origins.py
           python3 -B research/checker/test_probe.py
           python3 -B research/retained/check.py
       - name: Inspect proof fields in the pinned theorem environment
@@ -102,7 +103,7 @@ jobs:
       - run: |
           mkdir driver-package
           cp -R "$RUNNER_TEMP/build/sidefang-driver" "$RUNNER_TEMP/build/stdlib" NOTICE LICENSE engine/licenses driver-package/
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: sidefang-driver-linux-amd64
           path: driver-package

@@ -67,6 +67,7 @@ Infoview                                    *sidefang-panel* *proofline-panel*
   t          Select a goal in source order (+ and - track fact names)
   D          Toggle source dependencies or close the trace
   E          Request a trace for the selected answer
+  O          Inspect an experimental compiler origin |sidefang-origin|
   <Space>    Expand or collapse a dependency branch
   v          Verify the crate from an open main.rt or lib.rt entry point
   r          Find references in the selected proof field
@@ -102,6 +103,13 @@ evidence is missing, the count is unavailable. A name can appear twice in
 the printed term despite being written once. Source order and counts cannot
 establish which facts were necessary, tactic order or runtime execution.
 The trace does not issue a proof verdict. Use v for a fresh theorem check.
+
+                                                            *sidefang-origin*
+O needs a private compiler and control build. Set SIDEFANG_ORIGIN_BUILD and
+SIDEFANG_CHECKER_BUILD as described in docs/research/compiler-origins.md.
+Press O on one ordinary goal. Enter on a reported statement returns to its
+source. A macro expansion may show the invocation and a return may show a
+block. D closes the inspection. Use v separately for a crate theorem check.
 
 Use \g or \G in the source buffer for goal actions. References show explicit
 source occurrences and possible helpers. Search candidates are unchecked.

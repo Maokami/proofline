@@ -13,7 +13,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { URI } from 'vscode-uri';
 import { createConnection, TextDocuments, TextDocumentSyncKind } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
-import { Compiler, byteRange, compilerDiagnostics, driverProject, sameProject, snapshot } from './compiler';
+import { Compiler, byteOffset, byteRange, compilerDiagnostics, driverProject, sameProject, snapshot } from './compiler';
 import { project } from './workspace';
 import * as navigation from './navigation';
 import { revisit } from './revisit';
@@ -36,6 +36,8 @@ for (const option of ['DRIVER', 'STDLIB', 'WORKSPACE', 'TOOLCHAIN', 'LINUX_BINAR
   if (value !== undefined) process.env['PROOFLINE_' + option] = value;
 }
 
+// Custom methods return different records for success, stale input and failure.
+type ProofReply = Record<string, unknown>;
 const connection = createConnection(process.stdin, process.stdout);
 const trials = new ProofGoals();
 const documents = new TextDocuments(TextDocument);
@@ -302,9 +304,7 @@ connection.onRequest(
           rows.filter((r) => r.startsWith('fn\t')).length +
           ' functions'
         );
-      const byte = Buffer.byteLength(
-        file.doc.getText().slice(0, file.doc.offsetAt(p.position)).replaceAll('\r\n', '\n'),
-      );
+      const byte = byteOffset(file, file.doc.offsetAt(p.position));
       if (p.action === 'calls') {
         const targets = new Set<string>();
         for (const row of rows) {
@@ -369,7 +369,7 @@ connection.onRequest('proofline/scope', (p: TextDocumentPositionParams) => {
   };
 });
 
-connection.onRequest('proofline/verify', async (p: { textDocument: TextDocumentIdentifier; revision?: number }) => {
+connection.onRequest<ProofReply, never>('proofline/verify', async (p: { textDocument: TextDocumentIdentifier; revision?: number }) => {
   const file = active(p);
   if (!root || companion || !file.rt) return { verified: false, status: 'Open a Rattle crate' };
   const name = path.relative(root, URI.parse(file.doc.uri).fsPath);
@@ -405,7 +405,7 @@ function reportedHole(file: Source, position: Position) {
   return isHole(line, start.character, end.character) ? range : undefined;
 }
 
-connection.onRequest('proofline/suggestions', (p: TextDocumentPositionParams) => {
+connection.onRequest<ProofReply, never>('proofline/suggestions', (p: TextDocumentPositionParams) => {
   const file = active(p);
   if (!root || companion || file.rt) return { status: 'Open a Rattle proof answer' };
   const current = graph(file, true);
@@ -423,7 +423,7 @@ connection.onRequest('proofline/suggestions', (p: TextDocumentPositionParams) =>
   return { revision, items: [...locals, ...helpers] };
 });
 
-connection.onRequest(
+connection.onRequest<ProofReply, never>(
   'proofline/try',
   async (p: TextDocumentPositionParams & { term: string; revision?: number }) => {
     const file = active(p);
@@ -451,7 +451,7 @@ connection.onRequest(
   },
 );
 
-connection.onRequest(
+connection.onRequest<ProofReply, never>(
   'proofline/goals',
   async (p: TextDocumentPositionParams & { remaining?: boolean; panel?: number; revision?: number }) => {
     const file = active(p);
@@ -476,7 +476,7 @@ connection.onRequest(
   },
 );
 
-connection.onRequest('proofline/revisit', (p: TextDocumentPositionParams) => {
+connection.onRequest<ProofReply, never>('proofline/revisit', (p: TextDocumentPositionParams) => {
   if (!root || companion) return { status: 'Open a Rattle crate' };
   const file = active(p);
   const current = graph(file, true);
@@ -486,7 +486,7 @@ connection.onRequest('proofline/revisit', (p: TextDocumentPositionParams) => {
   return { revision, ...paths };
 });
 
-connection.onRequest('proofline/pair', async (p: TextDocumentPositionParams) => {
+connection.onRequest<ProofReply, never>('proofline/pair', async (p: TextDocumentPositionParams) => {
   const file = active(p);
   if (!root || companion) return { status: 'Open a Rattle crate' };
   const before = graph(file, true);
@@ -503,12 +503,12 @@ connection.onRequest('proofline/compare', (p: { base: Terms; selected: Terms }) 
   given: compareTerms(p.base.given, p.selected.given, p.base.owner, p.selected.owner),
 }));
 
-connection.onRequest(
+connection.onRequest<ProofReply, never>(
   'proofline/explore',
   async (p: TextDocumentPositionParams & {
     revision: number;
     observation?: Observation;
-    action: 'references' | 'search' | 'definition' | 'tree' | 'summary' | 'children' | 'trace';
+    action: 'references' | 'search' | 'definition' | 'tree' | 'summary' | 'children' | 'trace' | 'origin';
     path?: number[];
     name: string;
     claim: string;
@@ -528,6 +528,20 @@ connection.onRequest(
         return { items: [], status: 'Goal changed or ambiguous, refresh goals' };
     }
     switch (p.action) {
+      case 'origin': {
+        const key = current.keys[current.functions.indexOf(owner)];
+        if (!process.env.SIDEFANG_ORIGIN_BUILD || !process.env.SIDEFANG_CHECKER_BUILD)
+          return { note: 'No origin producer configured · D to leave' };
+        if (!p.observation || !key || current.keys.indexOf(key) !== current.keys.lastIndexOf(key) ||
+            checkedProject?.detached || path.relative(root, URI.parse(owner.file.doc.uri).fsPath) !== p.observation.file)
+          return { note: 'Needs one owner in an attached crate' };
+        const report = await trials.origin(root, current.files, p.observation,
+          byteOffset(owner.file, owner.fn.body), byteOffset(owner.file, owner.fn.until + 1)).catch(() => undefined);
+        if (opened.get(file.doc.uri) !== file || graph(file, true) !== current ||
+            revision !== p.revision || !bench.observations.matches(revision, key, p.name, p.observation))
+          return { status: 'Sources changed, refresh goals' };
+        return report ? { report } : { note: 'No matching ordinary compiler record · source links retained' };
+      }
       case 'trace': {
         const crate = checkedProject?.detached ? undefined : checkedProject?.crate;
         const key = current.keys[current.functions.indexOf(owner)];
@@ -639,9 +653,40 @@ connection.onCompletion(async (p) => {
   return [...local, ...generic.filter((item) => !used.has(item.label))
     .map((item) => ({ ...item, sortText: '1' + item.label }))];
 });
-function typedCall(file: Source, token: Token) {
-  if (!file.rt || !crate || !root || file.inProof(token.at)) return;
+function callToken(file: Source, token: Token) {
+  if (!file.rt || file.inProof(token.at)) return;
   if (!/^\s*(?:\(|::\s*<)/.test(file.text.slice(token.at + token.name.length))) return;
+  // The driver's span includes arguments, including indirect calls with no site of their own.
+  if (file.binding(token) && !/(?:\.|::)\s*$/.test(file.text.slice(0, token.at))) return;
+  return true;
+}
+function callSites(rows: string[], name: string) {
+  return rows
+    .filter((row) => row.startsWith('site\t' + name + '\t'))
+    .map((row) => row.split('\t'));
+}
+function callTarget(file: Source, token: Token, rows: string[][]) {
+  const offset = Buffer.byteLength(file.doc.getText().slice(0, token.at).replaceAll('\r\n', '\n'));
+  const spellings = new Set([token.name]);
+  for (const use of file.uses.get(token.name) ?? []) {
+    if (use.start <= token.at && token.at < use.end) spellings.add(use.path.split('::').at(-1)!);
+  }
+  const sites = rows
+    .filter(
+      ([, , start, length, target]) =>
+        offset >= Number(start) &&
+        offset < Number(start) + Number(length) &&
+        spellings.has(target.split('::').at(-1)!),
+    )
+    .sort((a, b) => Number(a[3]) - Number(b[3]));
+  if (!sites.length) return;
+  const target = sites[0][4];
+  // A macro can map several calls to one span. Only conflicting targets are ambiguous.
+  if (sites.some((row) => row[3] === sites[0][3] && row[4] !== target)) return null;
+  return target;
+}
+function typedCall(file: Source, token: Token) {
+  if (!crate || !root || !callToken(file, token)) return;
   const name = path.relative(root, URI.parse(file.doc.uri).fsPath);
   if (!crate.input.has(name)) return;
   try {
@@ -650,23 +695,9 @@ function typedCall(file: Source, token: Token) {
   } catch {
     return;
   }
-  const offset = Buffer.byteLength(file.doc.getText().slice(0, token.at).replaceAll('\r\n', '\n'));
-  const spellings = new Set([token.name]);
-  for (const use of file.uses.get(token.name) ?? []) {
-    if (use.start <= token.at && token.at < use.end) spellings.add(use.path.split('::').at(-1)!);
-  }
-  const sites = crate.rows
-    .filter((row) => row.startsWith('site\t' + name + '\t'))
-    .map((row) => row.split('\t'))
-    .filter(
-      ([, , start, length, target]) =>
-        offset >= Number(start) &&
-        offset < Number(start) + Number(length) &&
-        spellings.has(target.split('::').at(-1)!),
-    )
-    .sort((a, b) => Number(a[3]) - Number(b[3]));
-  if (!sites.length || sites[1]?.[3] === sites[0][3]) return;
-  const target = sites[0][4];
+  const target = callTarget(file, token, callSites(crate.rows, name));
+  if (target === undefined) return;
+  if (target === null) return { target };
   const matches = crate.rows.filter(
     (row) => row.startsWith('decl\t') && row.endsWith('\t' + target),
   );
@@ -680,11 +711,30 @@ function typedCall(file: Source, token: Token) {
   return { target, location: { uri, range } };
 }
 
+// One checked snapshot for the whole request, including aliases in other modules.
+function checkedCallers(checked: CheckedCrate, base: string, target: string) {
+  const result = [];
+  const member = target.split('::').at(-1)!;
+  for (const file of checked.graph.files) {
+    if (!file.rt) continue;
+    const name = path.relative(base, URI.parse(file.doc.uri).fsPath);
+    if (!checked.input.has(name)) continue;
+    const sites = callSites(checked.rows, name);
+    if (!sites.some(row => row[4] === target)) continue;
+    for (const token of file.tokens()) {
+      if (token.name !== member && !file.uses.has(token.name)) continue;
+      if (callToken(file, token) && callTarget(file, token, sites) === target)
+        result.push({ uri: file.doc.uri, range: token.range });
+    }
+  }
+  return result;
+}
+
 connection.onDefinition((p) => {
   const file = active(p);
   const t = word(file, p.position);
   const call = t && typedCall(file, t);
-  if (call?.location) return [call.location];
+  if (call) return call.location ? [call.location] : [];
   const targets = origin(file, t);
   return targets.length ? targets : resolve(file, t).map(location);
 });
@@ -710,6 +760,7 @@ connection.onHover(async (p) => {
     };
   }
   const call = typedCall(file, t);
+  if (call?.target === null) return null;
   if (call)
     return {
       contents: { kind: 'plaintext', value: 'Rattle compiler · ' + call.target },
@@ -738,6 +789,13 @@ function references(p: ReferenceParams) {
   const file = active(p),
     t = word(file, p.position);
   if (!t) return [];
+  const call = typedCall(file, t);
+  if (call) {
+    if (!call.location || !crate || !root) return [];
+    const uses = checkedCallers(crate, root, call.target);
+    if (p.context.includeDeclaration) uses.unshift(call.location);
+    return uses;
+  }
   const results = [];
   const local = file.binding(t);
   const definitions = local ? [] : resolve(file, t);
