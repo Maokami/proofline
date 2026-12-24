@@ -104,7 +104,7 @@ Add this plugin spec to your [lazy.nvim](https://github.com/folke/lazy.nvim) con
 ```lua
 {
   "Maokami/proofline",
-  tag = "v0.5.0",
+  tag = "v0.6.0",
   ft = { "rattle", "antt" },
   build = "npm ci --ignore-scripts --include=dev && npm run build",
 }
@@ -115,7 +115,7 @@ Filetype detection loads before the plugin, so opening a `.rt` or `.antt` file s
 ### Manual installation
 
 ```sh
-git clone --branch v0.5.0 https://github.com/Maokami/proofline.git ~/projects/proofline
+git clone --branch v0.6.0 https://github.com/Maokami/proofline.git ~/projects/proofline
 cd ~/projects/proofline
 npm ci --ignore-scripts --include=dev && npm run build
 ```
