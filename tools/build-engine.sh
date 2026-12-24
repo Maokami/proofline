@@ -16,9 +16,10 @@ checkout() {
   fi
   git -C "$1" fetch --depth 1 --filter=blob:none origin "$3"
   git -C "$1" checkout -q FETCH_HEAD
+  test "$(git -C "$1" rev-parse HEAD)" = "$3"
 }
 checkout upstream anthropics/rattle 3237c1496bb7566637d2bacf51c67d8c984d4e56
-checkout backend mikamika06/rattle-wasm eddf482896cb6552ec5566c951a60f856d181f8c
+checkout backend kvnloo/rattle-wasm eddf482896cb6552ec5566c951a60f856d181f8c
 export TREE=upstream/rattle STAGE=stage RATTLE=release/bin/rattle
 backend/scripts/stage.sh release stage
 backend/scripts/build-with-rattle.sh tool
