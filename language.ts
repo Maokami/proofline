@@ -8,6 +8,7 @@ import type {
   TextEdit,
 } from 'vscode-languageserver/node';
 export type Source = ReturnType<typeof scan>;
+export type TextDiagnostic = Diagnostic & { message: string };
 
 // AnTT atoms include operators and non-BMP characters. Only whitespace or a
 // lexer delimiter can end one (antt-elab/src/token.rs, is_delimiter).
@@ -76,7 +77,7 @@ export function scan(doc: TextDocument) {
     rt = doc.languageId === 'rattle';
   const range = (i: number, n = 1) => ({ start: doc.positionAt(i), end: doc.positionAt(i + n) });
   const pairs = new Map<number, number>();
-  const diagnostics: Diagnostic[] = [],
+  const diagnostics: TextDiagnostic[] = [],
     stack: { at: number; end: string; contract: boolean }[] = [],
     contracts: Span[] = [],
     hidden: Span[] = [];

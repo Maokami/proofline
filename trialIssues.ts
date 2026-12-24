@@ -1,7 +1,7 @@
-import type { Diagnostic, Range } from 'vscode-languageserver/node';
-import { anttBoundary } from './language';
+import type { Range } from 'vscode-languageserver/node';
+import { anttBoundary, type TextDiagnostic } from './language';
 
-export type TrialIssue = { file: string; diagnostic: Diagnostic };
+export type TrialIssue = { file: string; diagnostic: TextDiagnostic };
 export type CandidateEvidence = {
   kind: 'atCandidate' | 'otherHoles' | 'inconclusive';
   // These ranges refer to the temporary overlay, never the open buffer.
