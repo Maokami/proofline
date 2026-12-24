@@ -642,6 +642,8 @@ connection.onCompletion(async (p) => {
 function typedCall(file: Source, token: Token) {
   if (!file.rt || !crate || !root || file.inProof(token.at)) return;
   if (!/^\s*(?:\(|::\s*<)/.test(file.text.slice(token.at + token.name.length))) return;
+  // The driver's span includes arguments, including indirect calls with no site of their own.
+  if (file.binding(token) && !/(?:\.|::)\s*$/.test(file.text.slice(0, token.at))) return;
   const name = path.relative(root, URI.parse(file.doc.uri).fsPath);
   if (!crate.input.has(name)) return;
   try {
@@ -665,8 +667,10 @@ function typedCall(file: Source, token: Token) {
         spellings.has(target.split('::').at(-1)!),
     )
     .sort((a, b) => Number(a[3]) - Number(b[3]));
-  if (!sites.length || sites[1]?.[3] === sites[0][3]) return;
+  if (!sites.length) return;
   const target = sites[0][4];
+  // A macro can map several calls to one span. Only conflicting targets are ambiguous.
+  if (sites.some((row) => row[3] === sites[0][3] && row[4] !== target)) return { target: null };
   const matches = crate.rows.filter(
     (row) => row.startsWith('decl\t') && row.endsWith('\t' + target),
   );
@@ -684,7 +688,7 @@ connection.onDefinition((p) => {
   const file = active(p);
   const t = word(file, p.position);
   const call = t && typedCall(file, t);
-  if (call?.location) return [call.location];
+  if (call) return call.location ? [call.location] : [];
   const targets = origin(file, t);
   return targets.length ? targets : resolve(file, t).map(location);
 });
@@ -710,6 +714,7 @@ connection.onHover(async (p) => {
     };
   }
   const call = typedCall(file, t);
+  if (call?.target === null) return null;
   if (call)
     return {
       contents: { kind: 'plaintext', value: 'Rattle compiler · ' + call.target },
@@ -738,6 +743,8 @@ function references(p: ReferenceParams) {
   const file = active(p),
     t = word(file, p.position);
   if (!t) return [];
+  const call = typedCall(file, t);
+  if (call && !call.location) return [];
   const results = [];
   const local = file.binding(t);
   const definitions = local ? [] : resolve(file, t);
