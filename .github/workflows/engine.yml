@@ -81,6 +81,7 @@ jobs:
           if [[ ! -x "$ANTT_BIN" && -n "$FIELD_BASE" ]] &&
              git cat-file -e "$FIELD_BASE^{commit}" 2>/dev/null &&
              git diff --quiet "$FIELD_BASE" HEAD -- research/fields field-reader \
+               research/search test/searchCorpus.ts proofSearch.ts language.ts navigation.ts \
                tools/{bench-check,proof-trial,run-proof-trial,read-fields}.sh .github/workflows/engine.yml \
                fieldTrace.ts goals.ts proofTree.ts proofRefs.ts revisit.ts server.ts trialSession.ts test/{trace,revisit}.lua \
                nvim.lua lua/sidefang/{focus,info,revisit}.lua; then
@@ -90,6 +91,8 @@ jobs:
               cargo build --locked --manifest-path "$RATTLE_ROOT/antt/Cargo.toml" -p antt
             fi
             python3 research/fields/probe.py
+            ANTT_SHA256="$(sha256sum "$ANTT_BIN" | cut -d ' ' -f 1)" \
+              node dist/test/searchCorpus.js > "$RUNNER_TEMP/candidate-search.json"
             export PROOFLINE_DRIVER="$RUNNER_TEMP/build/sidefang-driver"
             export PROOFLINE_STDLIB="$RUNNER_TEMP/build/stdlib"
             export PROOFLINE_WORKSPACE="$RATTLE_ROOT/rattle"

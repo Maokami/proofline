@@ -16,6 +16,8 @@ node dist/test/searchCorpus.js
 
 The [runner](../../test/searchCorpus.ts) requires upstream checkout HEAD `3237c1496bb7566637d2bacf51c67d8c984d4e56`. The reference run used the existing macOS debug AnTT binary with SHA-256 `01e3830c52094092c6f1fa0f4815a4cfb3581b1a9713cb1b4263164bfb56ae9e`. For another trusted build from this pin, pass its independently recorded digest as `ANTT_SHA256`. The runner checks executable bytes before and after the batch. A checkout and a digest alone cannot establish build provenance.
 
+The [Node matrix](../../.github/workflows/ci.yml) runs the source-only assertions on every change. When the search fixture or its implementation changes, [engine CI](../../.github/workflows/engine.yml) also runs the checker comparison using the digest of the binary built from the pinned checkout. The digest check detects a change during the batch.
+
 Each run prints JSON. `catalog` lists all hits with one-based declaration lines, the exact target source, and the two same-name lookup results. Query order matches the `queries` array. The checker section gives the original goal and context for each scope, then candidate strings, source hashes, module verdicts, declaration reads and diagnostic byte ranges. It is null in source-only mode.
 
 ## What changed in the checker
