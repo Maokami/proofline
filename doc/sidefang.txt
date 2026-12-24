@@ -46,6 +46,7 @@ to keep the commands without installing source mappings.
   \l         :RattleInvariant        Jump to invariant
   \a         :RattleImpact           Direct impact
   \A         :RattleImpact!          Transitive impact
+  \R         :RattleRevisit          Follow a precondition or loop invariant
   \c         :RattleCheck            Check types
   \t         :RattleCalls            Call targets
   \m         :RattleExpandMacro      Expand macro
@@ -77,6 +78,13 @@ The goal fraction counts compiler reports on that line before moving the
 focused item to the top. Referenced fields and helper candidates come from
 the written answer. Enter opens a unique declaration or source occurrence.
 A cached typed result cannot establish whether the driver is still running.
+Place the cursor in a requires clause or an invariant field and use
+:RattleRevisit. The picker lists one shortest written path per local answer.
+Pick an answer and open :RattleWorkbench. Enter on a path step visits the use.
+E compares the path with printed definitions. A projection stays source only.
+Use v to check the crate with its entry point open. Editing expires the path.
+Other crates, implicit uses and ambiguous links can be missing.
+
 Use :RattleStatus for process status. Resume a stale pinned view before jumping.
 
 Use S with "type: Node → ℕ" or "conclusion: _ ≡ sum _". A lone underscore

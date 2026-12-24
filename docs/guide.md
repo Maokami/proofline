@@ -45,6 +45,7 @@ The prefix follows `<LocalLeader>` (default `\`). Existing mappings take precede
 | `\[` · `\]` | Jump to the previous or next goal line in the current function |
 | `\r` · `\f` · `\l` | Related code, proof, loop invariant |
 | `\a` · `\A` | Direct or transitive impact |
+| `\R` | Pick a proof to revisit from a precondition or loop invariant |
 | `\c` · `\t` · `\m` · `\s` | Compiler check, calls, macro expansion, status |
 
 The panel numbers goals in the compiler's order on one line, even when the focused answer comes first. The preview separates explicit fields from possible helpers. Press Enter to visit a link, Space to expand a branch, and `v` to request a fresh theorem for the open crate entry point. A pinned panel marks edits as stale. Refresh before following old links.
@@ -180,6 +181,22 @@ Build [AnTT at the supported revision](https://github.com/anthropics/rattle/blob
 Open the workbench on line 47 of the example. Press `E` in the panel and expand `with_this_child`. In `overflow_add-total` the helper is written once and appears once in the printed term. Its own body names `sum_from-next`. Now move to `Nodes.antt:76`, wait for `loop-index-preserved` and press `E` again. The one written helper appears twice in that term.
 
 A printed zero means the inspected term contains no explicit reference to that definition. Unavailable means the field, source link or trial supplied insufficient evidence. For example, a projection such as `known.requires` stays a source reference. A failed check discards the counts. The [limits and examples](research/field-dependencies.md) explain why counts cannot establish necessity or tactic order. Press `v` for a separate crate theorem check.
+
+### Revisit proofs after an edit
+
+Place the cursor inside `requires` on line 41 of `vec/app/src/main.rt` and press `\R` (`:RattleRevisit`). Two answers explicitly mention the bound. Pick `overflow_add-total` to jump to the proof on line 70. The picker reads unsaved changes and rechecks the chosen path before jumping.
+
+Try the same command in `proofs/Invariants.antt:28`. Four answers are reachable. Pick the addition and use `\w` to open the workbench. The path shows the shortest sequence of written uses found in the current owner.
+
+```text
+loop-index.invariant
+  → with_this_child       · source only
+  → overflow_add-total    · printed 1
+```
+
+The last count appears **after pressing E**. AnTT's printed answer contains one occurrence of the helper. The first link is a projection in source. Enter visits the use at each step. Use `v` to request a fresh crate theorem check with the entry point open. Editing clears both the path and any prior verification mark.
+
+The [reverse search](../revisit.ts) uses the Rattle traversal behind `:RattleImpact!`. It visits at most 512 consumers and 4,096 references and returns at most 2,048 path steps. Ambiguity, unsupported forms and skipped imports can leave gaps. A missing path cannot rule out implicit uses or effects in other functions and crates. For changes to a top-level spec, use `:RattleImpact!`.
 
 ### Try a replacement
 
