@@ -1,0 +1,7 @@
+use proof_terms::Proof;
+
+fn count(proof: &Proof) -> usize {
+    proof.each_goal.len()
+}
+
+fn main() {}

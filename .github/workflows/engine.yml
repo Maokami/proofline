@@ -2,9 +2,9 @@ name: Proofline engine
 on:
   push:
     branches: [main]
-    paths: ['package*.json', '*.ts', 'tsconfig.json', 'goal-reader/**', 'driver/**', 'engine/**', 'tools/**', 'test/**', 'nvim.lua', 'lua/**', 'ftdetect/**', 'plugin/**', '.github/workflows/engine.yml']
+    paths: ['package*.json', '*.ts', 'tsconfig.json', 'goal-reader/**', 'driver/**', 'engine/**', 'tools/**', 'research/report/**', 'test/**', 'nvim.lua', 'lua/**', 'ftdetect/**', 'plugin/**', '.github/workflows/engine.yml']
   pull_request:
-    paths: ['package*.json', '*.ts', 'tsconfig.json', 'goal-reader/**', 'driver/**', 'engine/**', 'tools/**', 'test/**', 'nvim.lua', 'lua/**', 'ftdetect/**', 'plugin/**', '.github/workflows/engine.yml']
+    paths: ['package*.json', '*.ts', 'tsconfig.json', 'goal-reader/**', 'driver/**', 'engine/**', 'tools/**', 'research/report/**', 'test/**', 'nvim.lua', 'lua/**', 'ftdetect/**', 'plugin/**', '.github/workflows/engine.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -58,6 +58,14 @@ jobs:
           for suite in driver boundaries info vec upstream goals answers scaffold unfinished feedback; do
             nvim --headless -i NONE -u nvim.lua -c "luafile test/$suite.lua"
           done
+      - name: Check displayed observations and the experimental compiler hook
+        run: |
+          export RATTLE_ROOT="$RUNNER_TEMP/build/upstream"
+          export PROOFLINE_TOOLCHAIN="$RUNNER_TEMP/build/release"
+          export PROOFLINE_LISTING="$RUNNER_TEMP/build/listing.rt"
+          node --test dist/test/reportProbe.test.js
+          bash research/report/probe.sh > "$RUNNER_TEMP/observations.jsonl"
+          python3 research/report/check-hook.py
       - run: |
           mkdir driver-package
           cp -R "$RUNNER_TEMP/build/proofline-driver" "$RUNNER_TEMP/build/stdlib" NOTICE LICENSE engine/licenses driver-package/

@@ -8,6 +8,7 @@ A decision record explains a choice future maintainers will need to understand. 
 | [0002](0002-analysis-boundaries.md) | Accepted | Put reusable analysis in Rattle and state its proof boundary in AnTT |
 | [0003](0003-build-inputs.md) | Accepted | Preserve verified compiler inputs and pin the backend by commit |
 | [0004](0004-candidate-evidence.md) | Accepted | Attribute candidate diagnostics without inferring local acceptance |
+| [0005](0005-structured-report.md) | Accepted | Keep formatted observations separate from compiler-origin reports |
 
 ## When a record helps
 
