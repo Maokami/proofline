@@ -1,6 +1,6 @@
 # 0007 · Attribute proof dependencies to the evidence that names them
 
-**Status** Proposed
+**Status** Accepted
 
 **Date** 2026-12-24
 

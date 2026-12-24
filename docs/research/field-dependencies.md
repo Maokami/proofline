@@ -17,7 +17,7 @@ export ANTT_BIN=/absolute/path/to/antt
 python3 research/fields/probe.py
 ```
 
-The [harness](../../research/fields/probe.py) archives the upstream fixtures at the pin and runs the [trial variants](../../research/fields/trial.sh) in temporary storage. It uses the real `app` crate, compiled `vec` dependency, generated contracts, selected `impl-Node-sum` and normal remaining-goals arguments with contract records. It never edits a checkout or loads the module into an editor. `--skip-print` exercises the trial controls, artifact collection and synthetic reader tests without the AnTT CLI. Its report has `field_uses: null`.
+The [harness](../../research/fields/probe.py) archives the upstream fixtures at the pin and runs the [trial variants](../../research/fields/trial.sh) in temporary storage. It uses the real `app` crate, compiled `vec` dependency, generated contracts, selected `impl-Node-sum` and normal remaining-goals arguments with contract records. It never edits a checkout or loads the module into an editor. `--skip-print` exercises the trial controls, artifact collection and synthetic reader tests without the AnTT CLI. Its report has `field_uses: null`. The full run lists every field by name, including observed zero counts. The engine workflow runs the full probe on field or trial adapter changes, on a manual run, when the printer is already available or when the comparison base is unavailable.
 
 | Trial | Change | Observed result |
 | --- | --- | --- |
