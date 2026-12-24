@@ -6,6 +6,7 @@ A decision record explains a choice future maintainers will need to understand. 
 | --- | --- | --- |
 | [0001](0001-evidence.md) | Accepted | Keep source, trial and theorem evidence separate |
 | [0002](0002-analysis-boundaries.md) | Accepted | Put reusable analysis in Rattle and state its proof boundary in AnTT |
+| [0003](0003-build-inputs.md) | Accepted | Preserve verified compiler inputs and pin the backend by commit |
 
 ## When a record helps
 
