@@ -56,13 +56,13 @@ export function load(path: string) {
 
 let runner: ReturnType<typeof load> | undefined;
 function batch(records: string[][]) {
-  const run = (runner ??= load(join(__dirname, '../../engine/proofline.wasm')));
+  const run = (runner ??= load(join(__dirname, '../../engine/sidefang.wasm')));
   if (!records.length) return [];
   let buffer = '';
   const lines: string[] = [];
   function flush() {
     const output = run(buffer);
-    if (!output.endsWith('\n')) throw new Error('Truncated Proofline response');
+    if (!output.endsWith('\n')) throw new Error('Truncated Sidefang response');
     for (const line of output.slice(0, -1).split('\n')) lines.push(line);
     buffer = '';
   }
@@ -73,7 +73,7 @@ function batch(records: string[][]) {
     buffer += row;
   }
   flush();
-  if (lines.length !== records.length) throw new Error('Incorrect Proofline response count');
+  if (lines.length !== records.length) throw new Error('Incorrect Sidefang response count');
   return lines;
 }
 
@@ -95,7 +95,7 @@ export const match = (queries: string[], candidates: string[]) => {
     const kind = Number(code);
     if (kind === 0 || kind === 255) return { kind, name: undefined };
     if (!Number.isInteger(kind) || kind < 1 || kind > 12 || !name || !rows[i].includes(name, 1))
-      throw new Error('Invalid Proofline match');
+      throw new Error('Invalid Sidefang match');
     return { kind, name };
   });
 };
@@ -171,14 +171,14 @@ export function compareTerms(base: string[], current: string[], owner = '', next
     removed: string[] = [];
   for (const response of batch([...shards.values()])) {
     const [status, ...terms] = response.split('\t');
-    if (status !== 'ok') throw Error('Invalid Proofline context');
+    if (status !== 'ok') throw Error('Invalid Sidefang context');
     for (const token of terms) {
       const term: string = JSON.parse(token.slice(1));
       const entry = sites.get(term);
-      if (!entry) throw Error('Unknown Proofline term');
+      if (!entry) throw Error('Unknown Sidefang term');
       if (token[0] === '=') {
         if (owner !== next || entry.common >= Math.min(entry.base.length, entry.current.length))
-          throw Error('Invalid Proofline match');
+          throw Error('Invalid Sidefang match');
         common[entry.current[entry.common]] = term;
         entry.common++;
       } else {
@@ -190,7 +190,7 @@ export function compareTerms(base: string[], current: string[], owner = '', next
           side.length <= entry.common ||
           (owner === next && entry.surplus && entry.surplus !== token[0])
         )
-          throw Error('Invalid Proofline surplus');
+          throw Error('Invalid Sidefang surplus');
         entry.surplus = token[0];
         (token[0] === '+' ? added : removed)[side.pop()!] = term;
       }
@@ -198,7 +198,7 @@ export function compareTerms(base: string[], current: string[], owner = '', next
   }
   for (const { base, current, common } of sites.values()) {
     if (base.length !== common || current.length !== common)
-      throw Error('Incomplete Proofline context');
+      throw Error('Incomplete Sidefang context');
   }
   const dense = (terms: string[]) => terms.filter((term) => term !== undefined);
   return { common: dense(common), added: dense(added), removed: dense(removed) };

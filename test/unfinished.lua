@@ -17,7 +17,7 @@ local function check()
   end
   api.nvim_win_set_cursor(source, position(70))
   vim.cmd('RattleGoals!')
-  local info = require('proofline.info')
+  local info = require('sidefang.info')
   local panel = assert(info.panel())
   local function contents()
     return table.concat(api.nvim_buf_get_lines(panel.buf, 0, -1, false), '\n')
@@ -59,7 +59,7 @@ local function check()
     assert(preview:find(message, 1, true) and not preview:find('Applied in this buffer'), preview)
     assert(vim.deep_equal(edits, api.nvim_buf_get_lines(buf, 69, 71, true)))
     assert(#diagnostics() == 2)
-    assert(#api.nvim_buf_get_extmarks(buf, api.nvim_create_namespace('proofline.theorem'), 0, -1, {}) == 0)
+    assert(#api.nvim_buf_get_extmarks(buf, api.nvim_create_namespace('sidefang.theorem'), 0, -1, {}) == 0)
   end
   local select, input = vim.ui.select, vim.ui.input
   local offered, suggested
@@ -91,7 +91,7 @@ local function check()
   candidate('?inner', 'Candidate inconclusive')
   vim.lsp.util.open_floating_preview = show
   assert(vim.deep_equal(disk, vim.fn.readfile(file)))
-  print('Proofline two-hole navigation, candidate attribution and unchanged theorem state passed')
+  print('Sidefang two-hole navigation, candidate attribution and unchanged theorem state passed')
 end
 local ok, err = xpcall(check, debug.traceback)
 if not ok then print(err); vim.cmd('cquit!') end

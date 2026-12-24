@@ -2,7 +2,7 @@ local api = vim.api
 local clients = vim.lsp.get_clients
 
 local function check()
-  local holes = require('proofline.holes')
+  local holes = require('sidefang.holes')
   local root = vim.fn.tempname()
   local function proof(name, lines)
     local buf = api.nvim_create_buf(true, false)
@@ -145,7 +145,7 @@ local function check()
   api.nvim_buf_set_lines(nodes, 0, 1, false, { '-- new proof' })
   editing(nil, reply())
   expect(nodes, 70, '?한글')
-  print('Proofline hole navigation, Unicode, files, panel and stale snapshots passed')
+  print('Sidefang hole navigation, Unicode, files, panel and stale snapshots passed')
 end
 
 local ok, err = xpcall(check, debug.traceback)

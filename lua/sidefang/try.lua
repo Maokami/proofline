@@ -3,7 +3,7 @@ local active = {}
 local M = {}
 
 api.nvim_create_autocmd({ 'LspDetach', 'BufWipeout', 'BufFilePost' }, {
-  group = api.nvim_create_augroup('ProoflineTry', { clear = true }),
+  group = api.nvim_create_augroup('SidefangTry', { clear = true }),
   callback = function(event)
     local request = active[event.buf]
     if request and (event.event ~= 'LspDetach' or event.data.client_id == request.client_id) then
@@ -14,7 +14,7 @@ api.nvim_create_autocmd({ 'LspDetach', 'BufWipeout', 'BufFilePost' }, {
 
 function M.run(buf, opts)
   local client = vim.lsp.get_clients({ bufnr = buf, name = 'rattle_lsp' })[1]
-  if not client then return vim.notify('Proofline · waiting for the language server') end
+  if not client then return vim.notify('Sidefang · waiting for the language server') end
   local win, tick = api.nvim_get_current_win(), api.nvim_buf_get_changedtick(buf)
   local params = vim.lsp.util.make_position_params(win, client.offset_encoding)
   local cursor = api.nvim_win_get_cursor(win)
@@ -26,15 +26,15 @@ function M.run(buf, opts)
   end
   local function check(term)
     if not term or term == '' or not current() then return end
-    if active[buf] then return vim.notify('Proofline · a candidate is already being checked') end
+    if active[buf] then return vim.notify('Sidefang · a candidate is already being checked') end
     local request = { client_id = client.id }
     active[buf] = request
     params.term = term
-    vim.notify('Proofline · checking a temporary proof candidate…')
+    vim.notify('Sidefang · checking a temporary proof candidate…')
     local sent = client:request('proofline/try', params, function(err, result)
       if active[buf] ~= request then return end
       active[buf] = nil
-      if not current() then return vim.notify('Proofline · cursor or buffer changed, discarded candidate') end
+      if not current() then return vim.notify('Sidefang · cursor or buffer changed, discarded candidate') end
       local status = err and err.message or result.status
       if not err and result.edit then
         if opts.bang and vim.bo[buf].modifiable and not vim.bo[buf].readonly then
@@ -50,11 +50,11 @@ function M.run(buf, opts)
     end)
     if not sent and active[buf] == request then
       active[buf] = nil
-      vim.notify('Proofline · could not request a candidate check')
+      vim.notify('Sidefang · could not request a candidate check')
     end
   end
   if opts.suggest then
-    if active[buf] then return vim.notify('Proofline · a candidate is already being checked') end
+    if active[buf] then return vim.notify('Sidefang · a candidate is already being checked') end
     local request = { client_id = client.id }
     active[buf] = request
     local sent = client:request('proofline/suggestions', params, function(err, reply)
@@ -62,7 +62,7 @@ function M.run(buf, opts)
       active[buf] = nil
       if not current() then return end
       if err or not reply or not reply.items or #reply.items == 0 then
-        return vim.notify('Proofline · ' .. (err and err.message or reply and reply.status or 'No local candidates'))
+        return vim.notify('Sidefang · ' .. (err and err.message or reply and reply.status or 'No local candidates'))
       end
       params.revision = reply.revision
       vim.ui.select(reply.items, {
@@ -75,7 +75,7 @@ function M.run(buf, opts)
     end)
     if not sent and active[buf] == request then
       active[buf] = nil
-      vim.notify('Proofline · could not request local candidates')
+      vim.notify('Sidefang · could not request local candidates')
     end
     return
   end

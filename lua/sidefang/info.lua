@@ -1,9 +1,9 @@
 local api = vim.api
 local panels = {}
-local focus = require('proofline.focus')
-local holes = require('proofline.holes')
+local focus = require('sidefang.focus')
+local holes = require('sidefang.holes')
 local M = {}
-local ns = api.nvim_create_namespace('ProoflineInfo')
+local ns = api.nvim_create_namespace('SidefangInfo')
 
 function M.panel()
   local panel = panels[api.nvim_get_current_tabpage()]
@@ -73,18 +73,18 @@ local function draw(panel, rows, diagnostics, native, result)
     for _, line in ipairs(vim.split(result.status, '\n', { plain = true })) do add(line, nil, 'Comment') end
     focus.header(panel, result, add)
     local receipt = result.origin and not panel.stale
-      and require('proofline.progress').receipt(result.origin.client, result.revision)
+      and require('sidefang.progress').receipt(result.origin.client, result.revision)
     if result.verification and not panel.stale and (not result.receipt or result.receipt == receipt) then
       add(result.verification, nil, 'DiagnosticInfo')
     elseif receipt then
-      add('Crate theorem current · under dependency contracts', nil, 'ProoflineTheorem')
+      add('Crate theorem current · under dependency contracts', nil, 'SidefangTheorem')
     end
     if result.owner then
       add(result.owner .. (result.answer and ('  ·  ' .. result.answer) or ''), nil, 'Function')
     end
     local step = result.selectedStep
     if step then
-      local state, color = require('proofline.progress').describe(step)
+      local state, color = require('sidefang.progress').describe(step)
       add(('  %s  ·  %s  ·  %s'):format(step.kind, step.label, state), nil, color)
       if #result.goals > 0 and step.count == 0 and not result.answer then
         add('  Other goals on this line or without a line', nil, 'Comment')
@@ -210,7 +210,7 @@ local function draw(panel, rows, diagnostics, native, result)
       end
     end
     panel.goals = goals
-    if result.origin and not panel.stale then require('proofline.workbench').follow(panel, goals[panel.selected]) end
+    if result.origin and not panel.stale then require('sidefang.workbench').follow(panel, goals[panel.selected]) end
     if panel.base then add('Base: ' .. panel.base.name .. '  ·  d clear', nil, 'Comment') end
     for i, g in ipairs(goals) do
       local selected = panel.selected == i
@@ -230,7 +230,7 @@ local function draw(panel, rows, diagnostics, native, result)
     end
     add('')
   end
-  add(native and 'AnTT  ·  checker diagnostics' or 'Proofline  ·  inferred links', nil, 'Title')
+  add(native and 'AnTT  ·  checker diagnostics' or 'Sidefang  ·  inferred links', nil, 'Title')
   for _, d in ipairs(diagnostics) do
     if d.source ~= 'Rattle theorem' or not (result and result.issues) then
       add('! ' .. (d.source or 'Diagnostic'), nil, 'DiagnosticWarn')
@@ -274,7 +274,7 @@ end
 
 local function clear_progress(panel)
   if panel and panel.progress_buf then
-    require('proofline.progress').clear(panel.progress_buf)
+    require('sidefang.progress').clear(panel.progress_buf)
     panel.progress_buf = nil
   end
 end
@@ -333,10 +333,10 @@ local function ask(panel, win)
   local finish_progress = function() end
   if vim.bo[source].filetype == 'rattle' then
     panel.progress_buf = source
-    finish_progress = require('proofline.progress').start(source, cursor[1], panel.remaining, params)
+    finish_progress = require('sidefang.progress').start(source, cursor[1], panel.remaining, params)
   end
   local function finish(err, reply)
-    if not err and not require('proofline.progress').observe(client, reply) then
+    if not err and not require('sidefang.progress').observe(client, reply) then
       err = { message = 'Sources changed, refresh goals' }
     end
     finish_progress(err, reply)
@@ -353,7 +353,7 @@ end
 local function pin(panel)
   if not panel then return vim.notify('Open :RattleInfo first') end
   panel.pinned = not panel.pinned
-  vim.wo[panel.win].winbar = panel.pinned and ' Proofline · pinned   p resume   ? help' or ' Proofline · live   ? help'
+  vim.wo[panel.win].winbar = panel.pinned and ' Sidefang · pinned   p resume   ? help' or ' Sidefang · live   ? help'
   if not panel.pinned then
     if panel.source and api.nvim_win_is_valid(panel.source) then api.nvim_set_current_win(panel.source) end
     ask(panel)
@@ -380,7 +380,7 @@ local function open(remaining)
   local panel = { buf = buf, win = win, source = api.nvim_get_current_win(), serial = 0, links = {}, remaining = remaining }
   panels[tab] = panel
   vim.bo[buf].bufhidden = 'wipe'
-  vim.bo[buf].filetype = 'proofline'
+  vim.bo[buf].filetype = 'sidefang'
   vim.bo[buf].swapfile = false
   vim.bo[buf].modifiable = false
   vim.wo[win].wrap = true
@@ -389,7 +389,7 @@ local function open(remaining)
   vim.wo[win].signcolumn = 'no'
   vim.wo[win].number = false
   vim.wo[win].relativenumber = false
-  vim.wo[win].winbar = ' Proofline · live   ? help'
+  vim.wo[win].winbar = ' Sidefang · live   ? help'
   local function forget()
     if panels[tab] ~= panel then return end
     panels[tab] = nil
@@ -397,7 +397,7 @@ local function open(remaining)
   end
   api.nvim_create_autocmd('WinClosed', { pattern = tostring(win), once = true, callback = forget })
   api.nvim_create_autocmd('BufWipeout', { buffer = buf, once = true, callback = forget })
-  local bind = require('proofline.keys').panel(buf)
+  local bind = require('sidefang.keys').panel(buf)
   local function map(key, action)
     bind(key, function()
       if api.nvim_get_current_win() == win and focus.owned(panel) then action() end
@@ -408,7 +408,7 @@ local function open(remaining)
   map('<Tab>', function()
     if api.nvim_win_is_valid(panel.source) then api.nvim_set_current_win(panel.source) end
   end)
-  require('proofline.explore').attach(panel, map)
+  require('sidefang.explore').attach(panel, map)
   map('v', function() focus.verify(panel) end)
   map(']h', function() holes.jump(panel, 1) end)
   map('[h', function() holes.jump(panel, -1) end)
@@ -449,7 +449,7 @@ local function open(remaining)
       api.nvim_win_set_cursor(win, { line, 0 })
       return
     end
-    if panel.stale then return vim.notify('Proofline · stale view, refresh before jumping') end
+    if panel.stale then return vim.notify('Sidefang · stale view, refresh before jumping') end
     local target = panel.links[line]
     if not target or not api.nvim_win_is_valid(panel.source) then return end
     if target.diagnostic and target.diagnostic.code == 'hole' then return holes.jump(panel, 0) end
@@ -472,14 +472,14 @@ function M.attach(buf)
       and #vim.lsp.get_clients({ bufnr = buf, name = 'antt' }) == 0) then
     if vim.bo[buf].filetype == 'antt' then
       api.nvim_buf_create_user_command(buf, 'RattleTry', function(opts)
-        require('proofline.try').run(buf, opts)
+        require('sidefang.try').run(buf, opts)
       end, { force = true, bang = true, nargs = '*' })
       api.nvim_buf_create_user_command(buf, 'RattleSuggest', function()
-        require('proofline.try').run(buf, { suggest = true })
+        require('sidefang.try').run(buf, { suggest = true })
       end, { force = true })
     end
     api.nvim_buf_create_user_command(buf, 'RattleWorkbench', function()
-      require('proofline.workbench').open()
+      require('sidefang.workbench').open()
     end, { force = true })
     api.nvim_buf_create_user_command(buf, 'RattleGoals', function(opts) open(opts.bang) end, { force = true, bang = true })
     for name, delta in pairs({ RattleNextHole = 1, RattlePrevHole = -1 }) do
@@ -496,7 +496,7 @@ function M.attach(buf)
 end
 
 api.nvim_create_autocmd({ 'CursorMoved', 'BufEnter', 'LspAttach', 'DiagnosticChanged', 'TextChanged', 'InsertLeave' }, {
-  group = api.nvim_create_augroup('ProoflineInfo', { clear = true }),
+  group = api.nvim_create_augroup('SidefangInfo', { clear = true }),
   callback = function(event)
     local panel = M.panel()
     if not panel or panel.pinned or event.buf == panel.buf or event.buf ~= api.nvim_get_current_buf() then return end
@@ -520,14 +520,14 @@ api.nvim_create_autocmd({ 'CursorMoved', 'BufEnter', 'LspAttach', 'DiagnosticCha
   end,
 })
 api.nvim_create_autocmd({ 'WinResized', 'VimResized' }, {
-  group = 'ProoflineInfo', callback = function()
+  group = 'SidefangInfo', callback = function()
     local panel = M.panel()
     if panel and panel.redraw then panel.redraw() end
   end,
 })
 
 api.nvim_create_autocmd({ 'TextChanged', 'TextChangedI', 'TextChangedP', 'BufFilePost', 'LspDetach', 'BufWritePost' }, {
-  group = 'ProoflineInfo', callback = function(event)
+  group = 'SidefangInfo', callback = function(event)
     local buf = event.buf
     if not api.nvim_buf_is_valid(buf) then return end
     local name = vim.fs.basename(api.nvim_buf_get_name(buf))

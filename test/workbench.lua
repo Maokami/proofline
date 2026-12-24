@@ -1,8 +1,8 @@
 local api = vim.api
 local function check()
   vim.opt.runtimepath:append(vim.fn.getcwd())
-  local info = require('proofline.info')
-  local workbench = require('proofline.workbench')
+  local info = require('sidefang.info')
+  local workbench = require('sidefang.workbench')
   local pending, notice
   local client = { id = 1, offset_encoding = 'utf-16' }
   function client:request(method, _, reply)
@@ -209,7 +209,7 @@ local function check()
   assert(api.nvim_get_current_win() == origin and vim.bo[proof].modified)
   vim.cmd.RattleWorkbench()
   assert(#windows() == 1)
-  print('Proofline workbench layout, ownership, pins, stale replies and unsaved buffers passed')
+  print('Sidefang workbench layout, ownership, pins, stale replies and unsaved buffers passed')
 end
 local ok, err = xpcall(check, debug.traceback)
 if not ok then print(err); vim.cmd('cquit!') end

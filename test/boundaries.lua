@@ -52,7 +52,7 @@ local function check()
     assert(not request('textDocument/hover'):find('after::helper', 1, true))
     vim.fn.delete(path)
   end
-  print('Proofline rejects nested build inputs and discards stale typed hover')
+  print('Sidefang rejects nested build inputs and discards stale typed hover')
 end
 local ok, err = xpcall(check, debug.traceback)
 vim.fn.delete(root, 'rf')

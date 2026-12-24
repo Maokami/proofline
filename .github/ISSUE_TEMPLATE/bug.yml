@@ -1,10 +1,10 @@
 name: Bug report
-description: Report a reproducible problem in Proofline.
+description: Report a reproducible problem in Sidefang.
 body:
   - type: markdown
     attributes:
       value: |
-        [Report security issues privately](https://github.com/Maokami/proofline/security/advisories/new). Remove private code and sensitive paths from examples and logs.
+        [Report security issues privately](https://github.com/Maokami/sidefang/security/advisories/new). Remove private code and sensitive paths from examples and logs.
   - type: textarea
     id: steps
     attributes:
@@ -23,6 +23,6 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: Include the Proofline version or commit, OS, Node.js and editor versions. Mention any enabled Rattle compiler or AnTT checker and its version.
+      description: Include the Sidefang version or commit, OS, Node.js and editor versions. Mention any enabled Rattle compiler or AnTT checker and its version.
     validations:
       required: true

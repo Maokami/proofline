@@ -16,12 +16,12 @@ function M.preview(pair, win, client, params, current)
     if not current() or not api.nvim_win_is_valid(win) or api.nvim_win_get_buf(win) ~= buf
       or api.nvim_buf_get_changedtick(buf) ~= tick or not vim.deep_equal(api.nvim_win_get_cursor(win), cursor)
       or not matches(buf, pair) then
-      vim.notify('Proofline · draft expired, reopen Workbench')
+      vim.notify('Sidefang · draft expired, reopen Workbench')
       return false
     end
     local opts = vim.bo[buf]
     if not opts.modifiable or opts.readonly or opts.buftype ~= '' then
-      vim.notify('Proofline · missing answer in a read-only buffer')
+      vim.notify('Sidefang · missing answer in a read-only buffer')
       return false
     end
     return true
@@ -38,13 +38,13 @@ function M.preview(pair, win, client, params, current)
       if err or type(reply) ~= 'table' or not vim.tbl_contains(reply.pairs or { reply }, function(item)
         return vim.deep_equal(item, pair)
       end, { predicate = true }) then
-        return vim.notify('Proofline · answer target changed, reopen Workbench')
+        return vim.notify('Sidefang · answer target changed, reopen Workbench')
       end
       api.nvim_buf_set_lines(buf, row, row, true, { pair.draft.text })
       api.nvim_win_set_cursor(win, { row + 1, pair.draft.text:find('?', 1, true) - 1 })
-      vim.notify('Proofline · inserted an unsaved hole · run :RattleGoals! to inspect it')
+      vim.notify('Sidefang · inserted an unsaved hole · run :RattleGoals! to inspect it')
     end)
-    if not sent then vim.notify('Proofline · could not recheck the draft') end
+    if not sent then vim.notify('Sidefang · could not recheck the draft') end
   end)
 end
 

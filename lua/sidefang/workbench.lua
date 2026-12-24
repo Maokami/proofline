@@ -1,5 +1,5 @@
 local api = vim.api
-local info = require('proofline.info')
+local info = require('sidefang.info')
 local active = {}
 local M = {}
 
@@ -61,7 +61,7 @@ local function layout(tab, state, target, split, encoding)
 
   local existing = info.panel()
   if existing and existing.pinned then
-    vim.notify('Proofline · keeping the pinned Infoview')
+    vim.notify('Sidefang · keeping the pinned Infoview')
   else
     vim.cmd.RattleGoals()
     if not existing then state.panel = info.panel() end
@@ -99,7 +99,7 @@ function M.open()
   end
   local buf = api.nvim_get_current_buf()
   local client = vim.lsp.get_clients({ bufnr = buf, name = 'rattle_lsp' })[1]
-  if not client then return vim.notify('Proofline · waiting for the language server') end
+  if not client then return vim.notify('Sidefang · waiting for the language server') end
   local from_source = vim.bo[buf].filetype == 'rattle'
   local cursor, tick = api.nvim_win_get_cursor(origin), api.nvim_buf_get_changedtick(buf)
   local params = vim.lsp.util.make_position_params(origin, client.offset_encoding)
@@ -119,7 +119,7 @@ function M.open()
   end
   local pending = true
   vim.defer_fn(function()
-    if pending and current() then vim.notify('Proofline · finding the matching proof…') end
+    if pending and current() then vim.notify('Sidefang · finding the matching proof…') end
   end, 500)
   local function show(pair)
     if not current() then return end
@@ -129,7 +129,7 @@ function M.open()
       client.offset_encoding)
     if not ok then
       close(tab, state)
-      vim.notify('Proofline · ' .. tostring(win), vim.log.levels.WARN)
+      vim.notify('Sidefang · ' .. tostring(win), vim.log.levels.WARN)
       return
     end
     local panel = info.panel()
@@ -137,9 +137,9 @@ function M.open()
       panel.target = pair.observation
     end
     if pair.draft and win then
-      require('proofline.scaffold').preview(pair, win, client, params, function() return current(true) end)
+      require('sidefang.scaffold').preview(pair, win, client, params, function() return current(true) end)
     elseif pair.status then
-      vim.notify('Proofline · ' .. pair.status)
+      vim.notify('Sidefang · ' .. pair.status)
     end
     if not win and not state.panel then active[tab] = nil end
   end
@@ -155,11 +155,11 @@ function M.open()
         end
       end
       active[tab] = nil
-      vim.notify('Proofline · selection changed, reopen Workbench')
+      vim.notify('Sidefang · selection changed, reopen Workbench')
     end)
     if not sent then
       active[tab] = nil
-      vim.notify('Proofline · could not recheck the selection')
+      vim.notify('Sidefang · could not recheck the selection')
     end
   end
   -- Omit bufnr so Neovim flushes pending edits in the proof buffers too.
@@ -177,13 +177,13 @@ function M.open()
     if not err and from_source and (pair.goalsOnly or pair.missing) then return show(pair) end
     if err or not pair.proof or not pair.source then
       active[tab] = nil
-      return vim.notify('Proofline · ' .. (err and err.message or pair.status or 'No unique pair'))
+      return vim.notify('Sidefang · ' .. (err and err.message or pair.status or 'No unique pair'))
     end
     show(pair)
   end)
   if not sent then
     active[tab] = nil
-    vim.notify('Proofline · could not request the matching location')
+    vim.notify('Sidefang · could not request the matching location')
   end
 end
 

@@ -1,4 +1,5 @@
-*proofline.txt*       Proofline — Rattle and AnTT in Neovim        *proofline*
+*sidefang.txt*     Sidefang — Rattle and AnTT in Neovim             *sidefang*
+                                             *proofline.txt* *proofline*
 
 Press \ then Space to choose an action. Press \? to see the shortcuts
 available in this buffer. The panel has its own keys. Press ? there.
@@ -13,12 +14,12 @@ Try this in a Rattle function with the goal toolchain configured: >
     r       Visit a reference in the proof source
 <
 ==============================================================================
-Source keys                                                *proofline-keys*
+Source keys                                   *sidefang-keys* *proofline-keys*
 
 The prefix follows |<LocalLeader>| and defaults to a backslash. Use normal
 mode. The menu includes commands without a shortcut. A dash in the key list
 means the default shortcut is unavailable. Source mappings never replace an
-existing mapping. Set g:proofline_mappings to v:false before opening a file
+existing mapping. Set g:sidefang_mappings to v:false before opening a file
 to keep the commands without installing source mappings.
 
   Key        Command                 Action ~
@@ -51,7 +52,7 @@ to keep the commands without installing source mappings.
   \s         :RattleStatus           Compiler status
 
 ==============================================================================
-Infoview                                                  *proofline-panel*
+Infoview                                    *sidefang-panel* *proofline-panel*
 
   Key        Action ~
   ?          Show panel keys
@@ -87,7 +88,7 @@ A reused trial can share pending work or use cached goals. An empty goal list
 gives no proof verdict. Use \v at the crate root for a fresh theorem check.
 
 ==============================================================================
-Editing a Rattle proof                                    *proofline-edit*
+Editing a Rattle proof                        *sidefang-edit* *proofline-edit*
 
 On an operation with a matching answer, \w opens the other file alongside
 the Infoview. Select a field when several match. Move in either buffer to

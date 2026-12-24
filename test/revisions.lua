@@ -51,7 +51,7 @@ local function check()
     vim.fn.writefile({ 'changed again' }, tool .. file)
     rejectOld(old)
   end
-  print('Proofline tracks source, compiler and logic changes across file opens')
+  print('Sidefang tracks source, compiler and logic changes across file opens')
 end
 local ok, err = xpcall(check, debug.traceback)
 vim.fn.delete(root, 'rf')

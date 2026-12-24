@@ -12,7 +12,7 @@ local function check()
   vim.cmd.RattleGoals()
   local panel
   for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
-    if vim.bo[api.nvim_win_get_buf(win)].filetype == 'proofline' then panel = win end
+    if vim.bo[api.nvim_win_get_buf(win)].filetype == 'sidefang' then panel = win end
   end
   assert(panel)
   local function contents()
@@ -25,9 +25,9 @@ local function check()
     assert(vim.wait(timeout or 5000, function() return find(text) ~= nil end), contents())
   end
   assert(find('generated goals') and find('Checking line 47'))
-  local trial = assert(api.nvim_get_namespaces()['proofline.trial'])
+  local trial = assert(api.nvim_get_namespaces()['sidefang.trial'])
   local function operation()
-    local ns = assert(api.nvim_get_namespaces()['proofline.operation'])
+    local ns = assert(api.nvim_get_namespaces()['sidefang.operation'])
     local marks = api.nvim_buf_get_extmarks(api.nvim_win_get_buf(source), ns, 0, -1, {details=true})
     return marks[1]
   end
@@ -37,14 +37,14 @@ local function check()
     for _, m in ipairs(marks) do by_line[m[2] + 1] = m[4].sign_hl_group end
     return by_line
   end
-  assert(vim.wait(5000, function() return signs()[47] == 'ProoflinePending' end), contents())
+  assert(vim.wait(5000, function() return signs()[47] == 'SidefangPending' end), contents())
   local pending = signs()
   assert(not pending[39] and not pending[52])
-  for i = 40, 51 do assert(pending[i] == 'ProoflinePending', i) end
+  for i = 40, 51 do assert(pending[i] == 'SidefangPending', i) end
   await('⊢ (loop-index.total + sum.result) < (2 ^ 8)', 120000)
-  assert(signs()[47] == 'ProoflineGenerated' and not signs()[40])
+  assert(signs()[47] == 'SidefangGenerated' and not signs()[40])
   await('▶ overflow_add-total')
-  local state = require('proofline.info').panel().result
+  local state = require('sidefang.info').panel().result
   assert(state.proofState == 'generated' and state.ownerOrdinal > 0)
   assert(find('snapshot ' .. state.revision), contents())
   local marker = assert(operation(), contents())
@@ -61,7 +61,7 @@ local function check()
   assert(find('▾ Goal overflow_add-total') and find('▸ Goal at-requires'))
   -- Feed the same concrete compiler fact to the server twice. Crossing
   -- function owners must withdraw even a byte-identical assumption.
-  local result = require('proofline.info').panel().result
+  local result = require('sidefang.info').panel().result
   local term = assert(result.goals[1].facts[1])
   local buf = api.nvim_win_get_buf(source)
   local client = assert(vim.lsp.get_clients({ bufnr = buf, name = 'rattle_lsp' })[1])
@@ -246,7 +246,7 @@ local function check()
   panel = vim.fn.win_getid(vim.fn.winnr('l'))
   await('▶ overflow_add-total')
   assert(not find('remaining goals') and not find('generated goals'))
-  print('Proofline compiler goals, scoped assumptions, pin and follow passed')
+  print('Sidefang compiler goals, scoped assumptions, pin and follow passed')
 end
 local ok, err = xpcall(check, debug.traceback)
 if not ok then print(err); vim.cmd('cquit!') end

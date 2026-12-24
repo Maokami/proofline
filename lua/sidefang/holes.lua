@@ -1,9 +1,9 @@
 local api = vim.api
-local focus = require('proofline.focus')
+local focus = require('sidefang.focus')
 local M = {}
 
 local function refresh()
-  vim.notify('Proofline · refresh holes with :RattleGoals!')
+  vim.notify('Sidefang · refresh holes with :RattleGoals!')
 end
 
 local function before(a, b)
@@ -128,7 +128,7 @@ function M.jump(panel, direction)
   end
   if not current() then return refresh() end
   local list = holes(result)
-  if #list == 0 then return vim.notify('Proofline · no reported holes · run :RattleGoals!') end
+  if #list == 0 then return vim.notify('Sidefang · no reported holes · run :RattleGoals!') end
   local issue = choose(panel, list, direction)
   if not issue or not issue.excerpt or not issue.uri:match('^file:') then return refresh() end
   local buf = vim.uri_to_bufnr(issue.uri)

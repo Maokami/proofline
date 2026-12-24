@@ -1,6 +1,6 @@
 local api = vim.api
 local M = {}
-local focus = require('proofline.focus')
+local focus = require('sidefang.focus')
 
 local function token()
   local text = api.nvim_get_current_line()
@@ -22,7 +22,7 @@ local function context(panel)
   if not result or not result.origin then return end
   local origin = result.origin
   if not focus.current(panel, result) then
-    vim.notify('Proofline · source changed, refresh goals')
+    vim.notify('Sidefang · source changed, refresh goals')
     return
   end
   return origin
@@ -42,9 +42,9 @@ local function explore(panel, action, query)
   local origin = context(panel)
   if not origin then return end
   local result, goal = panel.result, panel.goals[panel.selected]
-  if not goal then return vim.notify('Proofline · expand a goal first') end
-  if action == 'references' and not goal.proof then return vim.notify('Proofline · no unique answer') end
-  if goal.missingSource then return vim.notify('Proofline · no source reported for this goal') end
+  if not goal then return vim.notify('Sidefang · expand a goal first') end
+  if action == 'references' and not goal.proof then return vim.notify('Sidefang · no unique answer') end
+  if goal.missingSource then return vim.notify('Sidefang · no source reported for this goal') end
   local params = vim.tbl_extend('force', origin.params, {
     revision = result.revision, action = action, query = query, name = goal.name, claim = goal.claim,
     observation = goal.observation,
@@ -68,7 +68,7 @@ local function explore(panel, action, query)
     end)
   end
   if not origin.client:request('proofline/explore', params, receive, origin.buf) then
-    vim.notify('Proofline · could not request ' .. prompts[action])
+    vim.notify('Sidefang · could not request ' .. prompts[action])
   end
 end
 
@@ -115,7 +115,7 @@ local function timeline(panel)
         return
       end
     end
-    if panel.pinned then return vim.notify('Proofline · resume before changing lines') end
+    if panel.pinned then return vim.notify('Sidefang · resume before changing lines') end
     api.nvim_set_current_win(panel.source)
     if result.answer then
       if row.proof then return vim.lsp.util.show_document(row.proof, panel.encoding, { focus = true }) end
@@ -124,14 +124,14 @@ local function timeline(panel)
         return vim.lsp.util.show_document({ uri = row.source.uri, range = { start = pos, ['end'] = pos } },
           panel.encoding, { focus = true })
       end
-      return vim.notify('Proofline · no unique position for this goal')
+      return vim.notify('Sidefang · no unique position for this goal')
     end
-    if row.line == 0 or not row.source then return vim.notify('Proofline · no source line reported') end
+    if row.line == 0 or not row.source then return vim.notify('Sidefang · no source line reported') end
     local pos = row.source.anchor or row.source.range.start
     local line = api.nvim_buf_get_lines(result.origin.buf, pos.line, pos.line + 1, true)[1]
     api.nvim_win_set_cursor(panel.source, { pos.line + 1, vim.str_byteindex(line, panel.encoding, pos.character, true) })
     panel.target = row.observation
-    api.nvim_exec_autocmds('CursorMoved', { group = 'ProoflineInfo', buffer = result.origin.buf })
+    api.nvim_exec_autocmds('CursorMoved', { group = 'SidefangInfo', buffer = result.origin.buf })
   end)
 end
 
