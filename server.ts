@@ -535,9 +535,9 @@ connection.onRequest(
         if (!p.observation || !key || current.keys.indexOf(key) !== current.keys.lastIndexOf(key) ||
             checkedProject?.detached || path.relative(root, URI.parse(owner.file.doc.uri).fsPath) !== p.observation.file)
           return { note: 'Needs one owner in an attached crate' };
-        const doc = owner.file.doc;
+        const byte = (offset: number) => Buffer.byteLength(owner.file.text.slice(0, offset));
         const report = await trials.origin(root, current.files, p.observation,
-          doc.positionAt(owner.fn.at).line, doc.positionAt(owner.fn.until).line).catch(() => undefined);
+          byte(owner.fn.body), byte(owner.fn.until + 1)).catch(() => undefined);
         if (opened.get(file.doc.uri) !== file || graph(file, true) !== current ||
             revision !== p.revision || !bench.observations.matches(revision, key, p.name, p.observation))
           return { status: 'Sources changed, refresh goals' };

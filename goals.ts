@@ -350,9 +350,9 @@ export class ProofGoals {
     });
   }
 
-  origin(root: string, files: Source[], goal: Observation, first: number, last: number) {
+  origin(root: string, files: Source[], goal: Observation, bodyStart: number, bodyEnd: number) {
     return this.inspect(root, files, (toolchain, dir, args, data, signal) =>
-      observeOrigin(toolchain, dir, { root, args, data, goal, first, last }, signal));
+      observeOrigin(toolchain, dir, { root, args, data, goal, bodyStart, bodyEnd }, signal));
   }
 
   async verify(root: string, files: Source[], file: string, candidate?: Candidate) {

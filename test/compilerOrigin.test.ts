@@ -11,7 +11,7 @@ const goal = {
   schema: 'proofline.goal-link.v1', crate: 'app', owner: 'sum', mode: 'generated',
   revision: 1, file, name: 'overflow_add-x', line: 3, occurrence: 1,
 } as const;
-const request = { root: '/crate', data: files, args: ['app', 'vec'], goal, first: 0, last: 3 };
+const request = { root: '/crate', data: files, args: ['app', 'vec'], goal, bodyStart: 9, bodyEnd: Buffer.byteLength(text) };
 const ref = { entry: 8, binder: 9, type: 3, name: 'x', display: 'ℕ' };
 const selected = {
   item: '4295011047', point: 12, name: goal.name, owner: goal.owner, route: 'generator-default',
@@ -20,7 +20,7 @@ const selected = {
   site: { raw: [1, start, 6], placed: [1, start, 6] },
 };
 const report = {
-  schema: 'sidefang.origins.v1', pin, scope: 'ordinary', selection: 'trial-no-callees',
+  schema: 'sidefang.origins.v2', pin, scope: 'selected', coverage: 'observed', selection: 'trial-no-callees',
   host: 'linux/amd64', avx512: false, compiler: 'a'.repeat(64), inputs: '1'.repeat(64),
   snapshot: fingerprint(files), stream: 'b'.repeat(64), files: { 1: '/input/app/' + file },
   args: ['app', 'sum', 'generated', 'vec'], goal: selected,
@@ -43,12 +43,13 @@ test('preserve point, binder identity and order, including duplicate display nam
 });
 
 test('refuse mismatched controls, snapshots, owners, modes and malformed contexts', () => {
-  for (const bad of [{ schema: 'old' }, { pin: 'old' }, { scope: 'manual' }, { compiler: '' },
+  for (const bad of [{ schema: 'old' }, { pin: 'old' }, { scope: 'manual' }, { coverage: 'unobserved' }, { compiler: '' },
     { inputs: null }, { snapshot: report.stream }, { selection: 'theorem' }, { avx512: true },
     { host: 'mac' }, { args: ['app', 'sum', 'remaining', 'vec'] }, { args: report.args.slice(0, -1) }])
     assert.throws(() => read(bad));
   for (const bad of [{ point: -1 }, { item: 3 }, { owner: 'next' }, { name: 'other' },
-    { context: [ref, ref] }, { nodeCount: 0 }, { route: 'verified' }, { site: { raw: [] } }])
+    { context: [ref, ref] }, { nodeCount: 0 }, { nodeCount: 16385 }, { route: 'verified' },
+    { item: '18446744073709551616' }, { item: '04' }, { site: { raw: [] } }])
     assert.throws(() => read({ goal: { ...selected, ...bad } }));
   const changed = new Map(files);
   changed.set('deps/vec/src/lib.rt', 'new');
@@ -59,13 +60,16 @@ test('refuse mismatched controls, snapshots, owners, modes and malformed context
 test('do not manufacture a location from a line, an external file or a partial code point', () => {
   assert.equal(read({ goal: { ...selected, site: null } })!.location, undefined);
   assert.equal(read({ files: { 1: '/input/deps/vec/src/main.rt' } })!.location, undefined);
-  assert.equal(read({}, { ...request, last: 1 })!.location, undefined);
+  assert.equal(read({}, { ...request, bodyEnd: start + 5 })!.location, undefined);
+  assert.equal(read({}, { ...request, bodyStart: start + 1 })!.location, undefined);
   const omega = Buffer.byteLength(text.split('Ω')[0]);
   for (const placed of [[2, start, 1], [1, 1, 1], [1, start, 0], [1, start, 5000],
       [1, omega + 1, 9], [1, omega, 1]]) {
     const site = { ...selected.site, placed };
     assert.equal(read({ goal: { ...selected, site } })!.location, undefined);
   }
+  const endingAtLineStart = { ...selected.site, placed: [1, omega, start - omega - 2] };
+  assert.equal(read({ goal: { ...selected, site: endingAtLineStart } })!.location, undefined);
   const expansion = { ...selected.site, raw: [50, 2, 1] };
   const found = read({ goal: { ...selected, site: expansion } })!;
   assert.ok(found.expansion && found.location);

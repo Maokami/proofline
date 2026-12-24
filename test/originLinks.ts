@@ -22,7 +22,9 @@ for (const fixture of corpus) {
   assert.equal(data.pin, pinned);
   assert.equal(data.owner, fixture.owner);
   assert.equal(data.args[2], 'generated');
-  assert.equal(data.scope, 'ordinary');
+  assert.equal(data.schema, 'sidefang.origins.v2');
+  assert.equal(data.scope, 'selected');
+  assert.equal(data.coverage, 'observed');
   build ??= data.inputs.producer;
   assert.equal(data.inputs.producer, build);
   const root = fixture.program === 'probe' ? path.resolve('test/corpus/operation-links-v1')

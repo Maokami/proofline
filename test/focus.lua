@@ -14,7 +14,8 @@ local function run()
   vim.lsp.get_clients = function(filter)
     return filter.name == 'rattle_lsp' and connected and { client } or {}
   end
-  local loc = { uri = vim.uri_from_bufnr(buf), range = { start = { line = 0, character = 0 } } }
+  local loc = { uri = vim.uri_from_bufnr(buf), range = {
+    start = { line = 0, character = 0 }, ['end'] = { line = 0, character = 4 } } }
   local timeline = { { line = 0, name = 'unplaced' }, { line = 1, name = 'x' }, { line = 1, name = 'y' } }
   assert(focus.ordinal({ timeline = timeline }, timeline[1]) == '')
   assert(focus.ordinal({ timeline = timeline }, timeline[3]) == '  ·  2 / 2')
@@ -152,7 +153,16 @@ local function run()
   on('Statement span')
   assert(p.links[api.nvim_win_get_cursor(p.win)[1]].uri == loc.uri and checked == 0)
   press('O')
-  origins[3](nil, { note = 'Unsupported producer' })
+  local block = vim.deepcopy(origin)
+  block.location.range['end'] = { line = 4, character = 0 }
+  origins[3](nil, { report = block })
+  assert(has('Enclosing span · main.rt:1–4'))
+  press('O')
+  block.expansion = true
+  origins[4](nil, { report = block })
+  assert(has('Expansion site · main.rt:1–4'))
+  press('O')
+  origins[5](nil, { note = 'Unsupported producer' })
   assert(has('Unsupported producer') and not has('item 1025') and has('ctx.requires'))
   press('D')
   press('E')

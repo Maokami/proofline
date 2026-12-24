@@ -211,14 +211,17 @@ local function origin(trace, add)
   add(('  %s · %s trial · no proof verdict'):format(r.compiler:sub(1, 10), r.mode), nil, 'Comment')
   add(('  %s · item %s · point %d'):format(r.owner, r.item, r.point), nil, 'Identifier')
   if r.location then
-    local start = r.location.range.start
-    local kind = r.expansion and 'Expansion site' or 'Statement span'
+    local range = r.location.range
+    local first, last = range.start.line + 1, range['end'].line + 1
+    if range['end'].character == 0 then last = last - 1 end
+    local span = last > first and ('%d–%d'):format(first, last) or tostring(first)
+    local kind = r.expansion and 'Expansion site' or last > first and 'Enclosing span' or 'Statement span'
     local file = vim.fs.basename(vim.uri_to_fname(r.location.uri))
-    add(('  ↗ %s · %s:%d · Enter'):format(kind, file, start.line + 1), r.location, 'Underlined')
+    add(('  ↗ %s · %s:%s · Enter'):format(kind, file, span), r.location, 'Underlined')
   else
     add('  No unique written location', nil, 'Comment')
   end
-  add('  Answer route · ' .. r.route, nil, 'Comment')
+  add('  Answer route · ' .. r.route:gsub('%c', ' '), nil, 'Comment')
   add(('  Claim #%d · %d term nodes'):format(r.root, r.nodes), nil, 'Statement')
   add('  ⊢ ' .. r.claim:gsub('%c', ' '), nil, 'Special')
   if type(r.context) ~= 'table' then

@@ -16,12 +16,14 @@ const text = (s: unknown): s is string => typeof s === 'string' && s.length <= 6
 type Binder = { entry: number; binder: number; name: string; display: string; type: number };
 type Request = {
   root: string; args: string[]; data: Map<string, string>; goal: Observation;
-  first: number; last: number;
+  bodyStart: number; bodyEnd: number;
 };
 
 export function fingerprint(data: Map<string, string>) {
   const h = createHash('sha256');
-  for (const name of [...data.keys()].sort()) h.update(name + '\0' + sha(data.get(name)!) + '\0');
+  // Match the observer's Unicode code point order, including non-BMP file names.
+  const names = [...data.keys()].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+  for (const name of names) h.update(name + '\0' + sha(data.get(name)!) + '\0');
   return h.digest('hex');
 }
 
@@ -36,12 +38,12 @@ export function statementRange(input: string, start: number, length: number) {
 function source(request: Request, file: string | undefined, start: number, length: number) {
   if (file !== '/input/app/' + request.goal.file) return;
   const input = request.data.get('app/' + request.goal.file);
-  if (!input) return;
+  if (!input || start < request.bodyStart || start + length > request.bodyEnd) return;
   const range = statementRange(input, start, length);
   if (!range) return;
   const line = request.goal.line - 1;
-  if (range.start.line < request.first || range.end.line > request.last ||
-      line < range.start.line || line > range.end.line) return;
+  if (line < range.start.line || line > range.end.line ||
+      (line === range.end.line && !range.end.character)) return;
   return { uri: URI.file(path.join(request.root, request.goal.file)).toString(), range };
 }
 
@@ -50,19 +52,19 @@ function source(request: Request, file: string | undefined, start: number, lengt
 export function readOrigin(json: string, request: Request) {
   const { goal, args } = request;
   const report = JSON.parse(json);
-  if (report.schema !== 'sidefang.origins.v1' || report.pin !== pin ||
+  if (report.schema !== 'sidefang.origins.v2' || report.pin !== pin ||
       report.host !== 'linux/amd64' || report.avx512 !== false ||
-      report.snapshot !== fingerprint(request.data) || report.scope !== 'ordinary' ||
+      report.snapshot !== fingerprint(request.data) || report.scope !== 'selected' ||
       !hash(report.compiler) || !hash(report.inputs) || !hash(report.stream) ||
       report.selection !== 'trial-no-callees' || args[0] !== goal.crate ||
       !isDeepStrictEqual(report.args, [goal.crate, goal.owner, goal.mode, ...args.slice(1)]))
     throw Error('Mismatched producer or inputs');
   const g = report.goal;
   if (g === null) return;
-  if (g.owner !== goal.owner || g.name !== goal.name || !integer(g.point) ||
-      !text(g.item) || !/^\d{1,20}$/.test(g.item) || !text(g.display) ||
+  if (report.coverage !== 'observed' || g.owner !== goal.owner || g.name !== goal.name || !integer(g.point) ||
+      !text(g.item) || !/^(0|[1-9]\d{0,19})$/.test(g.item) || BigInt(g.item) >= 2n ** 64n || !text(g.display) ||
       !text(g.route) || !/^(whole|written|unselected|tactic|generator-default|shared:\d+:.+)$/.test(g.route) ||
-      !integer(g.root) || !integer(g.nodeCount) || g.nodeCount < 1 || !integer(g.binder))
+      !integer(g.root) || !integer(g.nodeCount) || g.nodeCount < 1 || g.nodeCount > 16384 || !integer(g.binder))
     throw Error('Invalid origin selection');
   const context: Binder[] | null = g.context;
   if (context !== null && (!Array.isArray(context) || context.length > 1024 ||

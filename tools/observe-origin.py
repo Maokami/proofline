@@ -48,7 +48,8 @@ def observe(work, checker, release, folder, params, field):
         selected["nodeCount"] = len(nodes)
     return {
         "schema": report["schema"], "pin": report["pin"], "scope": report["scope"],
-        "selection": report["selection"], "args": params, "snapshot": snapshot,
+        "selection": report["selection"], "coverage": report["coverage"],
+        "args": params, "snapshot": snapshot,
         "host": before["host"], "avx512": report["avx512"], "compiler": before["producer"],
         "inputs": sha256(json.dumps(before, sort_keys=True).encode()).hexdigest(),
         "stream": sha256(wire).hexdigest(), "files": report["files"], "goal": selected,
