@@ -134,7 +134,7 @@ This adapter needs one root, `src/lib.rt` or `src/main.rt`. The driver can load 
 
 ### Compiler goals
 
-For trusted projects, install the pinned Linux x86-64 toolchain and the [Rattle diagnostic reader](goal-reader/src/main.rt). This uses Docker, curl, zstd and several GB of disk. The installer verifies the [third-party release](https://github.com/mikamika06/rattleup/releases/tag/rattle-3237c1496) against the same SHA-256 as CI.
+For trusted projects, install the pinned Linux x86-64 toolchain and the [Rattle diagnostic reader](goal-reader/src/main.rt). This uses Docker, curl, zstd and several GB of disk. The installer verifies the [preserved Linux distribution](https://github.com/Maokami/proofline/releases/tag/toolchain-3237c1496-r1), the original file manifest and the compiler using the same pins as CI. [ADR 0003](docs/adr/0003-build-inputs.md) explains the packaging and trust boundary.
 
 ```sh
 docker pull --platform linux/amd64 debian:bookworm-slim
