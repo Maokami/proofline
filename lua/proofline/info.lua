@@ -1,6 +1,7 @@
 local api = vim.api
 local panels = {}
 local focus = require('proofline.focus')
+local holes = require('proofline.holes')
 local M = {}
 local ns = api.nvim_create_namespace('ProoflineInfo')
 
@@ -73,14 +74,23 @@ local function draw(panel, rows, diagnostics, native, result)
     if (result.unlocated or 0) > 0 then
       add(('  ! %d without a source line in this function'):format(result.unlocated), nil, 'DiagnosticWarn')
     end
-    for _, issue in ipairs(result.issues or {}) do
+    local chosen, index, count = holes.selected(result)
+    local function showIssue(issue)
       local hole = issue.diagnostic.code == 'hole'
       add(('  ↗ %s:%d  ·  %s'):format(issue.file, issue.range.start.line + 1,
         hole and 'AnTT hole' or 'Compiler diagnostic'), issue, 'DiagnosticError')
+      if chosen and hole and chosen ~= issue then return end
       for _, line in ipairs(vim.split(issue.diagnostic.message, '\n', { plain = true })) do
         local target = line:match('^this hole needs `(.*)`$')
         add(target and ('  ⊢ ' .. target) or ('    ' .. line), issue, target and 'Special' or 'Normal')
       end
+    end
+    if chosen then
+      add(('Hole %d / %d  ·  [h previous  ]h next'):format(index, count), nil, 'Statement')
+      showIssue(chosen)
+    end
+    for _, issue in ipairs(result.issues or {}) do
+      if issue ~= chosen then showIssue(issue) end
     end
     local goals = vim.list_slice(result.goals)
     local preferred = result.preferred or (not step and current and current.label)
@@ -373,6 +383,8 @@ local function open(remaining)
   end)
   require('proofline.explore').attach(panel, map)
   map('v', function() focus.verify(panel) end)
+  map(']h', function() holes.jump(panel, 1) end)
+  map('[h', function() holes.jump(panel, -1) end)
   map('d', function()
     if not panel.result or #panel.goals < 2 then return end
     if panel.base then
@@ -413,6 +425,7 @@ local function open(remaining)
     if panel.stale then return vim.notify('Proofline · stale view, refresh before jumping') end
     local target = panel.links[line]
     if not target or not api.nvim_win_is_valid(panel.source) then return end
+    if target.diagnostic and target.diagnostic.code == 'hole' then return holes.jump(panel, 0) end
     local destination = panel.source
     for _, w in ipairs(api.nvim_tabpage_list_wins(0)) do
       if api.nvim_win_get_config(w).relative == '' and vim.uri_from_bufnr(api.nvim_win_get_buf(w)) == target.uri then
@@ -439,6 +452,9 @@ function M.attach(buf)
       require('proofline.workbench').open()
     end, { force = true })
     api.nvim_buf_create_user_command(buf, 'RattleGoals', function(opts) open(opts.bang) end, { force = true, bang = true })
+    for name, delta in pairs({ RattleNextHole = 1, RattlePrevHole = -1 }) do
+      api.nvim_buf_create_user_command(buf, name, function() holes.jump(M.panel(), delta) end, { force = true })
+    end
   end
   api.nvim_buf_create_user_command(buf, 'RattleFocus', function()
     if not M.panel() then open() end

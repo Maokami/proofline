@@ -27,6 +27,7 @@ jobs:
           nvim --headless -i NONE -u nvim.lua -c 'luafile test/workbench.lua'
           nvim --headless -i NONE -u nvim.lua -c 'luafile test/focus.lua'
           nvim --headless -i NONE -u nvim.lua -c 'luafile test/try.lua'
+          nvim --headless -i NONE -u nvim.lua -c 'luafile test/holes.lua'
       - name: Check out lazy.nvim for the filetype test
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:

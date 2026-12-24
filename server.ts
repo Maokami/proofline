@@ -383,10 +383,12 @@ connection.onRequest(
 
 connection.onRequest(
   'proofline/goals',
-  async (p: TextDocumentPositionParams & { remaining?: boolean; panel?: number }) => {
+  async (p: TextDocumentPositionParams & { remaining?: boolean; panel?: number; revision?: number }) => {
     const file = active(p);
     if (!root || companion) return { status: 'Open a Rattle crate', goals: [] };
     const before = graph(file, true);
+    if (p.revision !== undefined && p.revision !== revision)
+      return { status: 'Sources changed, refresh goals', goals: [] };
     const result = await bench.query(root, before, file, p.position, p.remaining === true,
       Number.isSafeInteger(p.panel) ? p.panel : undefined,
       () => opened.get(file.doc.uri) === file && graph(file, true) === before);
