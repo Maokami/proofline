@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { scan } from '../language';
 import { index } from '../navigation';
+import { proofRefs } from '../proofRefs';
 import { proofChildren, proofSummary, proofTree } from '../proofTree';
 import { proofSearch } from '../proofSearch';
 
@@ -301,6 +302,32 @@ test('summary respects scope, binder spelling, masking and qualified imports', (
   assert.equal([...summary.preview].length, 108);
   assert.ok(summary.preview.endsWith('…'));
   assert.equal(proofSummary(graph, graph.functions[0], 'missing'), undefined);
+});
+
+test('a branch binder only hides its own helper occurrences', () => {
+  for (const pattern of [
+    'HERE (elim x [ inl helper ↦ helper | inr y ↦ y ])',
+    'elim x [ inl helper ↦ helper | inr y ↦ HERE y ]',
+    'elim x [ inl y ↦ HERE y | inr helper ↦ helper ]',
+    '(elim x [ inl helper ↦ helper | inr y ↦ y ]) HERE',
+    '(λ helper. helper) HERE',
+    '(let helper = y in helper) HERE',
+    'elim x [ inl helper ↦ helper | inr y ↦ y ]',
+  ]) {
+    const head = 'helper : Type\nhelper = Type\npub lookup : lookup-needs\nlookup = record { returns = λ k. ';
+    const proof = file('proofs/Lib.antt', head + pattern.replace('HERE', 'helper') + '; }');
+    const graph = index([source, proof]);
+    const owner = graph.functions[0];
+    const expected = pattern.includes('HERE') ? [head.length + pattern.indexOf('HERE')] : [];
+    for (const refs of [
+      proofSummary(graph, owner, 'returns')!.helpers,
+      proofChildren(graph, owner, 'returns').items,
+      proofRefs(graph, owner, 'returns'),
+    ]) {
+      const sites = refs.filter((r) => r.label === 'helper').map((r) => proof.doc.offsetAt(r.range.start));
+      assert.deepEqual(sites, expected, pattern);
+    }
+  }
 });
 
 test('ambiguous helpers expand to declaration locations only', () => {

@@ -2,7 +2,7 @@ import { SymbolKind, type Location } from 'vscode-languageserver/node';
 import type { Source } from './language';
 import type { Graph } from './navigation';
 import { proofField } from './proofRefs';
-import { shadowed } from './proofContext';
+import { localBinding, shadowed } from './proofContext';
 
 type Owner = Graph['functions'][number];
 type Node = Location & { label: string; detail: string; depth: number };
@@ -152,10 +152,8 @@ function dependencies(
     bound: string,
   ): Generator<Edge> {
     const imported = imports(file, activeCrate, strict ? offset : undefined);
-    const shadowedNames = new Set(bound.split(/[\s(){}⦃⦄,]+/));
-    for (const m of body.matchAll(/λ\s*([^.=\n]+)\.|\blet\s+([^\s:=]+)|[\[|]([^\]|↦]*)↦/gu)) {
-      for (const variable of (m[1] || m[2] || m[3]).split(/[\s(),]+/)) shadowedNames.add(variable);
-    }
+    const parameters = new Set(bound.split(/[\s(){}⦃⦄,]+/));
+    const isLocal = localBinding(body);
     const seen = new Set<string>();
     for (const m of body.matchAll(/[^\s(){}⦃⦄⟦⟧.,;:@"]+(?:\.[^\s(){}⦃⦄⟦⟧.,;:@"]+)*/gu)) {
       const label = m[0];
@@ -175,7 +173,7 @@ function dependencies(
         continue;
       }
       const [qualifier, member, ...rest] = label.split('.');
-      if (binder === qualifier || shadowedNames.has(qualifier) || rest.length) continue;
+      if (binder === qualifier || parameters.has(qualifier) || rest.length || isLocal(qualifier, m.index)) continue;
       const imp = imported.names.get(label);
       const path = member ? imported.modules.get(qualifier) : imp?.path;
       if ((member || imp) && !path) continue;
