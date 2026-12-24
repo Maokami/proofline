@@ -53,6 +53,32 @@ function M.run(buf, opts)
       vim.notify('Proofline · could not request a candidate check')
     end
   end
+  if opts.suggest then
+    if active[buf] then return vim.notify('Proofline · a candidate is already being checked') end
+    local request = { client_id = client.id }
+    active[buf] = request
+    local sent = client:request('proofline/suggestions', params, function(err, reply)
+      if active[buf] ~= request then return end
+      active[buf] = nil
+      if not current() then return end
+      if err or not reply or not reply.items or #reply.items == 0 then
+        return vim.notify('Proofline · ' .. (err and err.message or reply and reply.status or 'No local candidates'))
+      end
+      params.revision = reply.revision
+      vim.ui.select(reply.items, {
+        prompt = 'AnTT · source candidates · unchecked',
+        format_item = function(item) return item.application .. '  ·  ' .. item.detail end,
+      }, function(item)
+        if not item or not current() then return end
+        vim.ui.input({ prompt = 'Edit and preview AnTT term: ', default = item.application }, check)
+      end)
+    end)
+    if not sent and active[buf] == request then
+      active[buf] = nil
+      vim.notify('Proofline · could not request local candidates')
+    end
+    return
+  end
   if opts.args ~= '' then return check(opts.args) end
   local prompt = opts.bang and 'Check and apply AnTT term: ' or 'Preview AnTT term: '
   vim.ui.input({ prompt = prompt }, check)

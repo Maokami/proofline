@@ -61,6 +61,31 @@ local function check()
     assert(#diagnostics() == 2)
     assert(#api.nvim_buf_get_extmarks(buf, api.nvim_create_namespace('proofline.theorem'), 0, -1, {}) == 0)
   end
+  local select, input = vim.ui.select, vim.ui.input
+  local offered, suggested
+  vim.ui.select = function(items, opts, choose)
+    assert(opts.prompt:find('unchecked') and items[1].application == 'known')
+    for _, item in ipairs(items) do
+      if item.application == 'with_this_child _' then
+        offered = opts.format_item(item)
+        choose(item)
+        return
+      end
+    end
+    error(vim.inspect(items))
+  end
+  vim.ui.input = function(opts, done)
+    suggested = opts.default
+    done('known.requires')
+  end
+  assert(vim.fn.maparg(leader .. 'L', 'n'):find('RattleSuggest'))
+  api.nvim_feedkeys(vim.keycode(leader .. 'L'), 'x', false)
+  assert(vim.wait(6000, function() return suggested ~= nil end), contents())
+  assert(suggested == 'with_this_child _' and offered:find('Source line') and offered:find('impl%-Node%-sum'))
+  assert(vim.wait(310000, function() return preview ~= nil end), contents())
+  assert(preview:find('Diagnostic at candidate · proofs/Nodes.antt:70', 1, true), preview)
+  assert(vim.deep_equal(edits, api.nvim_buf_get_lines(buf, 69, 71, true)))
+  vim.ui.select, vim.ui.input = select, input
   candidate('known.requires', 'Diagnostic at candidate · proofs/Nodes.antt:70')
   candidate(term, 'Only other holes reported · proofs/Nodes.antt:71')
   candidate('?inner', 'Candidate inconclusive')

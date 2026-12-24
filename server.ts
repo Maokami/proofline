@@ -20,6 +20,7 @@ import { scan, complete, docs } from './language';
 
 import { compareTerms } from './engine/host';
 import { Workbench } from './workbench';
+import { answerScope, answerCompletions, answerLemmas } from './answerScope';
 import { proofChildren, proofSummary, proofTree } from './proofTree';
 import { proofRefs } from './proofRefs';
 import { proofSearch, termDefinitions } from './proofSearch';
@@ -367,15 +368,34 @@ function reportedHole(file: Source, position: Position) {
   return /^\?[\p{L}\p{M}\p{N}_'?-]*$/u.test(doc.getText(range)) ? range : undefined;
 }
 
+connection.onRequest('proofline/suggestions', (p: TextDocumentPositionParams) => {
+  const file = active(p);
+  if (!root || companion || file.rt) return { status: 'Open a Rattle proof answer' };
+  const current = graph(file, true);
+  const hole = reportedHole(file, p.position);
+  if (!hole) return { status: 'Run :RattleGoals! and place the cursor on a reported hole' };
+  const at = file.doc.offsetAt(hole.start);
+  const scope = answerScope(current, file, at);
+  if (!scope) return { status: 'No unambiguous written scope for this hole' };
+  const locals = scope.locals.map(({ name, kind, type }) => ({
+    application: name, detail: 'Local ' + kind + (type ? ' · ' + type : ''),
+  }));
+  const helpers = answerLemmas(current, file, at).map(({ application, type, range }) => ({
+    application, detail: 'Source line ' + (range.start.line + 1) + ' · ' + type,
+  }));
+  return { revision, items: [...locals, ...helpers] };
+});
+
 connection.onRequest(
   'proofline/try',
-  async (p: TextDocumentPositionParams & { term: string }) => {
+  async (p: TextDocumentPositionParams & { term: string; revision?: number }) => {
     const file = active(p);
     const { doc } = file;
     if (!root || companion || file.rt) return { status: 'Open an AnTT proof in a Rattle crate' };
     if (!p.term.trim() || p.term.length > 8192 || /[\r\n\0]/.test(p.term))
       return { status: 'Enter one proof expression on a single line' };
     const before = graph(file, true);
+    if (p.revision !== undefined && p.revision !== revision) return { status: 'Sources changed, refresh holes' };
     const range = reportedHole(file, p.position);
     if (!range) return { status: 'Run :RattleGoals! and place the cursor on a reported hole' };
     const proof = path.relative(root, URI.parse(doc.uri).fsPath);
@@ -519,7 +539,13 @@ connection.onCompletion(async (p) => {
   const file = active(p);
   const fields = await projections(file, p.position);
   if (fields) return fields;
-  return complete(file, file.doc.offsetAt(p.position), symbols(file));
+  const at = file.doc.offsetAt(p.position);
+  const local = !companion && !file.rt ? answerCompletions(graph(file), file, at) : [];
+  const generic = complete(file, at, symbols(file));
+  if (!local.length) return generic;
+  const used = new Set(local.map((item) => item.label));
+  return [...local, ...generic.filter((item) => !used.has(item.label))
+    .map((item) => ({ ...item, sortText: '1' + item.label }))];
 });
 function typedCall(file: Source, token: Token) {
   if (!file.rt || !crate || !root || file.inProof(token.at)) return;
@@ -580,6 +606,15 @@ connection.onHover(async (p) => {
       contents: { kind: 'plaintext', value: 'Rattle generated assumption · ' + field.label + ' : ' + field.detail },
       range: t.range,
     } : null;
+  }
+  if (!companion && !file.rt) {
+    const scope = answerScope(graph(file), file, file.doc.offsetAt(t.range.end));
+    const binding = scope?.locals.find((local) => local.name === t.name);
+    if (binding) return {
+      contents: { kind: 'plaintext', value: 'AnTT source · local ' + binding.kind + ' · ' + binding.name +
+        (binding.type ? ' : ' + binding.type : '') },
+      range: t.range,
+    };
   }
   const call = typedCall(file, t);
   if (call)
