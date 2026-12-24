@@ -36,6 +36,8 @@ for (const option of ['DRIVER', 'STDLIB', 'WORKSPACE', 'TOOLCHAIN', 'LINUX_BINAR
   if (value !== undefined) process.env['PROOFLINE_' + option] = value;
 }
 
+// Custom methods return different records for success, stale input and failure.
+type ProofReply = Record<string, unknown>;
 const connection = createConnection(process.stdin, process.stdout);
 const trials = new ProofGoals();
 const documents = new TextDocuments(TextDocument);
@@ -367,7 +369,7 @@ connection.onRequest('proofline/scope', (p: TextDocumentPositionParams) => {
   };
 });
 
-connection.onRequest('proofline/verify', async (p: { textDocument: TextDocumentIdentifier; revision?: number }) => {
+connection.onRequest<ProofReply, never>('proofline/verify', async (p: { textDocument: TextDocumentIdentifier; revision?: number }) => {
   const file = active(p);
   if (!root || companion || !file.rt) return { verified: false, status: 'Open a Rattle crate' };
   const name = path.relative(root, URI.parse(file.doc.uri).fsPath);
@@ -403,7 +405,7 @@ function reportedHole(file: Source, position: Position) {
   return isHole(line, start.character, end.character) ? range : undefined;
 }
 
-connection.onRequest('proofline/suggestions', (p: TextDocumentPositionParams) => {
+connection.onRequest<ProofReply, never>('proofline/suggestions', (p: TextDocumentPositionParams) => {
   const file = active(p);
   if (!root || companion || file.rt) return { status: 'Open a Rattle proof answer' };
   const current = graph(file, true);
@@ -421,7 +423,7 @@ connection.onRequest('proofline/suggestions', (p: TextDocumentPositionParams) =>
   return { revision, items: [...locals, ...helpers] };
 });
 
-connection.onRequest(
+connection.onRequest<ProofReply, never>(
   'proofline/try',
   async (p: TextDocumentPositionParams & { term: string; revision?: number }) => {
     const file = active(p);
@@ -449,7 +451,7 @@ connection.onRequest(
   },
 );
 
-connection.onRequest(
+connection.onRequest<ProofReply, never>(
   'proofline/goals',
   async (p: TextDocumentPositionParams & { remaining?: boolean; panel?: number; revision?: number }) => {
     const file = active(p);
@@ -474,7 +476,7 @@ connection.onRequest(
   },
 );
 
-connection.onRequest('proofline/revisit', (p: TextDocumentPositionParams) => {
+connection.onRequest<ProofReply, never>('proofline/revisit', (p: TextDocumentPositionParams) => {
   if (!root || companion) return { status: 'Open a Rattle crate' };
   const file = active(p);
   const current = graph(file, true);
@@ -484,7 +486,7 @@ connection.onRequest('proofline/revisit', (p: TextDocumentPositionParams) => {
   return { revision, ...paths };
 });
 
-connection.onRequest('proofline/pair', async (p: TextDocumentPositionParams) => {
+connection.onRequest<ProofReply, never>('proofline/pair', async (p: TextDocumentPositionParams) => {
   const file = active(p);
   if (!root || companion) return { status: 'Open a Rattle crate' };
   const before = graph(file, true);
@@ -501,7 +503,7 @@ connection.onRequest('proofline/compare', (p: { base: Terms; selected: Terms }) 
   given: compareTerms(p.base.given, p.selected.given, p.base.owner, p.selected.owner),
 }));
 
-connection.onRequest(
+connection.onRequest<ProofReply, never>(
   'proofline/explore',
   async (p: TextDocumentPositionParams & {
     revision: number;

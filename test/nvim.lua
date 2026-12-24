@@ -45,11 +45,12 @@ local function check()
       client = vim.lsp.get_clients({ bufnr = b, name = name })[1]
       return client and client.initialized
     end), 'missing client ' .. name)
-    return function(method, line, col)
+    return function(method, line, col, extra)
       local params = { textDocument = { uri = vim.uri_from_bufnr(b) },
         position = { line = line or 0, character = col or 0 },
         context = { includeDeclaration = true }, options = { tabSize = 2, insertSpaces = true } }
-      local response, err = client:request_sync('textDocument/' .. method, params, 15000, b)
+      local route = method:find('/', 1, true) and method or 'textDocument/' .. method
+      local response, err = client:request_sync(route, vim.tbl_extend('force', params, extra or {}), 15000, b)
       assert(response, err)
       assert(not response.err, vim.inspect(response.err))
       return response.result
@@ -140,6 +141,9 @@ local function check()
   assert(vim.bo.filetype == 'rattle')
   shortcuts()
   assert(rt('documentSymbol')[1].name == 'id')
+  local stale = rt('proofline/verify', 0, 7, { revision = -1 })
+  assert(stale.stale and stale.verified == false, vim.inspect(stale))
+  assert(rt('proofline/suggestions').status == 'Open a Rattle proof answer')
   assert(vim.uri_to_fname(rt('definition', 1, 30)[1].uri) == vim.uv.fs_realpath(spec))
   assert(rt('hover', 1, 30).contents.value:find('ℕ'))
   assert(has(rt('completion', 1, 29), 'same'))
@@ -178,6 +182,7 @@ local function check()
   assert(vim.wait(3000, function() return rt('definition', 1, 30)[1].range.start.line == 1 end))
   vim.api.nvim_buf_set_lines(rb, 2, 3, false, { '{ x ' })
   diagnostic(rb, true)
+  assert(type(vim.diagnostic.get(rb)[1].message) == 'string')
   vim.api.nvim_buf_set_lines(rb, 2, 3, false, { '{ x }' })
   diagnostic(rb, false)
   write('labels/BUILD.bazel', {})
