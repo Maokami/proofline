@@ -26,6 +26,7 @@ import { proofChildren, proofSummary, proofTree } from './proofTree';
 import { fieldAt, proofRefs } from './proofRefs';
 import { proofSearch, termDefinitions } from './proofSearch';
 import { ProofGoals } from './goals';
+import { toolchainIdentity } from './trialSession';
 import { isHole } from './trialIssues';
 
 const connection = createConnection(process.stdin, process.stdout);
@@ -200,12 +201,20 @@ function word(file: Source, position: Position) {
 let revision = 0;
 let cached: navigation.Graph | undefined;
 let checkedProject: ReturnType<typeof project> | undefined;
+let checkedToolchain: string | undefined;
 function graph(file: Source, strict = false) {
   const all = [...files(file, strict)].sort((a, b) => a.doc.uri.localeCompare(b.doc.uri));
-  // A saved BUILD or dependency can change the meaning of a path through the
-  // proof tree without changing any of the open crate's source files.
+  // Strict queries also observe changes outside the open buffers, including
+  // BUILD, dependencies and the compiler inputs used by the trial cache.
   let target = checkedProject;
+  let installation = checkedToolchain;
   if (strict && root && !companion) {
+    const toolchain = process.env.PROOFLINE_TOOLCHAIN;
+    try {
+      installation = toolchain && path.isAbsolute(toolchain) ? toolchainIdentity(toolchain) : undefined;
+    } catch {
+      installation = undefined;
+    }
     try {
       target = project(root, snapshot(root, all));
     } catch {
@@ -213,7 +222,7 @@ function graph(file: Source, strict = false) {
     }
   }
   const prior = cached;
-  const sameTarget = isDeepStrictEqual(checkedProject, target);
+  const sameTarget = installation === checkedToolchain && isDeepStrictEqual(checkedProject, target);
   const sameFiles = prior && sameTarget && prior.files.length === all.length;
   if (sameFiles && all.every((f, i) => prior.files[i] === f)) return prior;
 
@@ -225,8 +234,12 @@ function graph(file: Source, strict = false) {
       opened.get(f.doc.uri) === f && old.doc.getText() === f.doc.getText());
   });
   checkedProject = target;
+  checkedToolchain = installation;
   cached = navigation.index(all);
-  if (!sameInputs) revision++;
+  if (!sameInputs) {
+    revision++;
+    if (proofRevision !== undefined || checked.size || crate) clearChecks();
+  }
   return cached;
 }
 
@@ -587,7 +600,8 @@ function typedCall(file: Source, token: Token) {
   const name = path.relative(root, URI.parse(file.doc.uri).fsPath);
   if (!crate.input.has(name)) return;
   try {
-    if (graph(file, true) !== crate.graph || !sameProject(crate.target, driverProject(root, crate.input))) return;
+    const current = graph(file, true);
+    if (!crate || current !== crate.graph || !sameProject(crate.target, driverProject(root, crate.input))) return;
   } catch {
     return;
   }
