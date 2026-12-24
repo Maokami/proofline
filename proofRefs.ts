@@ -63,6 +63,7 @@ function fields(answer: Owner['answers'][number]) {
       const offset = from + head[0].length;
       const body = file.text.slice(offset, i);
       const loc = { uri: file.doc.uri, range: file.range(start, name.length) };
+      const params = parameters(body, offset);
       matches.push({
         file,
         offset,
@@ -71,7 +72,8 @@ function fields(answer: Owner['answers'][number]) {
         loc,
         start,
         end: i,
-        ...parameters(body, offset),
+        ...params,
+        bound: (eq[2] + ' ' + params.bound).trim(),
       });
     }
     from = i + 1;

@@ -6,7 +6,14 @@ import { shadowed } from './proofContext';
 
 type Owner = Graph['functions'][number];
 type Node = Location & { label: string; detail: string; depth: number };
-type Declaration = { file: Source; start: number; end: number; loc: Location; name: string };
+type Declaration = {
+  file: Source;
+  start: number;
+  end?: number;
+  loc: Location;
+  name: string;
+  exported: boolean;
+};
 
 function definitions(graph: Graph) {
   const table = new Map<string, Declaration[]>();
@@ -17,13 +24,14 @@ function definitions(graph: Graph) {
       const next = file.symbols[i + 1];
       const end = next
         ? file.doc.offsetAt({ line: next.selectionRange.start.line, character: 0 })
-        : file.text.length;
+        : undefined;
       const decl = {
         file,
         start: file.doc.offsetAt(symbol.selectionRange.start),
         end,
         loc: { uri: file.doc.uri, range: symbol.selectionRange },
         name: symbol.name,
+        exported: /^(?:(?:instance|abbrev|unfoldable)\s+)*pub\s+/.test(symbol.detail),
       };
       const entries = table.get(symbol.name) ?? [];
       entries.push(decl);
@@ -33,7 +41,8 @@ function definitions(graph: Graph) {
   return table;
 }
 
-function imports(file: Source, activeCrate?: string) {
+function imports(file: Source, activeCrate?: string, before?: number) {
+  const text = file.text.slice(0, before);
   const names = new Map<string, { name: string; path?: string }>();
   const modules = new Map<string, string | undefined>();
   function localPath(module: string) {
@@ -49,7 +58,7 @@ function imports(file: Source, activeCrate?: string) {
       '.antt'
     );
   }
-  for (const match of file.text.matchAll(
+  for (const match of text.matchAll(
     /^[ \t]*(?:pub\s+)?from\s+(\S+)\s+use\s+([^,\n]+(?:,[ \t]*(?:\r?\n[ \t]+)?[^,\n]+)*)/gm,
   )) {
     const path = localPath(match[1]);
@@ -59,19 +68,17 @@ function imports(file: Source, activeCrate?: string) {
         names.set(alias || name, { name, path: names.has(alias || name) ? undefined : path });
     }
   }
-  for (const match of file.text.matchAll(
-    /^[ \t]*(?:pub\s+)?use\s+(\S+)(?:[ \t]+as[ \t]+(\S+))?/gm,
-  )) {
+  for (const match of text.matchAll(/^[ \t]*(?:pub\s+)?use\s+(\S+)(?:[ \t]+as[ \t]+(\S+))?/gm)) {
     const alias = match[2] ?? match[1].split('.').at(-1)!;
     modules.set(alias, modules.has(alias) ? undefined : localPath(match[1]));
   }
-  if (!modules.has('specs')) modules.set('specs', '/specs/Lib.antt');
+  if (before === undefined && !modules.has('specs')) modules.set('specs', '/specs/Lib.antt');
   return { names, modules };
 }
 
 function* clauses(decl: Declaration) {
   const body = decl.file.text.indexOf('\n', decl.start);
-  if (body < 0 || body >= decl.end) return;
+  if (body < 0 || (decl.end !== undefined && body >= decl.end)) return;
   const text = decl.file.text.slice(body, decl.end);
   const escaped = decl.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const equations = [
@@ -112,51 +119,59 @@ function projection(owner: Owner, label: string) {
   return [];
 }
 
-// This is a bounded graph of occurrences and candidate declarations in the source.
-export function proofTree(graph: Graph, owner: Owner, name: string, activeCrate?: string): Node[] {
-  const field = proofField(owner, name);
-  if (!field) return [];
-  const root: Node = { label: name, detail: 'Proof field · ' + owner.path, depth: 0, ...field.loc };
-  const result = [root];
+type Ref = Location & { label: string; detail: string; declaration?: Location };
+type Target = { ref: Ref; decl?: Declaration };
+type Edge = { use: Ref; projection: boolean; targets: Target[] };
+type Field = NonNullable<ReturnType<typeof proofField>>;
+
+export type Child = Ref & { path: number[]; depth: number; expandable: boolean };
+export type ProofSummary = {
+  proof: Location;
+  preview: string;
+  projections: Ref[];
+  helpers: Ref[];
+  truncated: boolean;
+};
+
+// Index signatures once per request. Only read a helper body when visiting its edge.
+function dependencies(
+  graph: Graph,
+  owner: Owner,
+  field: Field,
+  activeCrate?: string,
+  strict = true,
+) {
   const table = definitions(graph);
   const ownerKey = graph.keys[graph.functions.indexOf(owner)];
-  const paths = new Map<Source, ReturnType<typeof imports>>();
-  const active = new Set<Declaration>();
-  const expanded = new Set<Declaration>();
-  const limit = 200;
-  function visit(
+
+  function* occurrences(
     file: Source,
     offset: number,
     body: string,
-    depth: number,
     binder: string | undefined,
-    bound = '',
-  ) {
-    if (!paths.has(file)) paths.set(file, imports(file, activeCrate));
-    const imported = paths.get(file)!;
+    bound: string,
+  ): Generator<Edge> {
+    const imported = imports(file, activeCrate, strict ? offset : undefined);
     const shadowedNames = new Set(bound.split(/[\s(){}⦃⦄,]+/));
-    for (const m of body.matchAll(/λ\s*([^.=\n]+)\.|\blet\s+([^\s:=]+)/gu)) {
-      for (const variable of (m[1] || m[2]).split(/\s+/)) shadowedNames.add(variable);
+    for (const m of body.matchAll(/λ\s*([^.=\n]+)\.|\blet\s+([^\s:=]+)|[\[|]([^\]|↦]*)↦/gu)) {
+      for (const variable of (m[1] || m[2] || m[3]).split(/[\s(),]+/)) shadowedNames.add(variable);
     }
     const seen = new Set<string>();
     for (const m of body.matchAll(/[^\s(){}⦃⦄⟦⟧.,;:@"]+(?:\.[^\s(){}⦃⦄⟦⟧.,;:@"]+)*/gu)) {
-      if (result.length >= limit) return;
       const label = m[0];
       if (seen.has(label) || /^\s*=($|\s)/.test(body.slice(m.index + label.length))) continue;
-      if (binder && label.startsWith(binder + '.') && shadowed(body.slice(0, m.index), binder))
-        continue;
-      seen.add(label);
-      const use = { uri: file.doc.uri, range: file.range(offset + m.index, label.length) };
+      const use = { label, uri: file.doc.uri, range: file.range(offset + m.index, label.length) };
       if (binder && binder !== '_' && label.startsWith(binder + '.')) {
-        result.push({ label, detail: 'Explicit source projection', depth, ...use });
+        if (shadowed(body.slice(0, m.index), binder)) continue;
+        seen.add(label);
         const targets = projection(owner, label);
-        for (const target of targets.slice(0, limit - result.length)) {
-          result.push({
-            ...target,
-            depth: depth + 1,
-            detail: targets.length > 1 ? 'Ambiguous · ' + target.detail : target.detail,
-          });
-        }
+        yield {
+          use: { ...use, detail: 'Explicit source projection' },
+          projection: true,
+          targets: targets.map((ref) => ({
+            ref: targets.length > 1 ? { ...ref, detail: 'Ambiguous · ' + ref.detail } : ref,
+          })),
+        };
         continue;
       }
       const [qualifier, member, ...rest] = label.split('.');
@@ -164,66 +179,207 @@ export function proofTree(graph: Graph, owner: Owner, name: string, activeCrate?
       const imp = imported.names.get(label);
       const path = member ? imported.modules.get(qualifier) : imp?.path;
       if ((member || imp) && !path) continue;
+      if (strict && path && table.get(qualifier)?.some((d) => d.file === file && d.start < offset))
+        continue;
       const named = table.get(imp?.name ?? member ?? label);
       if (!named) continue;
-      const local = named.filter((d) => d.file === file);
+      const local = named.filter((d) => d.file === file && (!strict || d.start < offset));
       const choices = path
-        ? named.filter((d) => d.file.doc.uri.endsWith(path))
-        : local.length
+        ? named.filter((d) => d.file.doc.uri.endsWith(path) && (!strict || d.exported))
+        : local.length || strict
           ? local
           : named;
       if (!choices.length) continue;
-      const ambiguous = choices.length > 1;
-      result.push({
-        label,
-        detail: ambiguous ? 'Ambiguous source reference' : 'Source occurrence',
-        depth,
-        ...use,
-      });
-      for (const decl of choices) {
-        if (result.length >= limit) return;
-        const stop = ambiguous
+      seen.add(label);
+      const detail =
+        choices.length > 1
           ? 'Ambiguous declaration'
-          : active.has(decl)
-            ? 'Cycle'
-            : expanded.has(decl)
-              ? 'Already shown'
-              : depth >= 15
-                ? 'Depth limit'
-                : '';
-        const detail =
-          stop || (path ? 'Imported declaration candidate' : 'Possible helper by name');
-        result.push({ label: decl.name, detail, depth: depth + 1, ...decl.loc });
-        if (stop) continue;
+          : path
+            ? 'Imported declaration candidate'
+            : 'Possible helper by name';
+      yield {
+        use: {
+          ...use,
+          detail: choices.length > 1 ? 'Ambiguous source reference' : 'Source occurrence',
+        },
+        projection: false,
+        targets: choices.map((decl) => ({ decl, ref: { label: decl.name, detail, ...decl.loc } })),
+      };
+    }
+  }
+
+  return function* direct(decl?: Declaration): Generator<Edge> {
+    if (!decl) {
+      yield* occurrences(
+        field.file,
+        field.expression,
+        field.file.text.slice(field.expression, field.end),
+        field.binder,
+        field.bound,
+      );
+      return;
+    }
+    const signature = decl.file.text.slice(decl.start, decl.end).split('\n')[0];
+    const argument = signature.match(/\(\s*([^\s:()]+)\s*:\s*([^\s(){}]+)/);
+    const context =
+      ownerKey && argument?.[2].startsWith(ownerKey + '-at-') ? argument[1] : undefined;
+    const seen = new Set<string>();
+    for (const next of clauses(decl)) {
+      const first = next.bound.trim().split(/\s+/)[0];
+      const binder = context && first === context ? first : undefined;
+      for (const edge of occurrences(next.file, next.offset, next.body, binder, next.bound)) {
+        if (!seen.has(edge.use.label)) yield edge;
+        seen.add(edge.use.label);
+      }
+    }
+  };
+}
+
+function reference(edge: Edge): Ref {
+  if (edge.targets.length !== 1) return edge.use;
+  const { uri, range, detail } = edge.targets[0].ref;
+  return {
+    ...edge.use,
+    detail: edge.projection ? edge.use.detail : detail,
+    declaration: { uri, range },
+  };
+}
+
+const width = 80;
+const depthLimit = 8;
+
+export function proofSummary(
+  graph: Graph,
+  owner: Owner,
+  name: string,
+  activeCrate?: string,
+): ProofSummary | undefined {
+  const field = proofField(owner, name);
+  if (!field) return;
+  const expression = field.file.text.slice(field.expression, field.end).trim().replace(/\s+/g, ' ');
+  const limit = 108;
+  const chars = [...expression.slice(0, limit * 2)];
+  const preview = chars.length > limit ? chars.slice(0, limit - 1).join('') + '…' : expression;
+  const result: ProofSummary = {
+    proof: field.loc,
+    preview,
+    helpers: [],
+    projections: [],
+    truncated: false,
+  };
+  const direct = dependencies(graph, owner, field, activeCrate);
+  for (const edge of direct()) {
+    if (result.helpers.length + result.projections.length === width) {
+      result.truncated = true;
+      break;
+    }
+    if (edge.projection) result.projections.push(reference(edge));
+    else if (edge.targets.length === 1) result.helpers.push(reference(edge));
+  }
+  return result;
+}
+
+// Paths are zero-based indices in one source snapshot. Resolve only that branch,
+// without keeping request-specific identities or a graph alive between requests.
+export function proofChildren(
+  graph: Graph,
+  owner: Owner,
+  name: string,
+  activeCrate?: string,
+  path: number[] = [],
+): { items: Child[]; truncated: boolean } {
+  const empty = { items: [], truncated: false };
+  if (
+    !Array.isArray(path) ||
+    path.length >= depthLimit ||
+    path.some((i) => !Number.isInteger(i) || i < 0 || i >= width)
+  )
+    return empty;
+  const field = proofField(owner, name);
+  if (!field) return empty;
+  const direct = dependencies(graph, owner, field, activeCrate);
+  const active = new Set<Declaration>();
+  let parent: Declaration | undefined;
+  const depth = path.length + 1;
+  const child = (ref: Ref, i: number, expandable = false): Child => ({
+    ...ref,
+    path: [...path, i],
+    depth,
+    expandable,
+  });
+
+  for (let level = 0; level < path.length; level++) {
+    let index = 0;
+    let selected: Edge | undefined;
+    for (const edge of direct(parent)) {
+      if (index++ === path[level]) {
+        selected = edge;
+        break;
+      }
+    }
+    if (!selected) return empty;
+    const { targets } = selected;
+    if (targets.length > 1 && level === path.length - 1) {
+      return {
+        items: targets.slice(0, width).map(({ ref }, i) => child(ref, i)),
+        truncated: targets.length > width,
+      };
+    }
+    parent = targets.length === 1 ? targets[0].decl : undefined;
+    if (!parent || active.has(parent)) return empty;
+    active.add(parent);
+  }
+
+  const items: Child[] = [];
+  for (const edge of direct(parent)) {
+    if (items.length === width) return { items, truncated: true };
+    const decl = edge.targets.length === 1 && edge.targets[0].decl;
+    const cycle = decl && active.has(decl);
+    const nested = edge.targets.length > 1 || !!decl;
+    const ref = reference(edge);
+    if (cycle) ref.detail = 'Cycle';
+    else if (nested && depth === depthLimit) ref.detail = 'Depth limit';
+    items.push(child(ref, items.length, nested && !cycle && depth < depthLimit));
+  }
+  return { items, truncated: false };
+}
+
+// Retain the flat occurrence/declaration pairs for existing clients.
+export function proofTree(graph: Graph, owner: Owner, name: string, activeCrate?: string): Node[] {
+  const field = proofField(owner, name);
+  if (!field) return [];
+  const root: Node = { label: name, detail: 'Proof field · ' + owner.path, depth: 0, ...field.loc };
+  const result = [root];
+  const direct = dependencies(graph, owner, field, activeCrate, false);
+  const active = new Set<Declaration>();
+  const expanded = new Set<Declaration>();
+  const limit = 200;
+  function visit(depth: number, parent?: Declaration) {
+    for (const { use, targets } of direct(parent)) {
+      if (result.length >= limit) return;
+      result.push({ ...use, depth });
+      for (const { decl, ref } of targets) {
+        if (result.length >= limit) return;
+        const stop =
+          !decl || targets.length > 1
+            ? ref.detail
+            : active.has(decl)
+              ? 'Cycle'
+              : expanded.has(decl)
+                ? 'Already shown'
+                : depth >= 15
+                  ? 'Depth limit'
+                  : '';
+        result.push({ ...ref, detail: stop || ref.detail, depth: depth + 1 });
+        if (stop || !decl) continue;
         active.add(decl);
         expanded.add(decl);
-        const signature = decl.file.text.slice(decl.start, decl.end).split('\n')[0];
-        const argument = signature.match(/\(\s*([^\s:()]+)\s*:\s*([^\s(){}]+)/);
-        const context =
-          ownerKey && argument?.[2].startsWith(ownerKey + '-at-') ? argument[1] : undefined;
-        for (const next of clauses(decl)) {
-          const first = next.bound.trim().split(/\s+/)[0];
-          visit(
-            next.file,
-            next.offset,
-            next.body,
-            depth + 2,
-            context && first === context ? first : undefined,
-            next.bound,
-          );
-        }
+        visit(depth + 2, decl);
         active.delete(decl);
       }
     }
   }
-  visit(
-    field.file,
-    field.expression,
-    field.file.text.slice(field.expression, field.end),
-    1,
-    field.binder,
-    field.bound,
-  );
+  visit(1);
   if (result.length === limit) root.detail += ' · display limit reached';
   return result;
 }

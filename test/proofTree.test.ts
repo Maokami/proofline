@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { scan } from '../language';
 import { index } from '../navigation';
-import { proofTree } from '../proofTree';
+import { proofChildren, proofSummary, proofTree } from '../proofTree';
 import { proofSearch } from '../proofSearch';
 
 function file(name: string, text: string) {
@@ -98,6 +98,42 @@ test('upstream Node::sum links a helper, invariant and contract', { skip: !vec }
   const graph = index(files);
   const owner = graph.functions.find((item) => item.path === 'impl Node::sum')!;
   const tree = proofTree(graph, owner, 'overflow_add-total', 'app');
+  const summary = proofSummary(graph, owner, 'overflow_add-total', 'app')!;
+  assert.equal(
+    summary.preview,
+    'omega only (with_this_child known.at-sum-requires, known.requires, known.sum.ensures.value)',
+  );
+  assert.equal(files[1].doc.getText(summary.proof.range), 'overflow_add-total');
+  assert.deepEqual(
+    summary.helpers.map((r) => r.label),
+    ['with_this_child'],
+  );
+  assert.deepEqual(
+    summary.projections.map((r) => r.label),
+    ['known.at-sum-requires', 'known.requires', 'known.sum.ensures.value'],
+  );
+  for (const ref of [...summary.helpers, ...summary.projections]) {
+    assert.equal(ref.uri, files[1].doc.uri);
+    assert.equal(files[1].doc.getText(ref.range), ref.label);
+  }
+  const root = proofChildren(graph, owner, 'overflow_add-total', 'app').items;
+  assert.deepEqual(
+    root.map((r) => r.path),
+    [[0], [1], [2], [3]],
+  );
+  assert.deepEqual(
+    root.map((r) => r.expandable),
+    [true, false, false, false],
+  );
+  assert.equal(root[2].declaration?.uri, files[0].doc.uri);
+  assert.equal(files[0].doc.getText(root[2].declaration!.range), 'requires');
+  const nested = proofChildren(graph, owner, 'overflow_add-total', 'app', root[0].path).items;
+  assert.equal(
+    nested.find((r) => r.label === 'known.loop-index.invariant')?.declaration?.uri,
+    files[2].doc.uri,
+  );
+  assert.equal(nested.find((r) => r.label === 'sum_from-next')?.declaration?.uri, files[3].doc.uri);
+  assert.ok(nested.every((r, i) => r.depth === 2 && r.path[0] === 0 && r.path[1] === i));
   for (const [name, uri] of [
     ['with_this_child', 'Nodes.antt'],
     ['sum_from-next', 'Trees.antt'],
@@ -193,4 +229,119 @@ test('imports only expand inside the active crate, including qualified aliases',
     assert.equal(resolves(), false, line);
     assert.equal(resolves('other'), true, line);
   }
+});
+
+test('compact dependencies resolve aliases once and read helper bodies only on expansion', () => {
+  const helper = file('proofs/Maps.antt', 'pub walk : Type\nwalk = walk');
+  const graph = index([source, answer, helper]);
+  let reads = 0;
+  const text = helper.text;
+  Object.defineProperty(helper, 'text', {
+    get() {
+      reads++;
+      return text;
+    },
+  });
+  const children = (path: number[]) =>
+    proofChildren(graph, graph.functions[0], 'returns', 'demo', path).items;
+  const summary = proofSummary(graph, graph.functions[0], 'returns', 'demo')!;
+  assert.deepEqual(
+    summary.helpers.map((r) => r.label),
+    ['follow'],
+  );
+  const root = children([]);
+  assert.deepEqual(
+    root.map((r) => r.label),
+    ['follow', 'known.requires.limit'],
+  );
+  assert.equal(answer.doc.getText(root[0].range), 'follow');
+  assert.equal(helper.doc.getText(root[0].declaration!.range), 'walk');
+  assert.equal(reads, 0);
+  const [cycle] = children([0]);
+  assert.ok(reads > 0);
+  assert.equal(cycle.detail, 'Cycle');
+  assert.equal(cycle.expandable, false);
+  for (const path of [[0, 0], [1], [-1], [1.5], [2], [99]]) assert.deepEqual(children(path), []);
+});
+
+test('summary respects scope, binder spelling, masking and qualified imports', () => {
+  const proof = file(
+    'proofs/Lib.antt',
+    [
+      'use Rattle.demo.crate.proofs.Maps as M',
+      'from Rattle.other.crate.proofs.Maps use walk as elsewhere',
+      'outer : Type',
+      'local : Type',
+      'arm : Type',
+      'inner : Type',
+      'pub lookup {𝓁} : (g : _) → lookup-needs {𝓁} g',
+      'lookup outer = record {',
+      '  returns = λ ctx. let local = outer in',
+      '    (λ inner. inner ctx.args) (λ ctx. ctx.wrong)',
+      '    (elim local [ inl arm ↦ arm | inr x ↦ x ])',
+      '    M.walk ctx.requires.limit {- ctx.hidden -} ctx.args',
+      '    elsewhere future unrelated M.hidden "ctx.not-a-reference";',
+      '  next = λ ctx. ctx.next;',
+      '}',
+      'future : Type',
+    ].join('\n'),
+  );
+  const helper = file('proofs/Maps.antt', 'pub walk : Type\npub unrelated : Type\nhidden : Type');
+  const graph = index([source, proof, helper]);
+  const summary = proofSummary(graph, graph.functions[0], 'returns', 'demo')!;
+  assert.deepEqual(
+    summary.projections.map((r) => r.label),
+    ['ctx.args', 'ctx.requires.limit'],
+  );
+  assert.deepEqual(
+    summary.helpers.map((r) => r.label),
+    ['M.walk'],
+  );
+  assert.equal(summary.helpers[0].declaration?.uri, helper.doc.uri);
+  assert.equal([...summary.preview].length, 108);
+  assert.ok(summary.preview.endsWith('…'));
+  assert.equal(proofSummary(graph, graph.functions[0], 'missing'), undefined);
+});
+
+test('ambiguous helpers expand to declaration locations only', () => {
+  const helper = file(
+    'proofs/Maps.antt',
+    'pub walk : Type\nwalk = walk\npub walk : Type\nwalk = walk',
+  );
+  const graph = index([source, answer, helper]);
+  const owner = graph.functions[0];
+  assert.deepEqual(proofSummary(graph, owner, 'returns', 'demo')?.helpers, []);
+  const [first] = proofChildren(graph, owner, 'returns', 'demo').items;
+  assert.equal(first.declaration, undefined);
+  assert.equal(first.expandable, true);
+  const choices = proofChildren(graph, owner, 'returns', 'demo', first.path).items;
+  assert.deepEqual(
+    choices.map((r) => r.range.start.line),
+    [0, 2],
+  );
+  assert.ok(choices.every((r) => !r.expandable && r.detail.includes('Ambiguous')));
+  assert.deepEqual(proofChildren(graph, owner, 'returns', 'demo', [0, 0]).items, []);
+});
+
+test('wide and deep dependencies are bounded', () => {
+  const chain = Array.from({ length: 12 }, (_, i) => 'h' + i + ' : Type\nh' + i + ' = h' + (i - 1));
+  const projections = Array.from({ length: 100 }, (_, i) => 'ctx.p' + i);
+  const proof = file(
+    'proofs/Lib.antt',
+    [
+      ...chain,
+      'pub lookup-returns : lookup-returns-goal',
+      'lookup-returns ctx = h11 ' + projections.join(' '),
+    ].join('\n'),
+  );
+  const graph = index([source, proof]);
+  const owner = graph.functions[0];
+  assert.equal(proofSummary(graph, owner, 'returns')?.truncated, true);
+  const root = proofChildren(graph, owner, 'returns');
+  assert.equal(root.truncated, true);
+  assert.equal(root.items.length, 80);
+  const leaf = proofChildren(graph, owner, 'returns', 'demo', Array(7).fill(0)).items[0];
+  assert.equal(leaf.detail, 'Depth limit');
+  assert.equal(leaf.expandable, false);
+  assert.deepEqual(proofChildren(graph, owner, 'returns', 'demo', leaf.path).items, []);
 });
