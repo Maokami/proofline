@@ -128,15 +128,31 @@ local function run()
   local function marks()
     return #api.nvim_buf_get_extmarks(buf, api.nvim_get_namespaces()['proofline.theorem'], 0, -1, {})
   end
+  for _, example in ipairs({
+    { status = 'flag only', verified = true },
+    { status = 'empty trial', proofState = 'empty', verified = true, detached = false, revision = 7 },
+    { status = 'other revision', proofState = 'crate', verified = true, detached = false, revision = 8 },
+    { status = 'preview', proofState = 'preview', verified = true, detached = false, revision = 7 },
+  }) do
+    pinAndVerify()
+    pending(nil, example)
+    assert(marks() == 0, example.status)
+  end
   pinAndVerify()
-  pending(nil, { status = 'success', verified = true })
+  pending(nil, { status = 'success', verified = true, proofState = 'crate', detached = false, revision = 7 })
   assert(has('success') and marks() > 0)
+  local progress = require('proofline.progress')
+  assert(progress.observed(client, { revision = 7, proofState = 'empty' }))
+  assert(not progress.observed(client, { revision = 8, proofState = 'generated' }))
+  assert(marks() == 0)
+  pinAndVerify()
+  pending(nil, { status = 'success', verified = true, proofState = 'crate', detached = false, revision = 7 })
   local late = stale
   press(']g')
   late(nil, { status = 'Sources changed' })
   assert(has('Stale view') and not has('success') and marks() == 0)
   pinAndVerify()
-  pending(nil, { status = 'success', verified = true })
+  pending(nil, { status = 'success', verified = true, proofState = 'crate', detached = false, revision = 7 })
   press('r')
   pending(nil, { items = {}, status = 'Sources changed' })
   assert(has('Stale view') and not has('success') and marks() == 0)

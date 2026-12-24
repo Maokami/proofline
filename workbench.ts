@@ -123,7 +123,7 @@ export class Workbench {
       selectedStep,
       focus: field ? [field.name] : focused?.goals ?? [],
       timeline: result.timeline?.map((g) => ({ ...g, ...links(g) })),
-      answer: field?.name, owner: owner.path,
+      answer: field?.name, owner: owner.path, ownerOrdinal: graph.functions.indexOf(owner) + 1,
     };
   }
 

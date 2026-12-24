@@ -18,7 +18,7 @@ import { project } from './workspace';
 import * as navigation from './navigation';
 import { scan, complete, docs } from './language';
 
-import { compareTerms } from './engine/host';
+import { compareTerms, evidence } from './engine/host';
 import { Workbench } from './workbench';
 import { answerScope, answerCompletions, answerLemmas } from './answerScope';
 import { proofChildren, proofSummary, proofTree } from './proofTree';
@@ -357,10 +357,14 @@ connection.onRequest('proofline/verify', async (p: { textDocument: TextDocumentI
   const before = graph(file, true);
   if (p.revision !== undefined && p.revision !== revision)
     return { verified: false, stale: true, status: 'Sources changed, refresh goals' };
+  const issued = { revision, owner: 0 };
   const result = await trials.verify(root, before.files, name);
-  if (opened.get(file.doc.uri) !== file || graph(file, true) !== before)
-    return { verified: false, stale: true, status: 'Sources changed, retry' };
-  return result;
+  const current = opened.get(file.doc.uri) === file && graph(file, true) === before;
+  const proofState = evidence({ revision, owner: 0 }, issued, current ? 'theorem' : 'invalidate',
+    result.detached === false, Number(result.verified));
+  if (proofState === 'invalidated')
+    return { verified: false, stale: true, proofState, revision, status: 'Sources changed, retry' };
+  return { ...result, revision, proofState };
 });
 
 function reportedHole(file: Source, position: Position) {
@@ -413,11 +417,13 @@ connection.onRequest(
     const proof = path.relative(root, URI.parse(doc.uri).fsPath);
     const text = doc.getText();
     const input = text.slice(0, doc.offsetAt(range.start)) + p.term + text.slice(doc.offsetAt(range.end));
+    const issued = { revision, owner: 0 };
     const result = await trials.verify(root, before.files, proof, { file: proof, text: input, range });
     if (opened.get(doc.uri) !== file || graph(file, true) !== before)
       return { status: 'Sources changed, retry' };
     return {
       status: 'Temporary proof candidate · ' + result.status,
+      proofState: evidence({ revision, owner: 0 }, issued, 'preview', result.detached === false, Number(result.verified)),
       evidence: result.evidence,
       edit: result.verified ? { range, newText: p.term } : undefined,
     };
@@ -432,13 +438,20 @@ connection.onRequest(
     const before = graph(file, true);
     if (p.revision !== undefined && p.revision !== revision)
       return { status: 'Sources changed, refresh goals', goals: [] };
+    const issued = revision;
     const result = await bench.query(root, before, file, p.position, p.remaining === true,
       Number.isSafeInteger(p.panel) ? p.panel : undefined,
       () => opened.get(file.doc.uri) === file && graph(file, true) === before);
     if (opened.get(file.doc.uri) !== file || graph(file, true) !== before)
       return { status: 'Sources changed, retry', goals: [] };
-    if (p.remaining && 'issues' in result && result.issues) publishTrial(root, result.issues);
-    return { ...result, revision };
+    if (!('ownerOrdinal' in result) || !result.timeline) return { ...result, revision };
+    const focus = navigation.focus(before, file, file.doc.offsetAt(p.position));
+    const owner = focus ? before.functions.indexOf(focus) + 1 : 0;
+    const proofState = evidence({ revision, owner }, { revision: issued, owner: result.ownerOrdinal },
+      p.remaining ? 'remaining' : 'generated', result.detached === false, result.goals.length);
+    if (proofState === 'invalidated') return { status: 'Scope changed, refresh goals', goals: [], proofState };
+    if (p.remaining && result.issues) publishTrial(root, result.issues);
+    return { ...result, revision, proofState };
   },
 );
 

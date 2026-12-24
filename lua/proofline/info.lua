@@ -54,11 +54,14 @@ local function draw(panel, rows, diagnostics, native, result)
     panel.baseLines = {}
     local mode = panel.remaining and 'remaining goals' or 'generated goals'
     local count = #result.goals > 0 and (' (%d)'):format(#result.goals) or ''
-    add('Rattle  ·  ' .. mode .. count .. (result.reused and '  ·  reused' or ''), nil, 'Title')
+    local snapshot = result.proofState and result.revision and ('  ·  snapshot %d'):format(result.revision) or ''
+    add('Rattle  ·  ' .. mode .. count .. (result.reused and '  ·  reused' or '') .. snapshot, nil, 'Title')
     for _, line in ipairs(vim.split(result.status, '\n', { plain = true })) do add(line, nil, 'Comment') end
     focus.header(panel, result, add)
     if result.verification and not panel.stale then
       add(result.verification, nil, 'DiagnosticInfo')
+    elseif result.origin and not panel.stale and require('proofline.progress').observed(result.origin.client, result) then
+      add('Crate theorem current · under dependency contracts', nil, 'ProoflineTheorem')
     end
     if result.owner then
       add(result.owner .. (result.answer and ('  ·  ' .. result.answer) or ''), nil, 'Function')
