@@ -1,0 +1,45 @@
+pub data Bit : Type 0 where
+  on : Bit
+  off : Bit
+
+pub record Box (x y : Bit) : Type 0 where
+  value : Bit
+
+abbrev alias : Bit
+alias = on
+
+sealed : Bit
+sealed = on
+
+opaque : Box sealed on
+opaque = record { value = on }
+
+direct : Box on on
+direct = record { value = on }
+
+converted : Box alias on
+converted = direct
+
+implicit : {x : Bit} → Bit → Box x x
+implicit b = record { value = b }
+
+different : Box on off
+different = record { value = on }
+
+mod Left where
+  pub shared : Box on on
+  shared = direct
+
+  hidden : Box on on
+  hidden = direct
+
+mod Right where
+  pub shared : Bit
+  shared = off
+
+record Pair : Type 0 where
+  selected : Box on on
+  neighbor : Bit
+
+target : Pair
+target = record { selected = ?candidate; neighbor = on }
