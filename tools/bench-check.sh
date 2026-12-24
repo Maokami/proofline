@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compare fresh CLI invocations with and without --records in one disposable tmpfs per fixture.
+# Probe the pinned theorem adapter in disposable containers.
 set -euo pipefail
 cd "$(dirname "$0")"
 pin=3237c1496bb7566637d2bacf51c67d8c984d4e56
@@ -13,6 +13,12 @@ cp run-proof-trial.sh "$scratch/"
 # Keep the pinned adapter's setup, dependency compilation, and argument selection.
 grep -q '^"[$]tool" theorem ' proof-trial.sh
 stages=false
+fields=false
+if [[ ${1:-} == --fields ]]; then
+  [[ $# == 1 ]] || exit 2
+  fields=true
+  set -- vec
+fi
 if [[ ${1:-} == --stages ]]; then
   stages=true
   shift
@@ -38,6 +44,11 @@ for i in "${!extra[@]}"; do
     extra[i]="$answer=$tmp/$answer"
   fi
 done
+PROBE
+  if $fields; then
+    cat ../research/fields/trial.sh >> "$scratch/proof-trial.sh"
+  else
+    cat >> "$scratch/proof-trial.sh" <<'PROBE'
 declare -A baseline=()
 for variant in control plain records; do
   opts=()
@@ -73,6 +84,7 @@ for variant in control plain records; do
   done
 done
 PROBE
+  fi
 fi
 export PROOFLINE_EXPORT=0
 if [[ $# == 0 ]]; then set -- vec separate; fi

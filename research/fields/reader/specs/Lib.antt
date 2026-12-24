@@ -1,0 +1,20 @@
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb
+from std.Bool use cond
+from std.Path use ◌≡◌
+from std.Logic use ◌≢◌
+
+abbrev pub token : ℕ → ℕ → ℕ
+token state byte =
+  cond (eqb state 2) 1
+    (cond (eqb state 1)
+      (cond (eqb byte 92) 2 (cond (eqb byte 34) 0 1))
+      (cond (eqb byte 34) 1 (cond (eqb byte 40) 3 (cond (eqb byte 41) 4 0))))
+
+pub open-origin : (state byte : ℕ) → token state byte ≡ 3 →
+  (byte ≡ 40) × (state ≢ 1) × (state ≢ 2)
+open-origin state byte h = grind
+
+pub close-origin : (state byte : ℕ) → token state byte ≡ 4 →
+  (byte ≡ 41) × (state ≢ 1) × (state ≢ 2)
+close-origin state byte h = grind

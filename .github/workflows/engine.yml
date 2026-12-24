@@ -2,9 +2,9 @@ name: Proofline engine
 on:
   push:
     branches: [main]
-    paths: ['package*.json', '*.ts', 'tsconfig.json', 'goal-reader/**', 'driver/**', 'engine/**', 'tools/**', 'research/report/**', 'test/**', 'nvim.lua', 'lua/**', 'ftdetect/**', 'plugin/**', '.github/workflows/engine.yml']
+    paths: ['package*.json', '*.ts', 'tsconfig.json', 'goal-reader/**', 'driver/**', 'engine/**', 'tools/**', 'research/**', 'test/**', 'nvim.lua', 'lua/**', 'ftdetect/**', 'plugin/**', '.github/workflows/engine.yml']
   pull_request:
-    paths: ['package*.json', '*.ts', 'tsconfig.json', 'goal-reader/**', 'driver/**', 'engine/**', 'tools/**', 'research/report/**', 'test/**', 'nvim.lua', 'lua/**', 'ftdetect/**', 'plugin/**', '.github/workflows/engine.yml']
+    paths: ['package*.json', '*.ts', 'tsconfig.json', 'goal-reader/**', 'driver/**', 'engine/**', 'tools/**', 'research/**', 'test/**', 'nvim.lua', 'lua/**', 'ftdetect/**', 'plugin/**', '.github/workflows/engine.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,6 +16,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: 24
@@ -68,6 +69,23 @@ jobs:
           node --test dist/test/reportProbe.test.js
           bash research/report/probe.sh > "$RUNNER_TEMP/observations.jsonl"
           python3 research/report/check-hook.py
+      - name: Inspect proof fields in the pinned theorem environment
+        env:
+          FIELD_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          export RATTLE_ROOT="$RUNNER_TEMP/build/upstream"
+          export PROOFLINE_TOOLCHAIN="$RUNNER_TEMP/build/release"
+          export ANTT_BIN="$RATTLE_ROOT/antt/target/debug/antt"
+          if [[ ! -x "$ANTT_BIN" && -n "$FIELD_BASE" ]] &&
+             git cat-file -e "$FIELD_BASE^{commit}" 2>/dev/null &&
+             git diff --quiet "$FIELD_BASE" HEAD -- research/fields tools/{bench-check,proof-trial,run-proof-trial}.sh .github/workflows/engine.yml; then
+            python3 research/fields/probe.py --skip-print
+          else
+            if [[ ! -x "$ANTT_BIN" ]]; then
+              cargo build --locked --manifest-path "$RATTLE_ROOT/antt/Cargo.toml" -p antt
+            fi
+            python3 research/fields/probe.py
+          fi
       - run: |
           mkdir driver-package
           cp -R "$RUNNER_TEMP/build/proofline-driver" "$RUNNER_TEMP/build/stdlib" NOTICE LICENSE engine/licenses driver-package/
