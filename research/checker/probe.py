@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -59,7 +60,10 @@ def parse(raw, trace, cli=False):
     tag, start, stop, peak = head.split("\t")
     if tag != "elapsed" or bool(rows) != trace:
         raise ValueError("unexpected timing stream")
-    result = {"ms": round((float(stop) - float(start)) * 1000, 3), "container_peak": int(peak)}
+    elapsed_ms = (float(stop) - float(start)) * 1000
+    if not math.isfinite(elapsed_ms) or elapsed_ms <= 0 or int(peak) < 0:
+        raise ValueError("invalid elapsed time or memory peak")
+    result = {"ms": round(elapsed_ms, 3), "container_peak": int(peak)}
     if not trace:
         return result
     sessions, current, spans = [], {}, {}
@@ -73,7 +77,7 @@ def parse(raw, trace, cli=False):
             continue
         if parts[0] == "end":
             coordinator, elapsed, cpu = parts[1:]
-            if "coordinator" not in current[coordinator]:
+            if "coordinator" not in current.get(coordinator, {}):
                 raise ValueError("missing coordinator")
             for unit, measured in [("wall_ns", elapsed), ("cpu_ns", cpu)]:
                 if sum(item[unit] for item in current[coordinator].values()) != int(measured):
@@ -81,6 +85,8 @@ def parse(raw, trace, cli=False):
             sessions.append({"coordinator": coordinator, "threads": current})
             current = {}
             continue
+        if spans:
+            raise ValueError("unexpected session after CLI timings")
         tid, phase, calls, wall, cpu = parts
         thread = current.setdefault(tid, {})
         if phase in thread or int(calls) < 1 or min(int(wall), int(cpu)) < 0:

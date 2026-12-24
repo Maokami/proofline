@@ -32,7 +32,7 @@ Carry a goal from the compiler to the editor with its origin, context and scope 
 - [Prototype a versioned report](https://github.com/Maokami/sidefang/issues/23) and [measure exact operation links](https://github.com/Maokami/sidefang/issues/24) on a pinned corpus. The [compiler experiment](research/structured-report.md) and [ADR 0005](adr/0005-structured-report.md) describe which origins can be recovered.
 - [Check freshness and scope transitions in Rattle and AnTT](https://github.com/Maokami/sidefang/issues/25).
 - [Preserve full contexts through replay and comparison](https://github.com/Maokami/sidefang/issues/26), including duplicate and withdrawn facts.
-- [Investigate sub-second feedback after editing an answer](https://github.com/Maokami/sidefang/issues/37). The [navigation measurements](research/check-latency.md) and [edit probes](research/incremental-checking.md) cover different requests. [ADR 0006](adr/0006-checker-lifetime.md) explains why the one-second target remains open.
+- [Investigate sub-second feedback after editing an answer](https://github.com/Maokami/sidefang/issues/37). The [navigation measurements](research/check-latency.md) and [edit probes](research/incremental-checking.md) cover different requests. The [phase measurements](research/worker-phases.md) and [immutable input experiment](research/retained-worker.md) guide the next worker design. [ADR 0006](adr/0006-checker-lifetime.md) explains why the one-second target remains open.
 
 ## P3 · [v0.9.0 · Semantic proof explorer](https://github.com/Maokami/sidefang/milestone/4)
 
