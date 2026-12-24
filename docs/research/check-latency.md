@@ -50,6 +50,19 @@ Keep the current snapshot cache for navigation. The measured bottleneck includes
 
 [AnTT trusts cached items](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt/crates/antt-elab/src/artifact.rs#L342-L364). A trial worker would need private, bounded state, one writer, and a stable snapshot path. Partition by workspace, crate, mode, toolchain, logic, options and dependency graph with its inputs. Discard state on cancellation, corruption, resource failure or identity change. Revalidate the source snapshot before publishing results. Keep explicit theorem checks and candidate acceptance on a fresh path. Never load cache files supplied by a workspace. A long-lived compiler process with in-memory incremental analysis would need a separate upstream interface and its own correctness tests.
 
+## Editor feedback and a second run
+
+A headless Neovim check alternates between the two additions on lines 47 and 48 of `vec/app/src/main.rt` after the initial trial. It measures from the cursor move until **both** the selected typed step and the expanded goal in the panel buffer have changed. It includes the debounce, LSP transport and panel update. A physical display refresh is outside the measurement. Each sample requires a reused trial and driver.
+
+| Cursor delay | Moves | Median | p95 | Max |
+| --- | ---: | ---: | ---: | ---: |
+| Previous 120 ms | 30 | 140.2 ms | 151.0 ms | 161.7 ms |
+| 35 ms within a loaded function | 30 | 46.8 ms | 54.7 ms | 62.5 ms |
+
+These are individual runs on the same machine. The p95 is the 29th ordered observation. Both variants coalesced a 15-move burst into one request and ignored a deliberately delayed older reply. A pending text edit or diagnostic retained the longer delay. The 100 ms target was met in this warm example.
+
+In a second run of the adapter benchmark (three samples per edit), median remaining trials after a proof edit took 6.10 s and 5.32 s with dependencies reused, versus 8.99 s and 11.42 s with a rebuild, in fixture order. In the separate persistent container experiment, the median hole edit went from 4.40 s to 3.58 s on vec/app and from 5.05 s to 3.71 s on separate/c with records enabled. All diagnostic comparisons passed. The direction for separate/c changed between runs. These measurements do not justify adopting shared mutable checker state. [Issue #37](https://github.com/Maokami/proofline/issues/37) tracks the open one-second edit feedback goal.
+
 ## Reproduce
 
 Use a clean checkout of the pinned upstream, the matching installed toolchain with the v2 goal reader, and a locally available amd64 Debian bookworm-slim image. From Proofline's root run the following commands serially.
@@ -64,3 +77,11 @@ bash tools/bench-check.sh
 ```
 
 The first benchmark prints JSON lines with per-call timings and comparison hashes, followed by per-case summaries. The second prints crate, variant, edit, elapsed milliseconds, exit code, log hash and cache KiB. Both operate on temporary copies. Neither requires a running Proofline server.
+
+For the editor measurement, also install the [matching driver](../design.md#compiler-session), set `PROOFLINE_LINUX_BINARY` to its absolute path and run the following from the checkout. The test prints timings without imposing a host-specific CI limit.
+
+```sh
+export PROOFLINE_WORKSPACE="$RATTLE_ROOT/rattle"
+export PROOFLINE_DRIVER="$PWD/tools/driver-docker.sh"
+nvim --headless -i NONE -n -u nvim.lua -c 'luafile test/navigation-latency.lua'
+```
