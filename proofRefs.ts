@@ -1,6 +1,6 @@
 import type { Location } from 'vscode-languageserver/node';
 import type { Graph } from './navigation';
-import { shadowed } from './proofContext';
+import { localBinding, shadowed } from './proofContext';
 
 type Owner = Graph['functions'][number];
 type Reference = Location & { label: string; detail: string };
@@ -63,6 +63,7 @@ function fields(answer: Owner['answers'][number]) {
       const offset = from + head[0].length;
       const body = file.text.slice(offset, i);
       const loc = { uri: file.doc.uri, range: file.range(start, name.length) };
+      const params = parameters(body, offset);
       matches.push({
         file,
         offset,
@@ -71,7 +72,8 @@ function fields(answer: Owner['answers'][number]) {
         loc,
         start,
         end: i,
-        ...parameters(body, offset),
+        ...params,
+        bound: (eq[2] + ' ' + params.bound).trim(),
       });
     }
     from = i + 1;
@@ -98,6 +100,7 @@ export function proofRefs(graph: Graph, owner: Owner, name: string): Reference[]
   const { file, expression: offset, binder } = field;
   const body = file.text.slice(offset, field.end);
   const bound = new Set(field.bound.split(/\s+/));
+  const isLocal = localBinding(body);
   const helpers = new Map<string, number>();
   for (const src of graph.files) {
     if (src.rt || !src.doc.uri.includes('/proofs/')) continue;
@@ -108,7 +111,7 @@ export function proofRefs(graph: Graph, owner: Owner, name: string): Reference[]
     const label = m[0];
     const projection = !!binder && binder !== '_' && label.startsWith(binder + '.');
     if (projection && shadowed(body.slice(0, m.index), binder)) continue;
-    if (!projection && (bound.has(label) || helpers.get(label) !== 1)) continue;
+    if (!projection && (bound.has(label) || helpers.get(label) !== 1 || isLocal(label, m.index))) continue;
     refs.push({
       label,
       uri: file.doc.uri,

@@ -3,7 +3,7 @@ local function inspectTerms()
   local window, buffer = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
   local client = { request = function(_, _, params) table.insert(requested, params.query); return true end }
   local panel = {
-    source = window, win = window, selected = 1,
+    source = window, win = window, buf = buffer, selected = 1,
     goals = { { name = 'goal', facts = { 'args : { x : ℕ; }' }, given = {} } },
     result = { origin = { buf = buffer, client = client, params = {} } },
   }

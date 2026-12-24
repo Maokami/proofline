@@ -59,11 +59,19 @@ Infoview                                                  *proofline-panel*
   [g / ]g    Select previous / next goal on this line
   d          Set comparison base and advance, or clear comparison
   t          Select a goal in source order (+ and - track fact names)
-  D          Toggle source dependencies of the selected answer
+  D          Toggle direct source dependencies of the selected answer
+  <Space>    Expand or collapse a dependency branch
+  v          Verify the crate from an open main.rt or lib.rt entry point
   r          Find references in the selected proof field
   K          Inspect the record or given under the cursor
   gd         Find local AnTT declarations by name
   s / S      Search by goal / by text, type: or conclusion:
+
+The goal fraction counts compiler reports on that line before moving the
+focused item to the top. Referenced fields and helper candidates come from
+the written answer. Enter opens a unique declaration or source occurrence.
+A cached typed result cannot establish whether the driver is still running.
+Use :RattleStatus for process status. Resume a stale pinned view before jumping.
 
 Use S with "type: Node → ℕ" or "conclusion: _ ≡ sum _". A lone underscore
 matches any subterm. Repeated ?x variables require the same written structure.

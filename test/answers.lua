@@ -37,6 +37,8 @@ local function check()
   attached()
   move(proof, 70, 'known.sum')
   await('answer overflow_add-total')
+  await('Goal overflow_add-total  ·  4 / 4')
+  await('Referenced fields · source')
   assert(contents():find('Assumptions (13)', 1, true) and contents():find('·  reused', 1, true), contents())
   local client = vim.lsp.get_clients({bufnr=0,name='rattle_lsp'})[1]
   local function request(method)

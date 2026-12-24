@@ -1,5 +1,6 @@
 local api = vim.api
 local M = {}
+local focus = require('proofline.focus')
 
 local function token()
   local text = api.nvim_get_current_line()
@@ -20,8 +21,7 @@ local function context(panel)
   local result = panel.result
   if not result or not result.origin then return end
   local origin = result.origin
-  if not api.nvim_win_is_valid(panel.source) or api.nvim_win_get_buf(panel.source) ~= origin.buf
-    or api.nvim_buf_get_changedtick(origin.buf) ~= origin.tick then
+  if not focus.current(panel, result) then
     vim.notify('Proofline · source changed, refresh goals')
     return
   end
@@ -34,7 +34,6 @@ end
 
 local prompts = {
   references = 'Proof source references',
-  tree = 'Proof dependencies',
   search = 'Local AnTT candidates · unchecked',
   definition = 'AnTT declarations by name',
 }
@@ -44,25 +43,16 @@ local function explore(panel, action, query)
   if not origin then return end
   local result, goal = panel.result, panel.goals[panel.selected]
   if not goal then return vim.notify('Proofline · expand a goal first') end
-  if action == 'tree' and result.tree and result.tree.goal == goal then
-    result.tree = nil
-    return panel.redraw()
-  end
   if goal.missingSource then return vim.notify('Proofline · no source reported for this goal') end
   local params = vim.tbl_extend('force', origin.params, {
     revision = result.revision, action = action, query = query, name = goal.name, claim = goal.claim,
   })
   local function receive(err, reply)
-    if not active(panel, result) or panel.goals[panel.selected] ~= goal then return end
+    if not active(panel, result) then return end
+    if reply and reply.status then return focus.expire(panel, result) end
+    if panel.goals[panel.selected] ~= goal then return end
     if err then return vim.notify(err.message, vim.log.levels.ERROR) end
-    if reply.status then return vim.notify(reply.status) end
     if #reply.items == 0 then return vim.notify(prompts[action] .. ' · no matches') end
-    if action == 'tree' then
-      result.tree = { goal = goal, items = reply.items }
-      panel.redraw()
-      api.nvim_win_set_cursor(panel.win, { panel.headings[panel.selected], 0 })
-      return
-    end
     vim.ui.select(reply.items, {
       prompt = prompts[action] .. ' · ' .. goal.name,
       format_item = function(item)
@@ -86,6 +76,11 @@ local function inspect(panel)
   if panel.base and panel.baseLines[api.nvim_win_get_cursor(panel.win)[1]] then goal = panel.base end
   if not word or not goal then return end
   local name = word:gsub('^known%.', ''):match('^[^.]+')
+  if goal.summary then
+    for _, ref in ipairs(goal.summary.projections) do
+      if word == ref.label then name = word:match('^[^.]+%.([^.]+)') or name end
+    end
+  end
   local matches = {}
   for _, list in ipairs({ goal.facts, goal.given }) do
     for _, entry in ipairs(list) do
@@ -145,7 +140,15 @@ function M.attach(panel, map)
     local word = token()
     if word then explore(panel, 'definition', word) end
   end)
-  map('D', function() explore(panel, 'tree') end)
+  map('D', function() focus.toggle(panel) end)
+  map('<Space>', function()
+    local row = api.nvim_win_get_cursor(panel.win)[1]
+    local action = panel.branches and panel.branches[row]
+    if not action or not context(panel) then return end
+    action()
+    panel.redraw()
+    api.nvim_win_set_cursor(panel.win, { row, 0 })
+  end)
   map('r', function() explore(panel, 'references') end)
   map('s', function() explore(panel, 'search') end)
   map('S', function()

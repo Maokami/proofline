@@ -23,6 +23,7 @@ local function check()
   end
   expect('RattleStatus', 'configured')
   expect('RattleCheck', 'passed')
+  expect('RattleStatus', 'driver process running')
   replace({ 'pub fn run() -> bool { 1 }' })
   expect('RattleCheck', 'failed')
   assert(vim.wait(3000, function()

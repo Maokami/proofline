@@ -39,6 +39,8 @@ local panel = {
   { 't', 'Goal timeline in source order' },
   { 'r', 'Proof source references' },
   { 'D', 'Toggle dependencies for this proof field' },
+  { '<Space>', 'Expand or collapse a dependency branch' },
+  { 'v', 'Verify the paired crate from its open entry point' },
   { 'K', 'Inspect a term in the selected goal' },
   { 'gd', 'Find AnTT declarations by name' },
   { 's', 'Search by goal' }, { 'S', 'Search by text, type: or conclusion:' },

@@ -83,6 +83,15 @@ nvim -u "$PWD/nvim.lua" +47 "$PROOFLINE_WORKSPACE/tests/programs/vec/app/src/mai
 
 연산 위치나 답안이 모호하면 자동 이동을 생략할 수 있다. 먼저 `\g`로 해당 함수의 목표를 확인하고 `\f`로 답안 후보를 찾아본다.
 
+### 첫 화면에서 읽을 것
+
+47행의 `+=`를 선택하면 `overflow_add-total · 4 / 4`가 맨 위에 보인다. 4는 이 줄에서 컴파일러가 보고한 네 번째 목표라는 뜻이다. 완료한 증명의 수와는 관계가 없다.
+
+- **Referenced fields**는 현재 답안이 직접 쓴 필드다. `known.requires`와 `known.sum.ensures.value`를 확인한다. **Assumptions**를 펼치면 그 시점의 가정을 모두 볼 수 있다.
+- **Helper candidates**에서 `with_this_child`를 확인한다. `D`로 직접 참조만 열고 이 이름 위에서 Space를 누르면 다음 단계가 펼쳐진다. `sum_from-next`나 `known.loop-index.invariant`에서 Enter로 선언을 연다. 이 경로는 소스에서 찾은 후보이며 증명 커널의 의존성 기록은 별도다.
+- **Answer**의 짧은 미리보기에서 Enter를 누르면 답안으로 이동한다. `Typed result · cached or shared`는 앞서 얻은 타입 검사 결과를 재사용했다는 뜻이다. 드라이버 프로세스의 상태는 `:RattleStatus`에서 확인한다.
+- 패널의 `v`는 같은 서버에 연결된 `src/main.rt` 또는 `src/lib.rt`를 통해 새 crate 정리 검사를 요청한다. 고정한 화면이 편집 후 `Stale view`로 표시되면 `p`로 추적을 재개한다.
+
 ### 실습 1 이어서 · 같은 줄에 있는 네 가지 목표 읽기
 
 1. 47행의 `+=`에 커서를 놓고 `:RattleGoals`를 실행한다. `Checking line 47…`이 보이면 잠시 기다린다. `generated goals` 모드는 기존 풀이를 제외하고 루프 불변식 등 필요한 입력을 유지해 해당 함수의 목표를 생성한다.
@@ -139,7 +148,7 @@ overflow_add-total = λ known. ?goal;
 | 패널 키 | 47행에서 해 볼 일 |
 | --- | --- |
 | `t` | 함수의 목표를 소스 순서로 보고 하나를 선택한다. `+sum`은 직전 항목에 없던 이름이 나타났다는 뜻이다. 50행에서는 루프 안에서만 쓰던 가정이 사라진다. |
-| `D` | 의존성 트리를 열고 `with_this_child`가 참조하는 `known.loop-index.invariant`와 `sum_from-next`를 따라간다. Enter로 해당 위치를 연다. |
+| `D` | 직접 참조를 열고 `with_this_child`에서 Space를 눌러 `known.loop-index.invariant`와 `sum_from-next`를 따라간다. Enter로 해당 위치를 연다. |
 | `r` | `overflow_add-total`을 펼친 뒤 `known.sum.ensures.value`를 고르면 `proofs/Nodes.antt` 70행의 해당 참조로 이동한다. |
 | `K` | `sum-requires`의 `at.result`에 커서를 놓으면 `at` 레코드 전체를 확인할 수 있다. |
 | `gd` | `specs.sum`에서 실행해 `specs/Lib.antt`의 `sum : Node → ℕ` 선언을 찾는다. 같은 이름의 후보가 여러 개면 직접 고른다. |

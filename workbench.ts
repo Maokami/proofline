@@ -34,17 +34,21 @@ export class Workbench {
   constructor(private trials: ProofGoals, private compiler?: Compiler) {}
 
   private async steps(root: string, graph: Graph) {
-    if (!this.compiler || !process.env.PROOFLINE_TOOLCHAIN) return [];
+    if (!this.compiler) return { rows: [], driver: 'disabled' };
+    if (!process.env.PROOFLINE_TOOLCHAIN) return { rows: [], driver: 'configured' };
     const src = snapshot(root, graph.files);
     const project = driverProject(root, src);
     const old = this.checked;
-    if (old && sameSnapshot(old.src, src) && sameProject(old.project, project)) return old.rows;
+    if (old && sameSnapshot(old.src, src) && sameProject(old.project, project)) {
+      const rows = await old.rows;
+      return { rows, driver: rows.at(-1) === 'ok' ? 'reused' : 'failed' };
+    }
     const rows = this.compiler.check(src, project);
     this.checked = { src, project, rows };
     try {
       const result = await rows;
       if (result.at(-1) !== 'ok' && this.checked?.rows === rows) this.checked = undefined;
-      return result;
+      return { rows: result, driver: result.at(-1) === 'ok' ? 'responded' : 'failed' };
     } catch (error) {
       if (this.checked?.rows === rows) this.checked = undefined;
       throw error;
@@ -62,14 +66,14 @@ export class Workbench {
     };
     const { owner, name, prefix, at, field } = selected;
     const doc = owner.file.doc;
-    const rows = await this.steps(root, graph).catch(() => []);
+    const { rows, driver } = await this.steps(root, graph).catch(() => ({ rows: [], driver: 'unavailable' }));
     if (!current()) return { status: 'Sources changed, retry', goals: [] };
     const steps = rows.at(-1) === 'ok' ? stepsFor(rows, name, owner) : [];
     const hit = file.rt && !file.inProof(at) && /\S/.test(file.text[at] ?? '')
       ? operationAtCursor(steps, position) : undefined;
     const line = field?.name ?? (hit?.range.start.line ?? position.line) + 1;
     const result = await this.trials.query(root, graph.files, name, prefix, remaining, line, panel);
-    if (steps.length) {
+    if (rows.at(-1) === 'ok') {
       const checked = this.checked;
       if (!checked || await checked.rows !== rows ||
           !sameProject(checked.project, driverProject(root, checked.src)))
@@ -103,7 +107,7 @@ export class Workbench {
     };
     const goals = result.goals.map((g) => ({ ...g, ...links(g) }));
     return {
-      ...result, issues, goals, preferred, scope, operations: ops,
+      ...result, driver, issues, goals, preferred, scope, operations: ops,
       selectedStep,
       focus: field ? [field.name] : focused?.goals ?? [],
       timeline: result.timeline?.map((g) => ({ ...g, ...links(g) })),

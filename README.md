@@ -19,7 +19,7 @@ With the [goal toolchain](#compiler-goals) and [matching driver](docs/design.md#
 
 | Question | In Neovim |
 | --- | --- |
-| Why is the addition safe? | Read the bound in the panel. Expand **Assumptions**, then press `D` for the source dependency tree. |
+| Why is the addition safe? | Read goal **4 / 4**, the referenced fields and the helper candidate. Press `D`, then Space on `with_this_child` to reveal the next level. |
 | What changed after the call? | Compare `sum-requires` with `overflow_add-total` using `d` and `]g`. The extra `sum` record supplies the result and postcondition. |
 | What can I use here? | In an answer, load generated goals with `\g` and complete `known.` or `known.sum.ensures.`. Hover a field for its type. |
 | Which lemmas might help? | In the panel, press `S` and enter `conclusion: _ ≡ sum _`. Select a candidate to read it. |
@@ -44,7 +44,9 @@ The prefix follows `<LocalLeader>` (default `\`). Existing mappings take precede
 | `\a` · `\A` | Direct or transitive impact |
 | `\c` · `\t` · `\m` · `\s` | Compiler check, calls, macro expansion, status |
 
-Inside the panel, use `[g` and `]g` to select goals. Press `d` to compare the expanded goal with the next one, then cycle through other goals or press `d` again to clear. Enter expands a term, opens a group or follows a link. Press `?` for help. The source gutter uses your theme's diagnostic colors. A warning bar marks a pending function or crate. Info marks generated obligations and Error marks remaining ones. Only `:RattleVerify` can produce an Ok bar, which records a successful crate theorem for the current snapshot. It makes no claim about individual lines. Higher priority signs can obscure the bars.
+The panel numbers goals in the compiler's order on one line, even when the focused answer comes first. The preview separates explicit fields from possible helpers. Press Enter to visit a link, Space to expand a branch, and `v` to request a fresh theorem for the open crate entry point. A pinned panel marks edits as stale. Refresh before following old links.
+
+Inside the panel, use `[g` and `]g` to select goals. Press `d` to compare the expanded goal with the next one, then cycle through other goals or press `d` again to clear. Enter expands a term, opens a group or follows a link. Press `?` for help. The source gutter uses your theme's diagnostic colors. A warning bar marks a pending function or crate. Info marks generated obligations and Error marks remaining ones. An Ok bar records a successful crate theorem for the current attached snapshot, requested with `:RattleVerify` or the panel's `v`. It makes no claim about individual lines. Higher priority signs can obscure the bars.
 
 ## Follow a proof
 
@@ -231,6 +233,7 @@ Tested against [anthropics/rattle at 3237c14](https://github.com/anthropics/ratt
 ```sh
 npm test
 nvim --headless -i NONE -u nvim.lua -c 'luafile test/nvim.lua'
+nvim --headless -i NONE -u nvim.lua -c 'luafile test/focus.lua'
 LAZY_PATH="$HOME/.local/share/nvim/lazy/lazy.nvim" nvim --headless -i NONE -u test/lazy.lua -c 'luafile test/nvim.lua'
 TEST_ANTT=1 nvim --headless -i NONE -c 'luafile test/nvim.lua'
 RATTLE_ROOT="$HOME/projects/rattle" nvim --headless -i NONE -c 'luafile test/upstream.lua'

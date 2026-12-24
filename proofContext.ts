@@ -101,6 +101,23 @@ export function shadowed(text: string, binder: string) {
   return false;
 }
 
+// Skip pattern declarations themselves. For a later use of the same spelling,
+// only the binders still enclosing that occurrence can hide a helper.
+export function localBinding(body: string) {
+  const sites = new Set<number>();
+  const names = new Set<string>();
+  for (const m of body.matchAll(/λ\s*([^.\n=]+)\.|\blet\s+([^\s:=]+)|[\[|]([^\[\]|↦]*)↦/gu)) {
+    const pattern = m[1] ?? m[2] ?? m[3];
+    const from = m.index + m[0].lastIndexOf(pattern);
+    for (const token of pattern.matchAll(/[^\s(),{}⦃⦄:]+/gu)) {
+      sites.add(from + token.index);
+      names.add(token[0]);
+    }
+  }
+  return (name: string, at: number) =>
+    sites.has(at) || (names.has(name) && shadowed(body.slice(0, at), name));
+}
+
 export function projectionCompletions(
   facts: string[],
   prefix: string,
