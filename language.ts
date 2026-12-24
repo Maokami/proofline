@@ -205,7 +205,9 @@ export function scan(doc: TextDocument) {
         const ends = [until];
         let cursor = body + 1;
         const add = (m: RegExpExecArray, base: number) => {
-          const pos = base + m.indices![1][0];
+          const capture = m.indices?.[1];
+          if (!capture) return;
+          const pos = base + capture[0];
           let visible = pos;
           if (base === body) {
             while (cursor < pos) {

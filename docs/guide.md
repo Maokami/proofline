@@ -138,7 +138,9 @@ Run `:RattleStatus` to see which mode is configured. The default runs locally on
 - `:RattleCalls` on a function name shows the compiler's direct call targets and trait methods.
 - `:RattleExpandMacro` on a function name shows its expanded body. For item macros, place the cursor on the invocation.
 
-This adapter needs one root, `src/lib.rt` or `src/main.rt`. The driver can load matching standard interfaces and literal workspace dependencies. After a successful check, hover and definition on supported calls use typed targets until the source changes. Other navigation uses the portable index.
+This adapter needs one root, `src/lib.rt` or `src/main.rt`. The driver can load matching standard interfaces and literal workspace dependencies. After a successful check, hover and definition on supported calls use typed targets until the source changes. On a linked call, Find References lists the calls that match its compiler path in the checked crate, including imported aliases. It can also include the declaration. This list omits uses as values, unresolved indirect calls and callers outside the crate. Queries from declarations and other positions still use the portable index.
+
+If `Vec::new()` has a compiler path but no source file in the project, hover shows the path. Definition and references at that call stay empty even if there is a local `fn new`. If one macro span calls two different targets with the same name, Sidefang withholds the ambiguous result. Repeated calls to the same target in one expansion can still identify that target.
 
 With a trusted workspace, the literal `load("@rattle//bazel:rules.bzl", "rattle_binary")` and corresponding library rule refer to the installed Rattle toolchain. Only its seven standard libraries may use the `@rattle//library/` prefix. The adapter does not evaluate Bazel repository mappings. Use this setup only if those labels refer to the pinned libraries. Other external targets remain unsupported. [Try the resolver's own contract](self-hosting.md) in a separate Neovim process.
 
