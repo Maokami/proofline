@@ -1,0 +1,121 @@
+* { box-sizing: border-box }
+:root {
+  --ink: #151c21;
+  --fg: #fff4da;
+  --muted: #b1c0c3;
+  --rule: #384349;
+  --orange: #ff964e;
+  --mint: #84d4b2;
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  color: var(--fg);
+  background: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+body { max-width: 1184px; margin: auto; padding: 0 36px }
+h1, h2, h3, p, pre { margin: 0 }
+a { color: inherit; text-decoration: none }
+a:hover, .about a, .notes a { color: var(--orange); text-decoration: underline; text-underline-offset: .22em }
+:focus-visible { outline: 3px solid var(--mint); outline-offset: 3px }
+button, summary { cursor: pointer }
+button { font: inherit; color: inherit; border: 0 }
+button:disabled { cursor: auto }
+code, pre, h2, h3, .label, .pager, .pane-title { font-family: var(--mono) }
+header, footer, nav, .hero, .demo-bar, .notes, .pane-title, .pager { display: flex; justify-content: space-between; align-items: center; gap: 12px }
+header { padding: 22px 0; border-bottom: 1px solid var(--rule) }
+.wordmark { font-size: 29px; font-weight: 900; letter-spacing: -1.4px }
+.wordmark span, .label, .rt, .claim span { color: var(--orange) }
+nav { gap: 25px; font-size: 15px; font-weight: 550 }
+.install { background: var(--fg); color: var(--ink); border-radius: 7px; padding: 11px 15px }
+.install:hover { background: var(--orange); color: var(--ink); text-decoration: none }
+.hero { padding: 23px 0 25px }
+.hero img { display: block; max-width: 24%; height: auto; margin-right: 4% }
+.label { font-size: .83rem; text-transform: uppercase; font-weight: bold; letter-spacing: 1.6px }
+h1 { font-size: clamp(2.1rem, 5.5vw, 4.5rem); font-weight: 800; line-height: 1.15; letter-spacing: -.055em; margin: 12px 0 17px }
+h1 code { background: var(--orange); color: var(--ink); padding: 0 .19em; border-radius: .16em; font-size: .84em; letter-spacing: -.05em; vertical-align: .05em }
+.hero p:last-child { font-size: 18px; line-height: 1.5; color: #ccdad9; max-width: 655px }
+.demo-bar { margin-bottom: 13px }
+h2 { font-size: 18px; font-weight: 550 }
+#runtime, .notes, footer { color: var(--muted); font-size: 14px; line-height: 1.5 }
+.workbench { display: grid; grid-template-columns: 54% 46%; grid-template-rows: auto 1fr; background: #10171b; border: 1px solid #485357; border-radius: 13px; overflow: clip }
+.pane-title { background: #212c31; border-bottom: 1px solid var(--rule); min-height: 49px; padding: 6px 22px; font-size: 14px }
+.pane-title a { color: var(--muted); font-size: 13px }
+.pane-title b { margin-right: 6px; font-size: .9em; letter-spacing: -.07em }
+.antt, #field { color: var(--mint) }
+.editor, pre, .content { padding: 20px 24px }
+.editor, pre { font-size: clamp(13px, 1.24vw, 16px); line-height: 1.65 }
+.editor code { display: block }
+.dim { color: #98adb5 }
+.indent, #operation { padding-left: 1.3em }
+#operation { padding-block: .28em; line-height: 2.45; position: relative }
+#operation::before { content: ""; position: absolute; left: -24px; inset-block: .42em; background: var(--orange); width: 3px }
+#operation button { line-height: 1.7; border-radius: 5px; font-weight: bold; padding: 0 .19em; color: #ffae71; background: #3a2b22; text-decoration: underline; text-underline-offset: .23em }
+#operation button:hover { background: #573928 }
+#operation [aria-pressed="true"], #operation [aria-pressed="true"]:hover { color: #151c21; background: var(--orange); text-decoration: none }
+.proof { border-top: 1px solid var(--rule) }
+pre, code { white-space: pre-wrap; overflow-wrap: anywhere }
+pre { padding-left: calc(24px + 2ch); text-indent: -2ch; padding-bottom: 26px }
+.infoview { grid-area: 1 / 2 / 3 / 3; border-left: 1px solid var(--rule); background: #172025 }
+.infoview .pane-title { padding-right: 12px }
+.pager { font-size: 13px; gap: 11px }
+.pager button { background: #2d3a41; color: var(--fg); width: 35px; height: 34px; border: 1px solid #425158; border-radius: 7px; font: 18px system-ui }
+.pager button:hover { background: #415258 }
+h3 { font-size: 19px; letter-spacing: -.5px; overflow-wrap: anywhere }
+.claim { display: flex; align-items: baseline; gap: 10px; padding: 14px 0; font-size: 16px; line-height: 1.52 }
+.claim span { font: 1.4em var(--mono) }
+#meaning { font-size: 16px; color: #d0dada; line-height: 1.5 }
+.diff { margin: 16px 0; font: 14px/1.55 var(--mono); color: var(--mint) }
+summary { font-weight: 600; font-size: 15px; padding: 14px 0 }
+summary::marker { color: var(--orange) }
+#context { border-top: 1px solid var(--rule) }
+#context[open] summary { padding-bottom: 10px }
+#facts { max-height: 310px; overflow: auto; scrollbar-color: #647780 #19252c }
+#facts code { display: block; font-size: 14px; line-height: 1.55; padding: 9px 7px 9px 0; border-bottom: 1px solid var(--rule) }
+#facts .added { color: var(--mint) }
+.notes { margin: 15px 0 26px }
+.notes > a { white-space: nowrap }
+.about { border-block: 1px solid var(--rule); padding: 5px 0; margin: 0 }
+.about p { color: #cbd6d8; line-height: 1.6; margin: 0 0 16px; max-width: 72ch }
+footer { padding: 24px 0 36px }
+@media (max-width: 900px) {
+  body { padding: 0 24px }
+  .editor, pre { font-size: 14px }
+  .workbench { grid-template-columns: minmax(0,1fr); grid-template-rows: auto }
+  .infoview { grid-area: auto; border-left: 0; border-top: 1px solid var(--rule) }
+  .source { grid-row: 1 }
+  .proof { grid-row: 3 }
+  .hero img { margin: 0 }
+  .hero p:last-child { font-size: 16px }
+  #facts { max-height: none }
+}
+@media (max-width: 620px) {
+  body { padding: 0 16px }
+  nav { gap: 13px; font-size: 14px }
+  .wordmark { font-size: 24px }
+  .install { padding: 9px 12px }
+  .install span { display: none }
+  header { padding: 16px 0 }
+  .hero { display: block; position: relative; padding: 31px 0 23px }
+  .hero img { position: absolute; width: 19%; top: 17px; right: 0 }
+  .label { font-size: 11px; letter-spacing: 1.1px }
+  h1 { font-size: 8.1vw; margin: 14px 0 18px }
+  .demo-bar { flex-wrap: wrap; gap: 3px 12px }
+  h2 { font-size: 16px }
+  #runtime { font-size: 12px }
+  .pane-title { padding-inline: 14px; font-size: 13px }
+  .pager button { width: 39px; height: 36px }
+  .pager { gap: 8px }
+  .content, .editor { padding: 15px }
+  .editor, pre { font-size: 13px }
+  #operation::before { left: -15px }
+  #operation { padding-left: 0 }
+  pre { padding: 15px 14px 20px calc(14px + 2ch) }
+  .claim { font-size: 15px }
+  .notes, footer { flex-wrap: wrap }
+}
+@media (max-width: 360px) {
+  nav { gap: 9px; font-size: 13px }
+  .install { padding: 8px }
+  .pager { gap: 5px }
+  .pager button { width: 32px }
+  .pane-title { padding-inline: 11px }
+}

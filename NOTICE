@@ -8,5 +8,6 @@ for the upstream notices and third-party license texts.
 The optional sidefang-driver includes the upstream Rattle compiler and
 library, Copyright 2026 Anthropic PBC, under Apache-2.0.
 
-docs/workbench.png shows excerpts of the Rattle vec example and AnTT proofs,
+docs/workbench.png, site/index.html and site/vec.json include excerpts of
+the Rattle vec example and AnTT proofs,
 Copyright 2026 Anthropic PBC, under Apache-2.0.

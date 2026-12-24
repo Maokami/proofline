@@ -2,13 +2,15 @@
 
 **Sidefang** is a Neovim workbench and language server for [Rattle and AnTT](https://github.com/anthropics/rattle). Put your cursor on an operation, read what the compiler asks you to prove, then jump to the proof and back.
 
-[Try it locally](#try-it-locally) · [Install](docs/guide.md#install) · [User guide](docs/guide.md) · [한국어](docs/neovim.ko.md) · [Upgrading from Proofline](docs/migration.md)
+[**Try in your browser**](https://maokami.github.io/sidefang/) · [Try locally](#try-it-locally) · [Install](docs/guide.md#install) · [User guide](docs/guide.md) · [한국어](docs/neovim.ko.md) · [Upgrading from Proofline](docs/migration.md)
 
 ## One line, four proof obligations
 
 ```rust
 total += self.children.at(index).sum();
 ```
+
+[Select `+=`, `at` or `sum()` in the interactive example](https://maokami.github.io/sidefang/#overflow_add-total). It runs Sidefang’s Rattle resolver on a recorded compiler trial, with no installation.
 
 In [`Node::sum`](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/programs/vec/app/src/main.rt#L47), `total` is a `u8`. What keeps the addition from overflowing?
 
