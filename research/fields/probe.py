@@ -2,7 +2,6 @@
 
 import argparse
 from base64 import b64decode
-from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -20,6 +19,11 @@ STEPS = [
 HELPERS = {
     "original": "with_this_child", "repaired": "with_test_child",
     "restored": "with_this_child", "surplus": "with_this_child",
+}
+EXPECTED = {
+    "loop-index-init": 0, "at-requires": 0, "sum-requires": 1, "sum-smaller": 0,
+    "overflow_add-total": 1, "overflow_add-index": 0, "loop-index-preserved": 2,
+    "loop-index-smaller": 0, "returns": 0,
 }
 CASES = [
     ('(lam this_target (rec (first (lam x (def "a(한)"))) (second (def "b" 𝓁))))',
@@ -123,11 +127,19 @@ def compare(blocks):
     result = {}
     for i, (step, helper) in enumerate(HELPERS.items()):
         fields, body = blocks[2 * i:2 * i + 2]
-        uses = Counter(row.split("\t")[1] for row in fields.splitlines()
-                       if row.startswith("def\t") and row.endswith(f"\t{MODULE}.{helper}"))
-        if sum(row.startswith("field\t") for row in fields.splitlines()) != 9 or uses != {
-            "sum-requires": 1, "overflow_add-total": 1, "loop-index-preserved": 2,
-        }:
+        uses = {}
+        current = None
+        for row in fields.splitlines():
+            kind, label, *names = row.split("\t")
+            if kind == "field" and not names and label not in uses:
+                current = label
+                uses[label] = 0
+            elif kind == "def" and label == current and len(names) == 1:
+                if names[0] == f"{MODULE}.{helper}":
+                    uses[label] += 1
+            else:
+                raise ValueError(f"invalid field projection in {step}")
+        if uses != EXPECTED:
             raise ValueError(f"unexpected uses in {step} {uses}")
         for name in ("sum_from-next", "has_children"):
             if body.splitlines().count(f"def\t@body\tRattle-app-crate-invariants.Trees.{name}") != 1:

@@ -70,17 +70,21 @@ jobs:
           bash research/report/probe.sh > "$RUNNER_TEMP/observations.jsonl"
           python3 research/report/check-hook.py
       - name: Inspect proof fields in the pinned theorem environment
+        env:
+          FIELD_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           export RATTLE_ROOT="$RUNNER_TEMP/build/upstream"
           export PROOFLINE_TOOLCHAIN="$RUNNER_TEMP/build/release"
           export ANTT_BIN="$RATTLE_ROOT/antt/target/debug/antt"
-          if [[ -x "$ANTT_BIN" || "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || ! git diff --quiet HEAD^ HEAD -- research/fields tools/bench-check.sh; then
+          if [[ ! -x "$ANTT_BIN" && -n "$FIELD_BASE" ]] &&
+             git cat-file -e "$FIELD_BASE^{commit}" 2>/dev/null &&
+             git diff --quiet "$FIELD_BASE" HEAD -- research/fields tools/{bench-check,proof-trial,run-proof-trial}.sh .github/workflows/engine.yml; then
+            python3 research/fields/probe.py --skip-print
+          else
             if [[ ! -x "$ANTT_BIN" ]]; then
               cargo build --locked --manifest-path "$RATTLE_ROOT/antt/Cargo.toml" -p antt
             fi
             python3 research/fields/probe.py
-          else
-            python3 research/fields/probe.py --skip-print
           fi
       - run: |
           mkdir driver-package
