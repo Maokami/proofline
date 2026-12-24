@@ -21,6 +21,7 @@ local function check()
   assert(vim.wait(120000, function()
     return contents():find('answer overflow_add-total', 1, true) ~= nil
   end), contents())
+  assert(contents():find('O origin', 1, true), contents())
   press('O')
   assert(info.panel().trace and info.panel().trace.action == 'origin')
   assert(vim.wait(315000, function()

@@ -531,7 +531,7 @@ connection.onRequest(
       case 'origin': {
         const key = current.keys[current.functions.indexOf(owner)];
         if (!process.env.SIDEFANG_ORIGIN_BUILD || !process.env.SIDEFANG_CHECKER_BUILD)
-          return { note: 'No origin producer configured · use D for source references' };
+          return { note: 'No origin producer configured · D to leave' };
         if (!p.observation || !key || current.keys.indexOf(key) !== current.keys.lastIndexOf(key) ||
             checkedProject?.detached || path.relative(root, URI.parse(owner.file.doc.uri).fsPath) !== p.observation.file)
           return { note: 'Needs one owner in an attached crate' };

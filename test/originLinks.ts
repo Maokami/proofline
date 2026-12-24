@@ -34,6 +34,13 @@ for (const [index, goal] of generated.goals.entries()) {
   assert.deepEqual(remaining.goals[index], { ...goal, route: 'whole' });
 }
 
+const macro = capture('macros-generated');
+const expanded = macro.goals.filter((g: { name: string }) => g.name.startsWith('let_double!'));
+assert.equal(expanded.length, 2);
+assert.notEqual(expanded[0].point, expanded[1].point);
+assert.notDeepEqual(expanded[0].site.raw, expanded[1].site.raw);
+assert.deepEqual(expanded[0].site.placed, expanded[1].site.placed);
+
 const first = capture('first-generated'), second = capture('second-generated');
 assert.equal(first.snapshot, second.snapshot);
 assert.equal(first.stderr, second.stderr);
@@ -47,6 +54,8 @@ const [a, b] = [first, second].map(c => {
   assert.equal(request.parts[0].length, 2);
   return request;
 });
+assert.equal(first.goals[0].point, second.goals[0].point);
+assert.equal(first.goals[0].route, second.goals[0].route);
 assert.notEqual(a.item, b.item);
 assert.notDeepEqual(first.goals[0].site.placed, second.goals[0].site.placed);
 assert.deepEqual({ ...a, item: b.item, owner: b.owner }, b);
