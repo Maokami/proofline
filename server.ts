@@ -25,6 +25,7 @@ import { proofChildren, proofSummary, proofTree } from './proofTree';
 import { proofRefs } from './proofRefs';
 import { proofSearch, termDefinitions } from './proofSearch';
 import { ProofGoals } from './goals';
+import { isHole } from './trialIssues';
 
 const connection = createConnection(process.stdin, process.stdout);
 const trials = new ProofGoals();
@@ -210,16 +211,21 @@ function graph(file: Source, strict = false) {
       target = undefined; // The requested checker reports unsupported projects.
     }
   }
-  if (
-    !cached ||
-    !isDeepStrictEqual(checkedProject, target) ||
-    cached.files.length !== all.length ||
-    !all.every((f, i) => cached!.files[i] === f)
-  ) {
-    checkedProject = target;
-    cached = navigation.index(all);
-    revision++;
-  }
+  const prior = cached;
+  const sameTarget = isDeepStrictEqual(checkedProject, target);
+  const sameFiles = prior && sameTarget && prior.files.length === all.length;
+  if (sameFiles && all.every((f, i) => prior.files[i] === f)) return prior;
+
+  // Opening a file during a cross-file jump replaces its disk Source.
+  // Compare only that immutable snapshot. A live TextDocument mutates in place.
+  const sameInputs = sameFiles && all.every((f, i) => {
+    const old = prior.files[i];
+    return old === f || (old === disk.get(f.doc.uri)?.file &&
+      opened.get(f.doc.uri) === f && old.doc.getText() === f.doc.getText());
+  });
+  checkedProject = target;
+  cached = navigation.index(all);
+  if (!sameInputs) revision++;
   return cached;
 }
 
@@ -365,7 +371,13 @@ function reportedHole(file: Source, position: Position) {
     code === 'hole' && doc.offsetAt(range.start) <= at && at < doc.offsetAt(range.end));
   if (holes?.length !== 1) return;
   const { range } = holes[0];
-  return /^\?[\p{L}\p{M}\p{N}_'?-]*$/u.test(doc.getText(range)) ? range : undefined;
+  const { start, end } = range;
+  if (start.line !== end.line) return;
+  const line = doc.getText({
+    start: { line: start.line, character: 0 },
+    end: { line: start.line + 1, character: 0 },
+  });
+  return isHole(line, start.character, end.character) ? range : undefined;
 }
 
 connection.onRequest('proofline/suggestions', (p: TextDocumentPositionParams) => {

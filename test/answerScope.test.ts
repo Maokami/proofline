@@ -81,6 +81,8 @@ test('no binding guesses for incomplete syntax, branch patterns, comments, strin
     'λ ctx. ctx.req▌',
     'λ ctx. ?nam▌ed',
     'λ ctx. ct▌x',
+    'λ known. kn▌𝓁ocal',
+    'λ known. kn▌+tail',
   ])
     assert.deepEqual(example(body).completions, [], body);
   assert.deepEqual(example('λ ctx. {- λ ghost. -} ▌').locals, ['ctx']);

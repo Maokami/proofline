@@ -1,4 +1,5 @@
 import type { Diagnostic, Range } from 'vscode-languageserver/node';
+import { anttBoundary } from './language';
 
 export type TrialIssue = { file: string; diagnostic: Diagnostic };
 export type CandidateEvidence = {
@@ -7,9 +8,12 @@ export type CandidateEvidence = {
   issues: TrialIssue[];
 };
 
-function isHole(line: string, start: number, end: number) {
-  const token = /^\?[\p{L}\p{M}\p{N}_'?-]*/u.exec(line.slice(start));
-  return token?.[0].length === end - start;
+export function isHole(line: string, start: number, end: number) {
+  return Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start < end &&
+    end <= line.length && line[start] === '?' && anttBoundary(line[start - 1]) &&
+    anttBoundary(line[end]) && [...line.slice(start, end)].every(
+      (ch) => !anttBoundary(ch) && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(ch),
+    );
 }
 
 // A proof expression is confined to one line. LSP columns and JS string

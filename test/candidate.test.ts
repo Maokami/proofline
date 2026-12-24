@@ -42,6 +42,17 @@ const report = (...blocks: string[]) =>
   (blocks.length === 1 ? ' error\n' : ' errors\n');
 const read = (s: string) => candidateEvidence(s, data, file, range('known.requires'));
 
+test('replace a complete AnTT hole token including operator and non-BMP characters', () => {
+  for (const token of ['?goal≤', '?target+tail', '?𝓁', '?_a?!']) {
+    const edit = { start: { line: 0, character: 0 }, end: { line: 0, character: token.length } };
+    assert.equal(replacementRange(token + ';', 'answer;', edit).end.character, 6);
+  }
+  const partial = { start: { line: 0, character: 0 }, end: { line: 0, character: 7 } };
+  assert.throws(() => replacementRange('?target+tail', 'answer+tail', partial));
+  assert.throws(() => replacementRange('a?target', 'aanswer',
+    { start: { line: 0, character: 1 }, end: { line: 0, character: 8 } }));
+});
+
 test('attribute an overlay diagnostic by exact UTF-16 range and retain every other issue', () => {
   const result = read(report(sibling, local, sibling));
   assert.equal(result.kind, 'atCandidate');

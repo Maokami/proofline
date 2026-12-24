@@ -4,7 +4,7 @@ import {
   type CompletionItem,
   type Location,
 } from 'vscode-languageserver/node';
-import type { Source } from './language';
+import { anttBoundary, type Source } from './language';
 import { focus, type Graph } from './navigation';
 import { fieldAt } from './proofRefs';
 
@@ -196,7 +196,7 @@ export function answerLemmas(graph: Graph, file: Source, at: number): Lemma[] {
 
 export function answerCompletions(graph: Graph, file: Source, at: number): CompletionItem[] {
   const scope = answerScope(graph, file, at);
-  if (!scope || /[\p{L}\p{M}\p{N}_'?-]/u.test(file.text[at] ?? '')) return [];
+  if (!scope || !anttBoundary(file.text[at])) return [];
   const { locals, prefix } = scope;
   const range = file.range(at - prefix.length, prefix.length);
   const items: CompletionItem[] = [];

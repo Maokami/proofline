@@ -8,7 +8,7 @@ local function check()
   local original = api.nvim_buf_get_lines(buf, 69, 71, true)
   local term = assert(original[1]:match('λ known%. (.*);$'))
   local edits = {
-    (original[1]:gsub('λ known%. .*;', 'λ known. ?target;')),
+    (original[1]:gsub('λ known%. .*;', 'λ known. ?target+tail;')),
     (original[2]:gsub('λ known%. .*;', 'λ known. ?other;')),
   }
   api.nvim_buf_set_lines(buf, 69, 71, true, edits)
