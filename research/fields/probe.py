@@ -109,12 +109,12 @@ def project(terms, build):
         "--user", f"{os.getuid()}:{os.getgid()}", "--cap-drop", "ALL",
         "--security-opt", "no-new-privileges",
         "--mount", f"type=bind,source={tool},target=/release,readonly",
-        "--mount", f"type=bind,source={HERE / 'reader'},target=/reader,readonly",
+        "--mount", f"type=bind,source={HERE.parents[1] / 'field-reader'},target=/reader,readonly",
         "--mount", f"type=bind,source={build},target=/build", "--env", "XDG_CACHE_HOME=/build",
         "debian:bookworm-slim", "/release/bin/rattle-run", "--proved", "--threads", "2",
         "--name", "proofline_fields", "/reader",
     ], input="".join(t + "\n" for t, _ in CASES) + "".join(t + "\n" for t in terms), text=True)
-    controls = "".join(result + "\n" for _, result in CASES)
+    controls = "sidefang-fields-v1\n" + "".join(result + "\n" for _, result in CASES)
     if not output.startswith(controls):
         raise ValueError("Rattle reader failed its control cases")
     blocks = output[len(controls):].split("\nend\n")

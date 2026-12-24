@@ -2,9 +2,9 @@ name: Sidefang engine
 on:
   push:
     branches: [main]
-    paths: ['package*.json', '*.ts', 'tsconfig.json', 'goal-reader/**', 'driver/**', 'engine/**', 'tools/**', 'research/**', 'test/**', 'site/vec.json', 'nvim.lua', 'lua/**', 'ftdetect/**', 'plugin/**', '.github/workflows/engine.yml']
+    paths: ['package*.json', '*.ts', 'tsconfig.json', 'goal-reader/**', 'field-reader/**', 'driver/**', 'engine/**', 'tools/**', 'research/**', 'test/**', 'site/vec.json', 'nvim.lua', 'lua/**', 'ftdetect/**', 'plugin/**', '.github/workflows/engine.yml']
   pull_request:
-    paths: ['package*.json', '*.ts', 'tsconfig.json', 'goal-reader/**', 'driver/**', 'engine/**', 'tools/**', 'research/**', 'test/**', 'site/vec.json', 'nvim.lua', 'lua/**', 'ftdetect/**', 'plugin/**', '.github/workflows/engine.yml']
+    paths: ['package*.json', '*.ts', 'tsconfig.json', 'goal-reader/**', 'field-reader/**', 'driver/**', 'engine/**', 'tools/**', 'research/**', 'test/**', 'site/vec.json', 'nvim.lua', 'lua/**', 'ftdetect/**', 'plugin/**', '.github/workflows/engine.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -78,7 +78,7 @@ jobs:
           export ANTT_BIN="$RATTLE_ROOT/antt/target/debug/antt"
           if [[ ! -x "$ANTT_BIN" && -n "$FIELD_BASE" ]] &&
              git cat-file -e "$FIELD_BASE^{commit}" 2>/dev/null &&
-             git diff --quiet "$FIELD_BASE" HEAD -- research/fields tools/{bench-check,proof-trial,run-proof-trial}.sh .github/workflows/engine.yml; then
+             git diff --quiet "$FIELD_BASE" HEAD -- research/fields field-reader tools/{bench-check,proof-trial,run-proof-trial}.sh .github/workflows/engine.yml; then
             python3 research/fields/probe.py --skip-print
           else
             if [[ ! -x "$ANTT_BIN" ]]; then

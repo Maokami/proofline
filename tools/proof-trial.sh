@@ -11,7 +11,15 @@ toolchain=$(realpath -e "$1")
 snapshot=$(realpath -e "$2")
 crate=$3 prefix=$4 mode=$5
 shift 5
-[[ $mode == generated || $mode == remaining || $mode == verify ]] || fail "invalid mode"
+if [[ $mode == trace ]]; then
+  proof=${1:?expected a proof file}
+  shift
+  [[ $proof =~ ^proofs/([A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.antt$ && -f $snapshot/app/$proof ]] ||
+    fail "invalid trace source"
+  [[ ! -e $snapshot/artifacts && ${PROOFLINE_EXPORT:-0} == 0 ]] || fail "trace needs fresh inputs"
+elif [[ $mode != generated && $mode != remaining && $mode != verify ]]; then
+  fail "invalid mode"
+fi
 [[ -n $prefix && $prefix != -* ]] || fail "invalid function prefix"
 declare -A seen=()
 for name in "$crate" "$@"; do
@@ -147,6 +155,21 @@ if [[ $mode != verify ]]; then
 fi
 "$tool" theorem --crate-name "$crate" --output "$tmp/$crate.theorem" \
   "${flags[@]}" "${extra[@]}" "${selection[@]}" "$src"
+if [[ $mode == trace ]]; then
+  # Only this invocation's successful trial can supply a module. Ignore declaration history.
+  suffix=${proof#proofs/}
+  suffix=.${suffix%.antt}
+  module=Rattle-$crate-crate-proofs${suffix//\//.}
+  module=${module%.Lib}
+  artifact=$tmp/$crate.theorem.cache/$module.oantt
+  [[ -s $artifact && ! -L $artifact && $(stat -c %s "$artifact") -le 4194304 ]] ||
+    fail "missing or oversized proof module"
+  printf 'sidefang-trace-v1\t%s\t%s\t%s\t%s\t' "$module" "$prefix" \
+    "$(sha256sum < "$snapshot/app/$proof" | cut -d' ' -f1)" \
+    "$(sha256sum < "$artifact" | cut -d' ' -f1)" >&3
+  base64 -w0 "$artifact" >&3
+  echo >&3
+fi
 if [[ $mode == verify && ! -s $tmp/$crate.theorem ]]; then
   fail "the compiler produced no crate theorem"
 fi

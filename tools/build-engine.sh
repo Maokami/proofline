@@ -6,6 +6,7 @@ mkdir -p "$work"
 cd "$work"
 bash "$root/tools/fetch-toolchain.sh" "$PWD/release"
 release/bin/rattle-run --proved --name proofline_goals --build-only -o "$PWD/release/goal-reader" "$root/goal-reader"
+release/bin/rattle-run --proved --name sidefang_fields --build-only -o "$PWD/release/field-reader" "$root/field-reader"
 release/bin/rattle-run --proved --name proofline --build-only -o proofline "$root/engine"
 
 checkout() {

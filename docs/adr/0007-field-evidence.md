@@ -27,7 +27,7 @@ If any of these checks fail, keep the supported source or group information and 
 
 ## Consequences
 
-A reader can follow a source link immediately, then inspect separately what survived elaboration when matching data is available. Additional checks cost time and some links stay unresolved. Avoid inferring logical necessity, tactic order or executable behavior from term structure. The [research reader](../../research/fields/reader/src/main.rt) remains outside the editor until a bounded producer and freshness checks are available.
+A reader can follow a source link immediately, then inspect separately what survived elaboration when matching data is available. Additional checks cost time and some links stay unresolved. Avoid inferring logical necessity, tactic order or executable behavior from term structure. The [research reader](../../field-reader/src/main.rt) remains outside the editor until a bounded producer and freshness checks are available.
 
 ## Validation
 
