@@ -44,6 +44,9 @@ local function check()
   await('⊢ (loop-index.total + sum.result) < (2 ^ 8)', 120000)
   assert(signs()[47] == 'ProoflineGenerated' and not signs()[40])
   await('▶ overflow_add-total')
+  local state = require('proofline.info').panel().result
+  assert(state.proofState == 'generated' and state.ownerOrdinal > 0)
+  assert(find('snapshot ' .. state.revision), contents())
   local marker = assert(operation(), contents())
   assert(marker[2] == 46 and marker[4].virt_text[1][1]:find('1 generated'), vim.inspect(marker))
   assert(marker[4].end_col > marker[3] and marker[4].hl_group == 'Underlined')
@@ -56,6 +59,25 @@ local function check()
   assert(find('Goal sum-requires') and find('Goal sum-smaller'))
   assert(find('inferred links') and find('Show that the sum fits'))
   assert(find('▾ Goal overflow_add-total') and find('▸ Goal at-requires'))
+  -- Feed the same concrete compiler fact to the server twice. Crossing
+  -- function owners must withdraw even a byte-identical assumption.
+  local result = require('proofline.info').panel().result
+  local term = assert(result.goals[1].facts[1])
+  local buf = api.nvim_win_get_buf(source)
+  local client = assert(vim.lsp.get_clients({ bufnr = buf, name = 'rattle_lsp' })[1])
+  local function compare(owner)
+    local response = assert(client:request_sync('proofline/compare', {
+      base = { owner = result.owner, facts = { term, term }, given = {} },
+      selected = { owner = owner, facts = { term }, given = {} },
+    }, 5000, buf))
+    assert(not response.err, vim.inspect(response.err))
+    return response.result.facts
+  end
+  local same = compare(result.owner)
+  assert(vim.deep_equal(same.common, { term }) and vim.deep_equal(same.removed, { term }))
+  local other = compare('impl Other::sum')
+  assert(#other.common == 0 and vim.deep_equal(other.removed, { term, term })
+    and vim.deep_equal(other.added, { term }))
   local function press(key, label)
     if label then
       local start = assert(find(label), label)
@@ -165,6 +187,7 @@ local function check()
   timeline.choose(entry('overflow_add-index'))
   await('▾ Goal overflow_add-index')
   assert(find('reused') and vim.fn.line('.') == 48)
+  assert(find('Crate theorem current · under dependency contracts'), contents())
   move(47)
   await('▾ Goal overflow_add-total')
   api.nvim_set_current_win(panel)

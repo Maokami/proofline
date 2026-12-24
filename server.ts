@@ -18,11 +18,12 @@ import { project } from './workspace';
 import * as navigation from './navigation';
 import { scan, complete, docs } from './language';
 
-import { compareTerms } from './engine/host';
+import { compareTerms, evidence } from './engine/host';
+import type { Observation } from './observations';
 import { Workbench } from './workbench';
 import { answerScope, answerCompletions, answerLemmas } from './answerScope';
 import { proofChildren, proofSummary, proofTree } from './proofTree';
-import { proofRefs } from './proofRefs';
+import { fieldAt, proofRefs } from './proofRefs';
 import { proofSearch, termDefinitions } from './proofSearch';
 import { ProofGoals } from './goals';
 import { isHole } from './trialIssues';
@@ -357,10 +358,14 @@ connection.onRequest('proofline/verify', async (p: { textDocument: TextDocumentI
   const before = graph(file, true);
   if (p.revision !== undefined && p.revision !== revision)
     return { verified: false, stale: true, status: 'Sources changed, refresh goals' };
+  const issued = { revision, owner: 0 };
   const result = await trials.verify(root, before.files, name);
-  if (opened.get(file.doc.uri) !== file || graph(file, true) !== before)
-    return { verified: false, stale: true, status: 'Sources changed, retry' };
-  return result;
+  const current = opened.get(file.doc.uri) === file && graph(file, true) === before;
+  const proofState = evidence({ revision, owner: 0 }, issued, current ? 'theorem' : 'invalidate',
+    result.detached === false, Number(result.verified));
+  if (proofState === 'invalidated')
+    return { verified: false, stale: true, proofState, revision, status: 'Sources changed, retry' };
+  return { ...result, revision, proofState };
 });
 
 function reportedHole(file: Source, position: Position) {
@@ -413,11 +418,13 @@ connection.onRequest(
     const proof = path.relative(root, URI.parse(doc.uri).fsPath);
     const text = doc.getText();
     const input = text.slice(0, doc.offsetAt(range.start)) + p.term + text.slice(doc.offsetAt(range.end));
+    const issued = { revision, owner: 0 };
     const result = await trials.verify(root, before.files, proof, { file: proof, text: input, range });
     if (opened.get(doc.uri) !== file || graph(file, true) !== before)
       return { status: 'Sources changed, retry' };
     return {
       status: 'Temporary proof candidate · ' + result.status,
+      proofState: evidence({ revision, owner: 0 }, issued, 'preview', result.detached === false, Number(result.verified)),
       evidence: result.evidence,
       edit: result.verified ? { range, newText: p.term } : undefined,
     };
@@ -431,14 +438,21 @@ connection.onRequest(
     if (!root || companion) return { status: 'Open a Rattle crate', goals: [] };
     const before = graph(file, true);
     if (p.revision !== undefined && p.revision !== revision)
-      return { status: 'Sources changed, refresh goals', goals: [] };
+      return { status: 'Sources changed, refresh goals', goals: [], revision };
+    const issued = revision;
     const result = await bench.query(root, before, file, p.position, p.remaining === true,
       Number.isSafeInteger(p.panel) ? p.panel : undefined,
-      () => opened.get(file.doc.uri) === file && graph(file, true) === before);
+      () => opened.get(file.doc.uri) === file && graph(file, true) === before, issued);
     if (opened.get(file.doc.uri) !== file || graph(file, true) !== before)
-      return { status: 'Sources changed, retry', goals: [] };
-    if (p.remaining && 'issues' in result && result.issues) publishTrial(root, result.issues);
-    return { ...result, revision };
+      return { status: 'Sources changed, retry', goals: [], revision };
+    if (!('ownerOrdinal' in result) || !result.timeline) return { ...result, revision };
+    const focus = navigation.focus(before, file, file.doc.offsetAt(p.position));
+    const owner = focus ? before.functions.indexOf(focus) + 1 : 0;
+    const proofState = evidence({ revision, owner }, { revision: issued, owner: result.ownerOrdinal },
+      p.remaining ? 'remaining' : 'generated', result.detached === false, result.goals.length);
+    if (proofState === 'invalidated') return { status: 'Scope changed, refresh goals', goals: [], proofState, revision };
+    if (p.remaining && result.issues) publishTrial(root, result.issues);
+    return { ...result, revision, proofState };
   },
 );
 
@@ -447,22 +461,23 @@ connection.onRequest('proofline/pair', async (p: TextDocumentPositionParams) => 
   if (!root || companion) return { status: 'Open a Rattle crate' };
   const before = graph(file, true);
   const result = await bench.pair(root, before, file, p.position,
-    () => opened.get(file.doc.uri) === file && graph(file, true) === before);
+    () => opened.get(file.doc.uri) === file && graph(file, true) === before, revision);
   if (opened.get(file.doc.uri) !== file || graph(file, true) !== before)
     return { status: 'Sources changed, retry' };
   return result;
 });
 
-type Terms = { facts: string[]; given: string[] };
+type Terms = { owner: string; facts: string[]; given: string[] };
 connection.onRequest('proofline/compare', (p: { base: Terms; selected: Terms }) => ({
-  facts: compareTerms(p.base.facts, p.selected.facts),
-  given: compareTerms(p.base.given, p.selected.given),
+  facts: compareTerms(p.base.facts, p.selected.facts, p.base.owner, p.selected.owner),
+  given: compareTerms(p.base.given, p.selected.given, p.base.owner, p.selected.owner),
 }));
 
 connection.onRequest(
   'proofline/explore',
   (p: TextDocumentPositionParams & {
     revision: number;
+    observation?: Observation;
     action: 'references' | 'search' | 'definition' | 'tree' | 'summary' | 'children';
     path?: number[];
     name: string;
@@ -475,6 +490,13 @@ connection.onRequest(
     if (revision !== p.revision) return { items: [], status: 'Sources changed, refresh goals' };
     const owner = navigation.focus(current, file, file.doc.offsetAt(p.position));
     if (!owner) return { items: [] };
+    if (p.action !== 'search' && p.action !== 'definition') {
+      const key = current.keys[current.functions.indexOf(owner)];
+      if (!bench.observations.matches(revision, key, p.name, p.observation) ||
+          p.observation?.crate !== checkedProject?.crate ||
+          (!file.rt && fieldAt(owner, file, file.doc.offsetAt(p.position))?.name !== p.name))
+        return { items: [], status: 'Goal changed or ambiguous, refresh goals' };
+    }
     switch (p.action) {
       case 'summary':
       case 'children':

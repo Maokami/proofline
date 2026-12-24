@@ -43,9 +43,11 @@ local function explore(panel, action, query)
   if not origin then return end
   local result, goal = panel.result, panel.goals[panel.selected]
   if not goal then return vim.notify('Proofline · expand a goal first') end
+  if action == 'references' and not goal.proof then return vim.notify('Proofline · no unique answer') end
   if goal.missingSource then return vim.notify('Proofline · no source reported for this goal') end
   local params = vim.tbl_extend('force', origin.params, {
     revision = result.revision, action = action, query = query, name = goal.name, claim = goal.claim,
+    observation = goal.observation,
   })
   local function receive(err, reply)
     if not active(panel, result) then return end
@@ -106,7 +108,7 @@ local function timeline(panel)
   }, function(row)
     if not row or not active(panel, result) then return end
     for i, goal in ipairs(panel.goals) do
-      if goal.line == row.line and goal.name == row.name then
+      if row.observation and vim.deep_equal(goal.observation, row.observation) then
         panel.selected = i
         panel.redraw()
         api.nvim_win_set_cursor(panel.win, { panel.headings[i], 0 })
@@ -128,7 +130,7 @@ local function timeline(panel)
     local pos = row.source.anchor or row.source.range.start
     local line = api.nvim_buf_get_lines(result.origin.buf, pos.line, pos.line + 1, true)[1]
     api.nvim_win_set_cursor(panel.source, { pos.line + 1, vim.str_byteindex(line, panel.encoding, pos.character, true) })
-    panel.target = row
+    panel.target = row.observation
     api.nvim_exec_autocmds('CursorMoved', { group = 'ProoflineInfo', buffer = result.origin.buf })
   end)
 end

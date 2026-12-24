@@ -1,0 +1,19 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use [], false, ◌≡◌
+from Rattle.core.specs.Traits.Cmp use text_eq
+from Rattle.proofline.crate.given use cancel-given, compare-given
+from Rattle.proofline.specs use scan, compare as replay
+
+abbrev pub cancel {𝓁} : cancel-given {𝓁, _}
+cancel = record {
+  loop-x = λ now. scan text_eq now.term.now now.state now.x-iterator
+      ≡ scan text_eq now.term.now ([], false) now.args.base;
+}
+
+abbrev pub compare {𝓁} : compare-given {𝓁, _}
+compare = record {
+  loop-term = λ now. replay text_eq now.delta now.term-iterator
+      ≡ replay text_eq (now.args.base, [], []) now.args.current;
+}

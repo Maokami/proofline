@@ -164,6 +164,10 @@ When upgrading, rebuild the TypeScript host, install the matching driver and rer
 
 Run `:RattleGoals` on the addition. The panel shows four obligations on that line, including `(loop-index.total + sum.result) < (2 ^ 8)`. Press `\]` to jump to line 48 for the index bound and again for the return on line 50. At the return the local fact about `sum` has left scope. The optional driver supplies typed step ranges. Matching a unique step in the same file, function and line distinguishes repeated calls and highlights the selected operation. Without a match, line-level goals and inferred links remain available. Goals with no line are listed separately from located goals and receive no gutter mark.
 
+The paired pane tracks the selected obligation within the same trial. Choose `sum-smaller` on the recursive call and return from its answer to the same goal. Two macro expansions may point to the same invocation. In that case Proofline keeps the goals on their source line and omits the exact operator jump. See the [19-case comparison](docs/research/operation-links.md).
+
+The snapshot number identifies the inputs for this server session. After an explicit successful verification, the panel can show **Crate theorem current** alongside the generated goals. Editing clears the mark. The [checked Rattle rules](docs/design.md#snapshot-and-verification-state) distinguish that result from an empty trial, preview or detached check.
+
 To compare the recursive call with the addition, expand `sum-requires` and press `d`. Select `overflow_add-total` with `]g`. The two goals share 12 assumptions. Only the addition has the `sum` record with its result, postcondition and range. Enter expands shared entries and long terms. Comparison matches exact text within each group, including duplicates. It shows what is available, without tracing proof dependencies. A new goal response clears the comparison. Pinning with `p` freezes the whole view.
 
 | Panel key | Action |

@@ -3,6 +3,10 @@ from native.Bool use eqb
 from std.Bool use cond
 from std.Path use ◌≡◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Bool use Bool, true, false, not, ◌&&◌
+from std.Path use refl
+from std.Logic use ◌↔◌
 
 -- 0 is absence, 255 is ambiguity. Even duplicate paths may denote distinct sites.
 abbrev pub merge : ℕ → ℕ → ℕ
@@ -37,10 +41,194 @@ extend edge root seen sound parent child known link =
 pub collision-stays : (a b c : ℕ) → a ≢ 0 → b ≢ 0 → merge a (merge b c) ≡ 255
 collision-stays a b c ha hb = grind
 
--- The two conservation checks and exclusivity in compareTerms determine one split.
+-- A delivery belongs to one graph revision and one owner. Owner 0 denotes
+-- the crate. Function owners are positive ordinals within that revision.
+abbrev pub trial-state : ℕ → ℕ → ℕ → ℕ
+trial-state owner mode count =
+  cond (eqb owner 0) 0 (cond (eqb count 0) 3 mode)
+
+abbrev pub check-state : ℕ → ℕ → ℕ → ℕ
+check-state owner attached artifacts =
+  cond (eqb owner 0)
+    (cond (eqb artifacts 1) (cond (eqb attached 1) 5 4) 6)
+    0
+
+abbrev pub delivered : ℕ → ℕ → ℕ → ℕ → ℕ
+delivered owner event attached count =
+  cond (eqb event 1) (trial-state owner 1 count)
+    (cond (eqb event 2) (trial-state owner 2 count)
+      (cond (eqb event 3) (check-state owner attached count)
+        (cond (eqb event 4) 7 0)))
+
+abbrev pub evidence : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+evidence live focus issued owner event attached count =
+  cond (eqb live issued)
+    (cond (eqb focus owner) (delivered owner event attached count) 0) 0
+
+pub after-edit : (r s f o ev a n : ℕ) → r ≢ s → evidence r f s o ev a n ≡ 0
+after-edit r s f o ev a n changed = grind
+
+pub other-owner : (r s f o ev a n : ℕ) → f ≢ o → evidence r f s o ev a n ≡ 0
+other-owner r s f o ev a n different = grind
+
+pub crate-only : (r s f o ev a n : ℕ) → evidence r f s o ev a n ≡ 5
+  → (r ≡ s) × (f ≡ o) × (o ≡ 0) × (ev ≡ 3) × (a ≡ 1) × (n ≡ 1)
+crate-only r s f o ev a n green = grind
+
+pub attached-check : (r : ℕ) → evidence r 0 r 0 3 1 1 ≡ 5
+attached-check r = grind
+
+pub empty-no-verdict : (r f ev a : ℕ) → evidence r f r f ev a 0 ≢ 5
+empty-no-verdict r f ev a green = grind
+
+pub detached-no-verdict : (r f ev n : ℕ) → evidence r f r f ev 0 n ≢ 5
+detached-no-verdict r f ev n green = grind
+
+pub preview-no-verdict : (r f a n : ℕ) → evidence r f r f 4 a n ≢ 5
+preview-no-verdict r f a n green = grind
+
+-- Conservation and exclusivity determine a unique split at each term.
 pub diff-unique : (base current common added removed : ℕ)
   → common + removed ≡ base → common + added ≡ current
   → (added ≡ 0) ⊎ (removed ≡ 0)
   → (common ≡ base - (base - current)) × (added ≡ current - base) × (removed ≡ base - current)
 diff-unique base current common added removed before after exclusive =
   elim exclusive [ inl none ↦ (omega, omega, omega) | inr none ↦ (omega, omega, omega) ]
+
+-- Contexts are ordered lists of complete encoded terms. The native contract
+-- instantiates Equal with core's bytewise text_eq.
+
+abbrev pub Text : Type 0
+Text = List ℕ
+abbrev pub Terms : Type 0
+Terms = List Text
+abbrev pub Equal : Type 0
+Equal = Text → Text → Bool
+abbrev pub Pick : Type 0
+Pick = Terms × Bool
+abbrev pub Delta : Type 0
+Delta = Terms × Terms × Terms
+
+abbrev pub scan_one : Equal → Text → Pick → Text → Pick
+scan_one eq term s x =
+    cond (not s.1 && eq x term) (s.0, true) (s.0 ++ [ x ], s.1)
+
+abbrev pub scan : Equal → Text → Pick → Terms → Pick
+scan _ _ s [] = s
+scan eq term s (x ∷ xs) = scan eq term (scan_one eq term s x) xs
+
+abbrev pub classify : Equal → Delta → Text → Delta
+classify eq d term =
+    let p = scan eq term ([], false) d.0 in
+    cond p.1 (p.0, d.1 ++ [ term ], d.2) (p.0, d.1, d.2 ++ [ term ])
+
+abbrev pub compare : Equal → Delta → Terms → Delta
+compare _ d [] = d
+compare eq d (x ∷ xs) = compare eq (classify eq d x) xs
+
+abbrev pub context : Equal → Text → Text → Terms → Terms → Delta
+context eq owner next base current =
+    cond (eq owner next) (compare eq (base, [], []) current) (base, [], current)
+
+-- Arbitrary nonnegative weights include the indicator of any one exact
+-- term, so these laws conserve multiplicities, not just vector lengths.
+abbrev pub Exact : Equal → Type 0
+Exact eq = (x y : Text) → (eq x y ≡ true) ↔ (x ≡ y)
+
+abbrev pub mass : (Text → ℕ) → Terms → ℕ
+mass _ [] = 0
+mass w (x ∷ xs) = w x + mass w xs
+
+pub pushed : (w : Text → ℕ) (xs : Terms) (x : Text)
+    → mass w (xs ++ [ x ]) ≡ mass w xs + w x
+pushed w [] x = omega
+pushed w (y ∷ ys) x = omega (pushed w ys x)
+
+abbrev pub credit : (Text → ℕ) → Text → Pick → ℕ
+credit w t s = mass w s.0 + cond s.1 (w t) 0
+
+pub scanned : (eq : Equal) → Exact eq → (w : Text → ℕ) (t : Text) (s : Pick) (x : Text)
+    → credit w t (scan_one eq t s x) ≡ credit w t s + w x
+scanned eq exact w t s x = grind (pushed w s.0 x, (exact x t).0)
+
+pub scan-balance : (eq : Equal) → Exact eq → (w : Text → ℕ) (t : Text) (s : Pick) (xs : Terms)
+    → credit w t (scan eq t s xs) ≡ credit w t s + mass w xs
+scan-balance eq exact w t s [] = omega
+scan-balance eq exact w t s (x ∷ xs) =
+    omega (scan-balance eq exact w t (scan_one eq t s x) xs, scanned eq exact w t s x)
+
+abbrev pub before : (Text → ℕ) → Delta → ℕ
+before w d = mass w d.0 + mass w d.1
+
+abbrev pub after : (Text → ℕ) → Delta → ℕ
+after w d = mass w d.1 + mass w d.2
+
+pub classified : (eq : Equal) → Exact eq → (w : Text → ℕ) (d : Delta) (x : Text)
+    → (before w (classify eq d x) ≡ before w d) × (after w (classify eq d x) ≡ after w d + w x)
+classified eq exact w d x =
+    grind (scan-balance eq exact w x ([], false) d.0, pushed w d.1 x, pushed w d.2 x)
+
+pub compare-balance : (eq : Equal) → Exact eq → (w : Text → ℕ) (d : Delta) (xs : Terms)
+    → (before w (compare eq d xs) ≡ before w d)
+    × (after w (compare eq d xs) ≡ after w d + mass w xs)
+compare-balance eq exact w d [] = (refl, omega)
+compare-balance eq exact w d (x ∷ xs) =
+    let ih = compare-balance eq exact w (classify eq d x) xs in
+    let step = classified eq exact w d x in
+    (omega (ih.0, step.0), omega (ih.1, step.1))
+
+pub conservation : (eq : Equal) → Exact eq → (w : Text → ℕ) (a b : Text) (xs ys : Terms)
+    → (before w (context eq a b xs ys) ≡ mass w xs)
+    × (after w (context eq a b xs ys) ≡ mass w ys)
+conservation eq exact w a b xs ys = grind (compare-balance eq exact w (xs, [], []) ys)
+
+pub owner-isolation : (eq : Equal) → Exact eq → (a b : Text) (xs ys : Terms)
+    → a ≢ b → context eq a b xs ys ≡ (xs, [], ys)
+owner-isolation eq exact a b xs ys different = grind ((exact a b).0)
+
+abbrev pub indicator : Equal → Text → Text → ℕ
+indicator eq term x = cond (eq x term) 1 0
+
+pub missed : (eq : Equal) (t : Text) (s : Pick) (xs : Terms)
+    → (scan eq t s xs).1 ≡ false
+    → (s.1 ≡ false) × (mass (indicator eq t) xs ≡ 0)
+missed eq t s [] h = (h, refl)
+missed eq t s (x ∷ xs) h =
+    let ih = missed eq t (scan_one eq t s x) xs h in
+    grind (ih.0, ih.1)
+
+-- No exact term may be both an addition and a withdrawal within one owner.
+abbrev pub Exclusive : Equal → Text → Delta → Type 0
+Exclusive eq t d = (mass (indicator eq t) d.0 ≡ 0) ⊎ (mass (indicator eq t) d.2 ≡ 0)
+
+pub still-exclusive : (eq : Equal) → Exact eq → (t : Text) (d : Delta) (x : Text)
+    → Exclusive eq t d → Exclusive eq t (classify eq d x)
+still-exclusive eq exact t d x was =
+    let balance = scan-balance eq exact (indicator eq t) x ([], false) d.0 in
+    let absent = missed eq x ([], false) d.0 in
+    let appended = pushed (indicator eq t) d.2 x in
+    grind (balance, absent, appended, (exact x t).0)
+
+pub no-overlap : (eq : Equal) → Exact eq → (t : Text) (d : Delta) (xs : Terms)
+    → Exclusive eq t d → Exclusive eq t (compare eq d xs)
+no-overlap eq exact t d [] was = was
+no-overlap eq exact t d (x ∷ xs) was =
+    no-overlap eq exact t (classify eq d x) xs (still-exclusive eq exact t d x was)
+
+pub maximal : (eq : Equal) → Exact eq → (a t : Text) (xs ys : Terms)
+    → Exclusive eq t (context eq a a xs ys)
+maximal eq exact a t xs ys =
+    rw ((exact a a).1 refl) (no-overlap eq exact t (xs, [], []) ys (inr refl))
+
+pub Valid : Equal → Text → Text → Terms → Terms → Delta → Type 0
+Valid eq a b xs ys d =
+    ((w : Text → ℕ) → (before w d ≡ mass w xs) × (after w d ≡ mass w ys))
+    × (a ≢ b → d ≡ (xs, [], ys))
+    × (a ≡ b → (t : Text) → Exclusive eq t d)
+
+pub valid-context : (eq : Equal) → Exact eq → (a b : Text) (xs ys : Terms)
+    → Valid eq a b xs ys (context eq a b xs ys)
+unfolding Valid
+valid-context eq exact a b xs ys =
+    (λ w. conservation eq exact w a b xs ys, owner-isolation eq exact a b xs ys,
+     λ same t. rw same (maximal eq exact b t xs ys))

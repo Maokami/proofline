@@ -3,7 +3,8 @@ local M = {}
 local trial = api.nvim_create_namespace('proofline.trial')
 local operation = api.nvim_create_namespace('proofline.operation')
 local theorem = api.nvim_create_namespace('proofline.theorem')
-local locations = {}
+local locations, verified = {}, {}
+local latest = setmetatable({}, { __mode = 'k' })
 local active = { [trial] = {}, [theorem] = {} }
 
 local function colors()
@@ -19,6 +20,7 @@ local group = api.nvim_create_augroup('ProoflineProgress', { clear = true })
 api.nvim_create_autocmd('ColorScheme', { group = group, callback = colors })
 
 local function clear(ns, buf, finished)
+  if ns == theorem then verified[buf] = nil end
   if ns == trial then
     locations[buf] = nil
     if api.nvim_buf_is_loaded(buf) then api.nvim_buf_clear_namespace(buf, operation, 0, -1) end
@@ -36,6 +38,7 @@ function M.invalidate(client)
     clear(trial, buf)
     clear(theorem, buf)
   end
+  require('proofline.info').refresh_evidence(client)
 end
 
 local function mark(ns, buf, first, last, kind)
@@ -142,17 +145,52 @@ function M.jump(buf, direction)
   vim.notify('Proofline · no further goal lines in this function')
 end
 
+function M.receipt(client, revision)
+  for _, receipt in pairs(verified) do
+    if receipt.client == client.id and receipt.revision == revision then return receipt end
+  end
+end
+
+-- Only incoming replies can advance the workspace revision. A pinned tab may
+-- render an older result many times after another tab has checked new inputs.
+function M.observe(client, result)
+  local revision = result and result.revision
+  local previous = latest[client]
+  if type(revision) ~= 'number' then return true end
+  if previous and revision < previous then return false end
+  latest[client] = revision
+  local changed = previous ~= revision
+  for buf, receipt in pairs(verified) do
+    if receipt.client == client.id and (receipt.revision < revision or result.detached
+        or result.proofState == 'invalidated') then
+      clear(theorem, buf)
+      changed = true
+    end
+  end
+  if changed then require('proofline.info').refresh_evidence(client, revision) end
+  return true
+end
+
 function M.verify(buf, client, report, revision)
+  local previous = verified[buf]
   local current = begin(theorem, buf, report and function() report('Check superseded · verify again') end)
+  if previous then require('proofline.info').refresh_evidence(client) end
   mark(theorem, buf, 1, api.nvim_buf_line_count(buf), 'Pending')
   local function finish(err, result)
     if not current() then return end
     clear(theorem, buf, true)
-    if result and result.verified and not result.detached and not result.stale then
+    if not err and result and ((revision and result.revision and result.revision ~= revision)
+        or not M.observe(client, result)) then
+      result = { stale = true, status = 'Sources changed, retry' }
+    end
+    if not err and result and result.verified and result.proofState == 'crate'
+      and result.detached == false and not result.stale and type(result.revision) == 'number' then
+      verified[buf] = { client = client.id, revision = result.revision }
       mark(theorem, buf, 1, api.nvim_buf_line_count(buf), 'Theorem')
+      require('proofline.info').refresh_evidence(client)
     end
     local status = err and err.message or result and result.status or 'No theorem result'
-    if report then report(status, result and result.stale) end
+    if report then report(status, result and result.stale, verified[buf]) end
     if not report and api.nvim_get_current_buf() == buf then
       vim.lsp.util.open_floating_preview(vim.split(status, '\n'), 'rattle', { border = 'rounded' })
     end

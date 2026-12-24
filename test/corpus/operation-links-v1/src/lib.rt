@@ -1,0 +1,9 @@
+fn child(x: u8) -> u8 requires { x < 200 } { x }
+
+pub fn repeat(a: u8, b: u8) -> u8 {
+    let mut n = 0u8;
+    /* 한글 𝓁 */ n += child(a); n += child(a);
+    n += child(
+        b);
+    n
+}

@@ -54,6 +54,7 @@ jobs:
           node --test dist/test/proofTree.test.js dist/test/scaffold.test.js dist/test/answerScope.test.js
           node dist/test/driverGraph.js
           node dist/test/steps.js
+          node dist/test/operationLinks.js > "$RUNNER_TEMP/operation-links.json"
           node dist/test/trialBenchmark.js
           for suite in driver boundaries info vec upstream goals answers scaffold unfinished feedback; do
             nvim --headless -i NONE -u nvim.lua -c "luafile test/$suite.lua"

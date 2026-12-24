@@ -2,6 +2,18 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { load } from '../engine/host';
 const cases = new Map([
+  ['@context\t"f"\t"f"', 'ok'],
+  ['@context\t"f"', 'invalid'],
+  ['@context\t"f"\t"f"\tbad', 'invalid'],
+  ['@context\t"f"\t"f"\t-""\t-""\t+""', 'ok\t=""\t-""'],
+  ['@context\t"f"\t"f"\t-"x"\t+"x"\t+"x"', 'ok\t="x"\t+"x"'],
+  ['@context\t"f"\t"g"\t-"x : ℕ"\t+"x : ℕ"', 'ok\t+"x : ℕ"\t-"x : ℕ"'],
+  ['@context\t"f"\t"f"\t-"x : ℕ"\t+"x : ℤ"', 'ok\t+"x : ℤ"\t-"x : ℕ"'],
+  ['@context\t"f"\t"f"\t-"x"\t-"y"\t-"x"\t-"z"\t+"z"\t+"x"', 'ok\t="z"\t="x"\t-"y"\t-"x"'],
+  [
+    '@context\t"f"\t"f"\t-"a\\tb"\t+"a\\tb"\t+"join : { inl | inr }"',
+    'ok\t="a\\tb"\t+"join : { inl | inr }"',
+  ],
   ['@diff\t0\t0', '0\t0\t0'],
   ['@diff\t3\t1', '1\t0\t2'],
   ['@diff\t1\t3', '1\t2\t0'],
@@ -66,6 +78,23 @@ for (let i = 0; i < 128; i++) {
     [common, current - common, base - common].join('\t'),
   );
 }
+// Live revision and owner, issued revision and owner, event, attachment, count.
+for (const [event, owner, count, result] of [
+  [0, 0, 0, 0], [1, 1, 4, 1], [2, 1, 2, 2], [2, 1, 0, 3],
+  [3, 0, 0, 6], [3, 0, 1, 5], [3, 0, 2, 6], [3, 1, 1, 0], [4, 0, 1, 7],
+  [1, 0, 1, 0], [2, 0, 0, 0], [9, 0, 1, 0],
+]) {
+  for (const [live, focus, attached, expected] of [
+    [9, owner, 1, result], [10, owner, 1, 0], [9, owner + 1, 1, 0],
+    [9, owner, 0, result === 5 ? 4 : result],
+  ]) {
+    cases.set(['@evidence', live, focus, 9, owner, event, attached, count].join('\t'), String(expected));
+  }
+}
+cases.set('@evidence\t9\t0\t9\t0\t3\t1', 'invalid');
+cases.set('@evidence\t9\t0\t9\t0\t3\t1\t1\t1', 'invalid');
+cases.set('@evidence\tx\t0\t9\t0\t3\t1\t1', 'invalid');
+
 const input = [...cases.keys()].join('\n') + '\n';
 const expected = [...cases.values()].join('\n') + '\n';
 const actual = load(process.argv[2])(input);

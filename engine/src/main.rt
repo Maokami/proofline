@@ -23,6 +23,47 @@ pub fn unique(state: u8) -> bool
     state != 0 && state != 255
 }
 
+// The caller supplies the revision and the owner's ordinal in that graph.
+// Editing or receiving evidence for a different scope clears the result.
+#[total]
+pub fn evidence(live: usize, focus: usize, issued: usize, owner: usize,
+                event: usize, attached: usize, count: usize) -> u8
+    ensures { result ≡ specs.evidence live focus issued owner event attached count }
+    ensures fresh { result ≡ 5 → live ≡ issued }
+    ensures scope { result ≡ 5 → (focus ≡ 0) × (owner ≡ 0) }
+    ensures artifact { result ≡ 5 → (event ≡ 3) × (attached ≡ 1) × (count ≡ 1) }
+{
+    if live != issued || focus != owner {
+        return 0;
+    }
+    if event == 1 || event == 2 {
+        if owner == 0 { return 0; }
+        if count == 0 { return 3; }
+        if event == 1 { 1 } else { 2 }
+    } else if event == 3 {
+        if owner != 0 { return 0; }
+        if count != 1 { return 6; }
+        if attached == 1 { 5 } else { 4 }
+    } else if event == 4 {
+        7
+    } else {
+        0
+    }
+}
+
+fn delivery(text: &str) -> Option<u8> {
+    let mut fields = text.split('\t');
+    let live = fields.next()?.parse::<usize>().ok()?;
+    let focus = fields.next()?.parse::<usize>().ok()?;
+    let issued = fields.next()?.parse::<usize>().ok()?;
+    let owner = fields.next()?.parse::<usize>().ok()?;
+    let event = fields.next()?.parse::<usize>().ok()?;
+    let attached = fields.next()?.parse::<usize>().ok()?;
+    let count = fields.next()?.parse::<usize>().ok()?;
+    if fields.next().is_some() { return None; }
+    Some(evidence(live, focus, issued, owner, event, attached, count))
+}
+
 // One distinct term, with its multiplicity in each snapshot.
 #[total]
 pub fn diff_counts(base: usize, current: usize) -> (usize, usize, usize)
@@ -37,6 +78,72 @@ pub fn diff_counts(base: usize, current: usize) -> (usize, usize, usize)
         (base, current - base, 0)
     } else {
         (current, 0, base - current)
+    }
+}
+
+ghost { from Rattle.core.specs.Traits.Cmp use text_eq };
+
+type Pick = (Vec<String>, bool);
+type Delta = (Vec<String>, Vec<String>, Vec<String>);
+
+#[total]
+fn scan_one(term: &str, state: Pick, x: String) -> Pick
+    ensures { result ≡ specs.scan_one text_eq term.now state x }
+{
+    let (mut kept, found) = state;
+    if !found && x.as_str() == term {
+        (kept, true)
+    } else {
+        kept.push(x);
+        (kept, found)
+    }
+}
+
+#[total]
+fn cancel(base: Vec<String>, term: &str) -> Pick
+    ensures { result ≡ specs.scan text_eq term.now ([], false) base }
+{
+    let mut state = (Vec::new(), false);
+    for x in base {
+        state = scan_one(term, state, x);
+    }
+    state
+}
+
+#[total]
+fn classify(delta: Delta, term: String) -> Delta
+    ensures { result ≡ specs.classify text_eq delta term }
+{
+    let (base, mut common, mut added) = delta;
+    let (remaining, found) = cancel(base, term.as_str());
+    if found {
+        common.push(term);
+    } else {
+        added.push(term);
+    }
+    (remaining, common, added)
+}
+
+#[total]
+fn compare(base: Vec<String>, current: Vec<String>) -> Delta
+    ensures { result ≡ specs.compare text_eq (base, [], []) current }
+{
+    let mut delta = (base, Vec::new(), Vec::new());
+    for term in current {
+        delta = classify(delta, term);
+    }
+    delta
+}
+
+#[total]
+fn context(owner: &str, next: &str, base: Vec<String>, current: Vec<String>) -> Delta
+    ensures { result ≡ specs.context text_eq owner.now next.now base current }
+    ensures checked { specs.Valid text_eq owner.now next.now base current result }
+{
+    if owner == next {
+        compare(base, current)
+    } else {
+        (base, Vec::new(), current)
     }
 }
 
@@ -159,12 +266,53 @@ fn guide(input: &str) {
     println!();
 }
 
+// The host quotes each complete term as JSON, so a term cannot contain
+// a literal tab or newline. Keep that encoding opaque, including its quotes.
+#[unconfined]
+fn context_request(input: &str) {
+    let mut fields = input.split('\t');
+    let (Some(owner), Some(next)) = (fields.next(), fields.next()) else {
+        println!("invalid");
+        return;
+    };
+    let mut base = Vec::new();
+    let mut current = Vec::new();
+    for field in fields {
+        if let Some(term) = field.strip_prefix("-") {
+            base.push(term.to_string());
+        } else if let Some(term) = field.strip_prefix("+") {
+            current.push(term.to_string());
+        } else {
+            println!("invalid");
+            return;
+        }
+    }
+    let (removed, common, added) = context(owner, next, base, current);
+    print!("ok");
+    for term in common { print!("\t={term}"); }
+    for term in added { print!("\t+{term}"); }
+    for term in removed { print!("\t-{term}"); }
+    println!();
+}
+
 #[unconfined]
 fn answer(line: &str) {
     let Some((query, candidates)) = line.split_once('\t') else {
         println!("0");
         return;
     };
+    if query == "@evidence" {
+        if let Some(state) = delivery(candidates) {
+            println!("{state}");
+        } else {
+            println!("invalid");
+        }
+        return;
+    }
+    if query == "@context" {
+        context_request(candidates);
+        return;
+    }
     if query == "@diff" {
         if let Some((left, right)) = candidates.split_once('\t') {
             if let (Ok(base), Ok(current)) = (left.parse::<usize>(), right.parse::<usize>()) {

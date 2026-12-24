@@ -10,6 +10,20 @@ function M.panel()
   if panel and focus.owned(panel) then return panel end
 end
 
+function M.refresh_evidence(client, revision)
+  for _, panel in pairs(panels) do
+    local result = panel.result
+    if not panel.stale and focus.owned(panel) and result and result.origin
+      and result.origin.client == client and result.revision then
+      if revision and result.revision < revision then
+        panel.stale = true
+        result.attempt, result.verification, result.receipt = nil, nil, nil
+      end
+      panel.redraw()
+    end
+  end
+end
+
 local function difference(panel, base, selected)
   local result = panel.result
   local cached = result.diffs or {}
@@ -19,7 +33,7 @@ local function difference(panel, base, selected)
   local entry = {}
   cached[base][selected] = entry
   local origin = result.origin
-  local function terms(g) return { given = g.given, facts = g.facts } end
+  local function terms(g) return { owner = result.owner, given = g.given, facts = g.facts } end
   local sent = origin.client:request('proofline/compare', { base = terms(base), selected = terms(selected) },
     function(err, difference)
       entry.error, entry.diff = err and err.message, difference
@@ -54,11 +68,16 @@ local function draw(panel, rows, diagnostics, native, result)
     panel.baseLines = {}
     local mode = panel.remaining and 'remaining goals' or 'generated goals'
     local count = #result.goals > 0 and (' (%d)'):format(#result.goals) or ''
-    add('Rattle  ·  ' .. mode .. count .. (result.reused and '  ·  reused' or ''), nil, 'Title')
+    local snapshot = result.proofState and result.revision and ('  ·  snapshot %d'):format(result.revision) or ''
+    add('Rattle  ·  ' .. mode .. count .. (result.reused and '  ·  reused' or '') .. snapshot, nil, 'Title')
     for _, line in ipairs(vim.split(result.status, '\n', { plain = true })) do add(line, nil, 'Comment') end
     focus.header(panel, result, add)
-    if result.verification and not panel.stale then
+    local receipt = result.origin and not panel.stale
+      and require('proofline.progress').receipt(result.origin.client, result.revision)
+    if result.verification and not panel.stale and (not result.receipt or result.receipt == receipt) then
       add(result.verification, nil, 'DiagnosticInfo')
+    elseif receipt then
+      add('Crate theorem current · under dependency contracts', nil, 'ProoflineTheorem')
     end
     if result.owner then
       add(result.owner .. (result.answer and ('  ·  ' .. result.answer) or ''), nil, 'Function')
@@ -102,7 +121,7 @@ local function draw(panel, rows, diagnostics, native, result)
     end
     if panel.target and result.origin then
       for i, g in ipairs(goals) do
-        if g.name == panel.target.name and g.line == panel.target.line then panel.selected = i end
+        if vim.deep_equal(g.observation, panel.target) then panel.selected = i end
       end
       panel.target = nil
     end
@@ -300,6 +319,11 @@ local function ask(panel, win)
     render(rows, result)
   end, source)
   if not trial then return end
+  local paired = panel.paired
+  if paired and paired.win == win and not panel.stale and vim.deep_equal(paired.cursor, cursor) then
+    panel.target = paired.observation
+  end
+  panel.paired = nil
   local key = table.concat({ client.id, source, tick, cursor[1], cursor[2], tostring(panel.remaining) }, ':')
   if panel.key ~= key then
     panel.key, panel.selected, panel.expanded = key, 1, {}
@@ -312,6 +336,9 @@ local function ask(panel, win)
     finish_progress = require('proofline.progress').start(source, cursor[1], panel.remaining, params)
   end
   local function finish(err, reply)
+    if not err and not require('proofline.progress').observe(client, reply) then
+      err = { message = 'Sources changed, refresh goals' }
+    end
     finish_progress(err, reply)
     result = err and { status = err.message, goals = {} } or reply
     result.origin = { client = client, buf = source, tick = tick, params = params }

@@ -36,7 +36,15 @@ local function check()
   api.nvim_buf_set_lines(buf, 0, 0, false, { '// edited' })
   vim.cmd.doautocmd('TextChanged')
   assert(#marks('theorem') == 0)
-  print('Proofline keymaps, theorem and stale sign checks passed')
+  api.nvim_win_set_cursor(0, { 48, 18 })
+  vim.cmd('RattleGoals!')
+  local info = require('proofline.info')
+  assert(vim.wait(120000, function()
+    local panel = info.panel()
+    return panel and panel.result and panel.result.proofState == 'empty'
+  end), vim.inspect(info.panel() and info.panel().result.status))
+  assert(#marks('theorem') == 0, 'empty remaining trial granted a theorem')
+  print('Proofline keymaps, theorem, edit and empty trial sign checks passed')
 end
 local ok, err = xpcall(check, debug.traceback)
 if not ok then print(err); vim.cmd('cquit!') end

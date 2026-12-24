@@ -15,7 +15,7 @@ The [host](../engine/host.ts) exposes byte streams for batches of tab-separated 
 
 ## What is checked
 
-[AnTT](../engine/specs/Lib.antt) defines merge on natural numbers and proves both identities, collision, absorption and associativity. The Rattle contracts tie the byte decision to merge and specify exactly which states are unique. The native build uses the default proof tactic with `--proved`. The string parser, candidate enumeration, location mapping and compiler backend are outside these specific theorems. An incomplete candidate list can still produce a misleading unique match.
+[AnTT](../engine/specs/Lib.antt) defines merge on natural numbers and proves both identities, collision, absorption and associativity. The Rattle contracts tie the byte decision to merge and specify exactly which states are unique. The native build uses `--proved`. Its [ruleset](../engine/proofs/Lib.antt) includes the default tactic and a proof specializing the context algorithm to exact string equality. The string parser, candidate enumeration, location mapping and compiler backend are outside these specific theorems. An incomplete candidate list can still produce a misleading unique match.
 
 Run the independent spec check from the project root with a matching AnTT checkout and executable.
 
@@ -108,9 +108,34 @@ The Infoview keeps several kinds of evidence separate.
 - Trials run in a serialized queue with an eight-entry cache keyed by file, owner and mode for the current inputs. Snapshot changes invalidate queued and running trials. Generated trials omit ordinary app proof answers from both the directory and cache key. Only completed generated trials may survive an edit, after comparing the remaining inputs and toolchain identity. The Invariants and Impls files and subtrees stay in the key. Remaining-goal trials include answers. Explicit verification bypasses the cache. When a panel moves to another function, a queued trial can be skipped unless another panel or explicit caller still needs it. A cold request builds dependency interfaces and contracts. Later trials can reuse one [bounded bundle](trial-dependencies.md) across active-crate edits. Each theorem process runs in a separate sandbox. The contracts step uses only the pinned standard library names from the toolchain, following upstream `bazel/proofs.bzl`. Workspace names cannot shadow these libraries. A trial may omit callees and never produces a success bar.
 - Verification runs the pinned theorem step without trial or function filters and requires a fresh nonempty theorem file. The output is temporary. The result is conditional on the supplied contracts, standard artifacts and compiler selection. It does not verify the dependencies, every source line or the final executable. Editor changes clear the bars. Changes outside Neovim are checked on the next request.
 
+### Linking one observation
+
+The editor links a goal to its answer through a [trial observation](../observations.ts). A link belongs to a server revision, crate, source file, owner and mode. Its occurrence is the row in that trial's ordered timeline. Only a unique name within the owner with an in-scope source line can acquire a link. A changed selection, revision or answer invalidates it. A unique typed step adds a range and a reverse anchor only where the cursor can select the same step. When several steps share a range, or the pinned driver reports a macro label containing `!`, keep the line-level fallback. Several obligations sharing one actual call can still be selected separately.
+
+The observation is local to this snapshot. It is not an identifier supplied by the proof generator. See [the labeled examples](research/operation-links.md) for the distinction between an expression, a line and a source-level suggestion.
+
+### Snapshot and verification state
+
+A snapshot number is local to the server process. The host gives each function a positive ordinal within that snapshot and reserves zero for the crate. The [Rattle engine](../engine/src/main.rt) receives the current revision and owner, the issued revision and owner, the event, the attachment flag and a count. For trials the count is the number of goals at the selected location. For a theorem it is one only when the fresh artifact check succeeds.
+
+| Event | Permitted evidence |
+| --- | --- |
+| Edit, superseded request or mismatched owner or revision | Invalidated |
+| Function trial | Generated, remaining or empty |
+| Temporary replacement | Preview |
+| Explicit check of the crate | Failed, detached or current crate theorem |
+
+[AnTT](../engine/specs/Lib.antt) proves that accepting a crate theorem requires equal revisions, identical crate owners, the explicit verification event, an attached workspace and one artifact. It also proves that an empty trial, a detached check or a preview cannot grant this state. The total Rattle function implements the decision and has separate freshness, scope and artifact contracts. The [parity suite](../tools/parity.ts) compares the native and Wasm programs. The [editor test](../test/feedback.lua) checks an edit followed by an empty remaining trial.
+
+The host still owns snapshot collection, the owner map, process identity and the check for a fresh theorem. Neovim clears signs on edits and invalidates old receipts when a subsequent query observes different inputs. Changes outside the editor are visible at the next strict query. Neither the transport nor the Wasm backend carries a formal equivalence proof.
+
 ### Goal exploration
 
-`proofline/goals` returns the current line, a compact list of obligations in source order and a graph revision. The timeline compares fact names between adjacent entries. The panel compares full text with multiplicity for two goals in one response. The TypeScript host groups equal strings and preserves display order. The Rattle Wasm engine splits each pair of multiplicities. The native `diff_counts` contract and [AnTT uniqueness lemma](../engine/specs/Lib.antt) constrain common, added and removed counts. The host checks conservation and exclusivity. Those proofs do not cover how the host groups strings, or native-to-Wasm equivalence. Neither order implies runtime control flow.
+`proofline/goals` returns the current line, a compact list of obligations in source order and a graph revision. The timeline compares fact names between adjacent entries. The panel compares complete terms in two goals from the same response. Given terms and assumptions stay separate. Comparison uses exact printed text, including whitespace. A replacement removes the old term and adds the new one. Neither order implies runtime control flow.
+
+The host sends owner names and complete JSON-quoted strings in `@context` requests. For large inputs each request covers up to 16 distinct terms and 16 occurrences of each term per side. Equal occurrences of the same rank always travel together. The [Rattle engine](../engine/src/main.rt) cancels the first remaining equal term for each selected occurrence. The [AnTT contract](../engine/specs/Lib.antt) and [loop invariants](../engine/proofs/Invariants.antt) establish conservation for any term weight, including each term's multiplicity. Within an owner no term is both added and removed. Different owners share nothing.
+
+These guarantees start with the two lists passed to the native function. Encoding, grouping, owner attribution, display order and native-to-Wasm equivalence remain outside the proof. [Protocol fixtures](../tools/parity.ts) check native and Wasm responses against expected rows. [Host tests](../test/diff.test.ts) check reconstruction and [Neovim tests](../test/goals.lua) exercise real compiler facts and the panel.
 
 `proofline/explore` checks the revision before looking up source references, declaration names or search candidates. Local fact inspection uses the trial text. Source references need a unique matching record field or named answer in the resolved owner. The focused panel requests a summary for the selected field. It groups explicit binder projections separately from local or imported helper candidates. The dependency tree follows written references and limits recursion. Each expansion uses a zero-based path in one graph revision and requests one level at a time. A branch stops at cycles, ambiguous declarations or eight levels. Each response has at most 80 entries and reports truncation. Cached driver results describe a previous response for matching inputs. Process status is shown separately. It does not reconstruct a kernel proof term. Search ranks current-crate declarations and matches a bounded fragment of written types, without normalization or unification. These operations never promote a trial to a proof verdict.
 

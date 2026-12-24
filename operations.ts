@@ -40,8 +40,12 @@ export function stepsFor(rows: string[], file: string, owner: Owner): Step[] {
 // Keep unmatched steps in cursor selection so an inner call without a goal
 // cannot inherit the proof obligations of the expression around it.
 export function operations(steps: Step[], goals: { line: number; name: string }[]): Operation[] {
+  const span = ({ range: { start, end } }: Step) =>
+    [start.line, start.character, end.line, end.character].join(':');
+  const spans = new Map<string, number>();
   const byName = new Map<string, Step[]>();
   for (const step of steps) {
+    spans.set(span(step), (spans.get(span(step)) ?? 0) + 1);
     for (const suffix of suffixes[step.kind]) {
       const key = step.label + suffix;
       const bucket = byName.get(key) ?? [];
@@ -60,7 +64,10 @@ export function operations(steps: Step[], goals: { line: number; name: string }[
     const hits = byName.get(name);
     if (!line || duplicates.has(name) || hits?.length !== 1) continue;
     const step = hits[0];
-    if (step.range.start.line !== line - 1) continue;
+    // Expansion labels point at the invocation, not the generated operation.
+    // Two steps at one span differ from several obligations on one call.
+    if (step.label.includes('!') || spans.get(span(step)) !== 1 ||
+        step.range.start.line !== line - 1) continue;
     const operation = result.get(step) ?? { ...step, goals: [] as string[] };
     operation.goals.push(name);
     result.set(step, operation);
@@ -72,13 +79,16 @@ function before(a: Position, b: Position) {
   return a.line < b.line || (a.line === b.line && a.character < b.character);
 }
 
+export function containsCursor({ range, kind }: Step, cursor: Position) {
+  return (kind !== 'loop' || cursor.line === range.start.line) &&
+    !before(cursor, range.start) && before(cursor, range.end);
+}
+
 export function operationAtCursor<T extends Step>(ops: T[], cursor: Position) {
-  const hits = ops.filter(({ range, kind }) =>
-    (kind !== 'loop' || cursor.line === range.start.line) &&
-    !before(cursor, range.start) && before(cursor, range.end));
+  const hits = ops.filter((step) => containsCursor(step, cursor));
   const narrowest = hits.filter(({ range }) => hits.every((other) =>
     !before(range.start, other.range.start) && !before(other.range.end, range.end)));
-  if (narrowest.length === 1) return narrowest[0];
+  if (narrowest.length === 1 && !narrowest[0].label.includes('!')) return narrowest[0];
 }
 
 // A chained call can start at exactly the same byte as its receiver. Jump to

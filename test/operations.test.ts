@@ -38,7 +38,14 @@ test('do not manufacture operation spans for ambiguous or inconsistent evidence'
   assert.deepEqual(operations(rows, 'other', owner, goals), []);
   assert.deepEqual(operations([step('f()', 'child')], file, owner, goals), []);
   const same = operations([rows[0], step('child(a)', 'child-2')], file, owner, goals);
-  assert.equal(operationAtCursor(same, doc.positionAt(source.indexOf('child(a)'))), undefined);
+  assert.deepEqual(same, []);
+});
+
+test('a macro invocation cannot claim an exact step or fall through to its enclosing operation', () => {
+  const steps = stepsFor([rows[2], step('child(b)', 'check!abort')], file, owner);
+  const ops = match(steps, [...goals, { line: 2, name: 'check!abort-ends' }]);
+  assert.deepEqual(ops.map((op) => op.goals), [['overflow_add-n-2']]);
+  assert.equal(operationAtCursor(steps, doc.positionAt(source.indexOf('child(b)'))), undefined);
 });
 
 

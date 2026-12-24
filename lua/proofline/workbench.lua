@@ -31,7 +31,7 @@ local function locate(buf, target, encoding)
 end
 
 function M.follow(panel, goal)
-  if panel.pinned or not goal then return end
+  if panel.pinned or not goal or not goal.observation then return end
   local tab = api.nvim_win_get_tabpage(panel.win)
   local state = active[tab]
   if not state or not owned(tab, state.win, state.buf) or not owned(tab, state.origin, state.original)
@@ -42,12 +42,13 @@ function M.follow(panel, goal)
   local target = vim.bo[buf].filetype == 'rattle' and goal.source or goal.proof
   if not target or vim.uri_from_bufnr(buf) ~= target.uri then return end
   local ok, pos = pcall(locate, buf, target, panel.encoding)
-  if ok and not vim.deep_equal(api.nvim_win_get_cursor(win), pos) then
-    api.nvim_win_set_cursor(win, pos)
-  end
+  if not ok then return end
+  if not vim.deep_equal(api.nvim_win_get_cursor(win), pos) then api.nvim_win_set_cursor(win, pos) end
+  -- A single call may have both a precondition and a termination obligation.
+  panel.paired = { win = win, cursor = pos, observation = goal.observation }
 end
 
-local function layout(tab, state, target, split, encoding, generated)
+local function layout(tab, state, target, split, encoding)
   local buf, cursor
   if target then
     buf = vim.uri_to_bufnr(target.uri)
@@ -62,7 +63,7 @@ local function layout(tab, state, target, split, encoding, generated)
   if existing and existing.pinned then
     vim.notify('Proofline · keeping the pinned Infoview')
   else
-    if existing and existing.remaining and not generated then vim.cmd('RattleGoals!') else vim.cmd.RattleGoals() end
+    vim.cmd.RattleGoals()
     if not existing then state.panel = info.panel() end
   end
 
@@ -125,7 +126,7 @@ function M.open()
     if not pair then active[tab] = nil; return end
     local target = pair[from_source and 'proof' or 'source']
     local ok, win = pcall(layout, tab, state, target, from_source and 'below' or 'above',
-      client.offset_encoding, pair.missing or pair.goalsOnly)
+      client.offset_encoding)
     if not ok then
       close(tab, state)
       vim.notify('Proofline · ' .. tostring(win), vim.log.levels.WARN)
@@ -133,7 +134,7 @@ function M.open()
     end
     local panel = info.panel()
     if from_source and pair.label and panel and not panel.pinned then
-      panel.target = { name = pair.label, line = pair.source.range.start.line + 1 }
+      panel.target = pair.observation
     end
     if pair.draft and win then
       require('proofline.scaffold').preview(pair, win, client, params, function() return current(true) end)
@@ -141,6 +142,25 @@ function M.open()
       vim.notify('Proofline · ' .. pair.status)
     end
     if not win and not state.panel then active[tab] = nil end
+  end
+  local function choose(item)
+    if not item then return show(nil) end
+    if not current() then return end
+    -- The proof buffer may have changed while the picker was open.
+    local sent = client:request('proofline/pair', params, function(err, latest)
+      if not current() then return end
+      if not err and type(latest) == 'table' then
+        for _, pair in ipairs(latest.pairs or { latest }) do
+          if pair.observation and vim.deep_equal(pair, item) then return show(pair) end
+        end
+      end
+      active[tab] = nil
+      vim.notify('Proofline · selection changed, reopen Workbench')
+    end)
+    if not sent then
+      active[tab] = nil
+      vim.notify('Proofline · could not recheck the selection')
+    end
   end
   -- Omit bufnr so Neovim flushes pending edits in the proof buffers too.
   local sent = client:request('proofline/pair', params, function(err, pair)
@@ -152,7 +172,7 @@ function M.open()
         prompt = pair.status, format_item = function(item)
           return item.label .. (item.draft and ' · missing answer' or item.missing and ' · goals only' or '')
         end,
-      }, show)
+      }, choose)
     end
     if not err and from_source and (pair.goalsOnly or pair.missing) then return show(pair) end
     if err or not pair.proof or not pair.source then
