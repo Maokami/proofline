@@ -37,15 +37,17 @@ function M.run(buf, opts)
       if not current() then return vim.notify('Proofline · cursor or buffer changed, discarded candidate') end
       local status = err and err.message or result.status
       if not err and result.edit then
-        if opts.bang and vim.bo[buf].modifiable then
+        if opts.bang and vim.bo[buf].modifiable and not vim.bo[buf].readonly then
           vim.lsp.util.apply_text_edits({ result.edit }, buf, client.offset_encoding)
           status = status .. '\nApplied in this buffer · unsaved'
+        elseif opts.bang then
+          status = status .. '\nPreview only · buffer is read-only'
         else
           status = status .. '\nPreview only · use :RattleTry! to check and apply'
         end
       end
       vim.lsp.util.open_floating_preview(vim.split(status, '\n'), 'plaintext', { border = 'rounded' })
-    end, buf)
+    end)
     if not sent and active[buf] == request then
       active[buf] = nil
       vim.notify('Proofline · could not request a candidate check')

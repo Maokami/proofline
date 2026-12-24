@@ -59,6 +59,7 @@ type CheckedCrate = {
 let crate: CheckedCrate | undefined;
 const checked = new Map<string, Diagnostic[]>();
 const proofDiagnostics = new Map<string, Diagnostic[]>();
+let proofRevision: number | undefined;
 
 function publish(uri: string) {
   const source = opened.get(uri);
@@ -74,11 +75,15 @@ function clearChecks(includeProof = true) {
   crate = undefined;
   const dirty = new Set([...checked.keys(), ...(includeProof ? proofDiagnostics.keys() : [])]);
   checked.clear();
-  if (includeProof) proofDiagnostics.clear();
+  if (includeProof) {
+    proofDiagnostics.clear();
+    proofRevision = undefined;
+  }
   dirty.forEach(publish);
 }
 
 function publishTrial(base: string, issues: { file: string; diagnostic: Diagnostic }[]) {
+  proofRevision = revision;
   for (const uri of opened.keys()) {
     const name = path.relative(base, URI.parse(uri).fsPath);
     const messages = issues.filter((issue) => issue.file === name).map((issue) => issue.diagnostic);
@@ -351,6 +356,17 @@ connection.onRequest('proofline/verify', async (p: { textDocument: TextDocumentI
   return result;
 });
 
+function reportedHole(file: Source, position: Position) {
+  if (proofRevision !== revision) return;
+  const { doc } = file;
+  const at = doc.offsetAt(position);
+  const holes = proofDiagnostics.get(doc.uri)?.filter(({ code, range }) =>
+    code === 'hole' && doc.offsetAt(range.start) <= at && at < doc.offsetAt(range.end));
+  if (holes?.length !== 1) return;
+  const { range } = holes[0];
+  return /^\?[\p{L}\p{M}\p{N}_'?-]*$/u.test(doc.getText(range)) ? range : undefined;
+}
+
 connection.onRequest(
   'proofline/try',
   async (p: TextDocumentPositionParams & { term: string }) => {
@@ -359,23 +375,18 @@ connection.onRequest(
     if (!root || companion || file.rt) return { status: 'Open an AnTT proof in a Rattle crate' };
     if (!p.term.trim() || p.term.length > 8192 || /[\r\n\0]/.test(p.term))
       return { status: 'Enter one proof expression on a single line' };
-    const at = doc.offsetAt(p.position);
-    const holes = proofDiagnostics.get(doc.uri)?.filter(({ code, range }) =>
-      code === 'hole' && doc.offsetAt(range.start) <= at && at < doc.offsetAt(range.end));
-    if (holes?.length !== 1) return { status: 'Run :RattleGoals! and place the cursor on a reported hole' };
-    const { range } = holes[0];
-    const original = doc.getText(range);
-    if (!/^\?[\p{L}\p{M}\p{N}_'?-]*$/u.test(original))
-      return { status: 'Expected a single named hole' };
     const before = graph(file, true);
+    const range = reportedHole(file, p.position);
+    if (!range) return { status: 'Run :RattleGoals! and place the cursor on a reported hole' };
     const proof = path.relative(root, URI.parse(doc.uri).fsPath);
     const text = doc.getText();
     const input = text.slice(0, doc.offsetAt(range.start)) + p.term + text.slice(doc.offsetAt(range.end));
-    const result = await trials.verify(root, before.files, proof, { file: proof, text: input });
+    const result = await trials.verify(root, before.files, proof, { file: proof, text: input, range });
     if (opened.get(doc.uri) !== file || graph(file, true) !== before)
       return { status: 'Sources changed, retry' };
     return {
       status: 'Temporary proof candidate · ' + result.status,
+      evidence: result.evidence,
       edit: result.verified ? { range, newText: p.term } : undefined,
     };
   },
