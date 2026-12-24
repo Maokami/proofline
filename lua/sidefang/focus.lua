@@ -160,7 +160,7 @@ local function tree(panel, goal, branch, add, width, trace)
     local marker = expandable and (open and '▾ ' or '▸ ') or '↳ '
     local label = prefix .. marker .. node.label
     local detail = node.detail
-    if node.declaration and detail ~= 'Depth limit' and detail ~= 'Cycle' then
+    if node.declaration and detail ~= 'Depth limit' and detail ~= 'Cycle' and detail ~= 'Already shown' then
       detail = vim.fs.basename(vim.uri_to_fname(node.declaration.uri)) .. ':' .. (node.declaration.range.start.line + 1)
     end
     local target = node.declaration or node

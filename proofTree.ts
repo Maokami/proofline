@@ -370,26 +370,33 @@ export function proofTrace(
   }
   function visit(path: number[], parent?: Declaration): TraceBranch {
     const branch: TraceBranch = { items: [], truncated: false };
-    const grouped = new Map<string, { edge: Edge; count: number }>();
+    const grouped = new Map<Declaration | string, { edge: Edge; count: number; labels: Set<string> }>();
     let occurrences = 0;
     for (const edge of direct(parent)) {
       if (++occurrences > 2048) return { items: [], truncated: true };
-      const earlier = grouped.get(edge.use.label);
-      if (earlier) earlier.count++;
-      else if (grouped.size < width) grouped.set(edge.use.label, { edge, count: 1 });
-      else branch.truncated = true;
+      // The printer counts definitions, so aliases of one declaration share a row.
+      const decl = edge.targets.length === 1 ? edge.targets[0].decl : undefined;
+      const key = decl ?? edge.use.label;
+      const earlier = grouped.get(key);
+      if (earlier) {
+        earlier.count++;
+        earlier.labels.add(edge.use.label);
+      } else if (grouped.size < width) {
+        grouped.set(key, { edge, count: 1, labels: new Set([edge.use.label]) });
+      } else branch.truncated = true;
     }
     const counts = parent
       ? terms && qualified(parent) === terms.module + '.' + parent.name
         ? terms.helpers.get(parent.name) : undefined
       : terms?.field;
-    for (const { edge, count } of grouped.values()) {
+    for (const { edge, count, labels } of grouped.values()) {
       if (!remaining) { branch.truncated = true; break; }
       remaining--;
       const decl = edge.targets.length === 1 && edge.targets[0].decl;
       const ref = reference(edge);
       const node: TraceChild = {
-        ...ref, path: [...path, branch.items.length], depth: path.length + 1,
+        ...ref, label: [...labels].slice(0, 3).join(' / ') + (labels.size > 3 ? ' / …' : ''),
+        path: [...path, branch.items.length], depth: path.length + 1,
         written: count, expandable: false,
       };
       branch.items.push(node);

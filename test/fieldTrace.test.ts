@@ -107,6 +107,23 @@ test('a source occurrence can have two, zero or unknown printed occurrences', ()
   assert.equal(proofTrace('/crate', twice, twice.functions[0], 'returns', 'demo').items[0].written, 2);
 });
 
+test('two spellings of one definition share one occurrence count per parent', () => {
+  const g = graph('local_step (A.step known.requires)', [
+    'from Rattle.demo.crate.proofs.A use step as local_step',
+    'use Rattle.demo.crate.proofs.A as A',
+  ].join('\n'));
+  const extra = scan(TextDocument.create('file:///crate/proofs/A.antt', 'antt', 1,
+    'pub step : Type\nstep x = x'));
+  const both = index([...g.files, extra]);
+  const printed = readTerms(rows.replaceAll(helper, mod + '.A.step'), mod, proof, [owner, 'step'], 'returns');
+  const refs = proofTrace('/crate', both, both.functions[0], 'returns', 'demo', printed).items;
+  const found = refs.filter(r => r.declaration?.uri === extra.doc.uri);
+  assert.equal(found.length, 1);
+  assert.equal(found[0].written, 2);
+  assert.equal(found[0].printed, 2);
+  assert.equal(found[0].label, 'local_step / A.step');
+});
+
 test('two source declarations cannot inherit one printed count', () => {
   const g = graph('step known.requires', 'step : Type\nstep = a\nstep : Type\nstep = b');
   const [node] = proofTrace('/crate', g, g.functions[0], 'returns', 'demo',

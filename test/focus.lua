@@ -92,6 +92,7 @@ local function run()
       { depth = 1, label = 'with_this_child', detail = 'candidate', written = 1, printed = 2,
         declaration = loc, branch = { truncated = true, items = {
           { depth = 2, label = 'sum_from-next', detail = 'candidate', written = 1, printed = 1 },
+          { depth = 2, label = 'seen', detail = 'Already shown', written = 1, declaration = loc },
           { depth = 2, label = 'back', detail = 'Cycle', written = 1, declaration = loc },
           { depth = 2, label = 'last', detail = 'Depth limit', written = 1, declaration = loc },
         } } },
@@ -115,7 +116,7 @@ local function run()
   assert(p.links[api.nvim_win_get_cursor(p.win)[1]].uri == loc.uri)
   press('<Space>')
   assert(has('sum_from-next') and has('written 1 · printed 1') and has('printed unavailable'))
-  assert(has('Cycle') and has('Depth limit') and has('More references omitted'))
+  assert(has('Cycle') and has('Already shown') and has('Depth limit') and has('More references omitted'))
   api.nvim_win_set_width(p.win, 26)
   api.nvim_exec_autocmds('WinResized', {})
   for _, line in ipairs(api.nvim_buf_get_lines(p.buf, 0, -1, false)) do
