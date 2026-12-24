@@ -126,6 +126,76 @@ local function check()
   choose()
   assert(#windows() == 3 and info.panel().target.name == 'sum-smaller')
   vim.cmd.RattleWorkbench()
+  vim.cmd.RattleWorkbench()
+  pending(nil, { goalsOnly = true, status = 'No unique source-to-proof link' })
+  assert(#windows() == 2 and notice:find('No unique source') and info.panel().remaining == false)
+  vim.cmd.RattleWorkbench()
+  assert(#windows() == 1)
+
+  local record = { '  returns = tt;', '}' }
+  api.nvim_buf_set_lines(proof, 0, -1, false, record)
+  local missing = {
+    label = 'sum-smaller', source = rt, missing = true,
+    proof = { uri = antt.uri, range = { start = { line = 1, character = 0 } } },
+    draft = { text = '  sum-smaller = ?goal;', digest = vim.fn.sha256(table.concat(record, '\n')) },
+  }
+  local confirm
+  vim.ui.select = function(items, opts, callback)
+    if opts.format_item then
+      assert(opts.format_item(items[2]) == 'sum-smaller · missing answer')
+      callback(items[2])
+      return
+    end
+    assert(items[1] == 'Keep unchanged' and items[2]:find(missing.draft.text, 1, true))
+    confirm = function(index) callback(items[index]) end
+  end
+  local function preview()
+    confirm = nil
+    vim.cmd.RattleWorkbench()
+    pending(nil, { pairs = { pair, missing } })
+    assert(confirm and #windows() == 3 and api.nvim_get_current_win() == origin, notice)
+    assert(vim.deep_equal(record, api.nvim_buf_get_lines(proof, 0, -1, false)))
+  end
+  preview()
+  confirm(1)
+  vim.cmd.RattleWorkbench()
+  preview()
+  api.nvim_buf_set_lines(proof, 0, 1, false, { '  changed = tt;' })
+  confirm(2)
+  assert(notice:find('expired') and api.nvim_buf_line_count(proof) == 2)
+  vim.cmd.RattleWorkbench()
+  api.nvim_buf_set_lines(proof, 0, -1, false, record)
+
+  preview()
+  api.nvim_win_set_cursor(vim.fn.bufwinid(proof), { 1, 0 })
+  confirm(2)
+  assert(notice:find('expired') and api.nvim_buf_line_count(proof) == 2)
+  vim.cmd.RattleWorkbench()
+  preview()
+  confirm(2)
+  vim.bo[proof].readonly = true
+  pending(nil, missing)
+  assert(notice:find('read%-only') and api.nvim_buf_line_count(proof) == 2)
+  vim.bo[proof].readonly = false
+  vim.cmd.RattleWorkbench()
+
+  preview()
+  confirm(2)
+  pending(nil, pair)
+  assert(notice:find('target changed') and api.nvim_buf_line_count(proof) == 2)
+  vim.cmd.RattleWorkbench()
+  preview()
+  confirm(2)
+  vim.cmd.RattleWorkbench()
+  pending(nil, missing)
+  assert(#windows() == 1 and api.nvim_buf_line_count(proof) == 2)
+  preview()
+  confirm(2)
+  pending(nil, vim.deepcopy({ pairs = { pair, missing } }))
+  assert(api.nvim_buf_get_lines(proof, 1, 2, false)[1] == missing.draft.text)
+  assert(api.nvim_get_current_win() == origin and vim.bo[proof].modified)
+  vim.cmd.RattleWorkbench()
+  assert(#windows() == 1)
   print('Proofline workbench layout, ownership, pins, stale replies and unsaved buffers passed')
 end
 local ok, err = xpcall(check, debug.traceback)
