@@ -57,6 +57,20 @@ local function check()
     assert(reply and not reply.err, vim.inspect(reply))
     return reply.result
   end
+  local mixed = 'pub fn run() -> bool { renamed() && crate::helper::value() && value() }'
+  replace({ 'mod helper;', 'use crate::helper::value as renamed;', 'pub fn value() -> bool { false }', mixed })
+  expect('RattleCheck', 'passed')
+  local renamed, qualified = at_call(4, 'renamed()'), at_call(4, 'value()')
+  for _, cursor in ipairs({ renamed, qualified }) do
+    cursor.context = { includeDeclaration = false }
+    local uses = request('references', cursor)
+    assert(#uses == 2 and vim.deep_equal(uses[1].range.start, renamed.position)
+      and vim.deep_equal(uses[2].range.start, qualified.position), vim.inspect(uses))
+    cursor.context.includeDeclaration = true
+    local all = request('references', cursor)
+    assert(#all == 3 and all[1].uri:find('src/helper.rt', 1, true), vim.inspect(all))
+  end
+
   if vim.env.PROOFLINE_STDLIB or vim.env.SIDEFANG_STDLIB then
     replace({ 'pub fn new() -> bool { false }', 'pub fn xs() -> Vec<u8> { Vec::new() }' })
     expect('RattleCheck', 'passed')
@@ -80,6 +94,8 @@ local function check()
   assert(seen:find('app::b::value', 1, true), seen)
   local ambiguous = at_call(4, 'value()')
   assert(#request('definition', ambiguous) == 0)
+  ambiguous.context = { includeDeclaration = true }
+  assert(#request('references', ambiguous) == 0)
   local hover_result = request('hover', ambiguous)
   assert(hover_result == nil or hover_result == vim.NIL, vim.inspect(hover_result))
 
@@ -92,6 +108,8 @@ local function check()
   local repeated = at_call(3, 'value()')
   local info = request('hover', repeated)
   assert(info.contents.value:find('Rattle compiler · app::value', 1, true), vim.inspect(info))
+  repeated.context = { includeDeclaration = false }
+  assert(#request('references', repeated) == 1)
 
   replace({ 'pub fn f(x: bool) -> bool { x }', 'pub fn run(f: fn() -> bool) -> bool { crate::f(f()) }' })
   local indirect = at_call(2, 'f()')
