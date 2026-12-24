@@ -10,6 +10,7 @@ A decision record explains a choice future maintainers will need to understand. 
 | [0004](0004-candidate-evidence.md) | Accepted | Attribute candidate diagnostics without inferring local acceptance |
 | [0005](0005-structured-report.md) | Accepted | Keep formatted observations separate from compiler-origin reports |
 | [0006](0006-checker-lifetime.md) | Accepted | Keep proof checks fresh across edits and compiler replacements |
+| [0007](0007-field-evidence.md) | Proposed | Attribute dependencies to source occurrences, group reads or printed field terms |
 
 ## When a record helps
 
