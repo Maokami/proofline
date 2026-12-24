@@ -473,13 +473,23 @@ api.nvim_create_autocmd({ 'CursorMoved', 'BufEnter', 'LspAttach', 'DiagnosticCha
   callback = function(event)
     local panel = M.panel()
     if not panel or panel.pinned or event.buf == panel.buf or event.buf ~= api.nvim_get_current_buf() then return end
+    -- Only shorten a pure cursor burst inside the completed trial's function.
+    -- A trailing CursorMoved must not accelerate a pending edit or diagnostic.
+    local result = panel.result
+    local origin = result and result.origin
+    local row = api.nvim_win_get_cursor(0)[1] - 1
+    local fast = event.event == 'CursorMoved' and panel.slowSerial ~= panel.serial
+      and not panel.stale and origin and origin.buf == event.buf and origin.tick == api.nvim_buf_get_changedtick(event.buf)
+      and result.timeline and result.scope and not result.answer
+      and result.scope.start.line <= row and row <= result.scope['end'].line
     panel.serial = panel.serial + 1
     local serial, source = panel.serial, api.nvim_get_current_win()
+    if not fast then panel.slowSerial = serial end
     vim.defer_fn(function()
       if panel.serial ~= serial or panel.pinned or M.panel() ~= panel then return end
       if not api.nvim_win_is_valid(source) or api.nvim_win_get_buf(source) ~= event.buf then return end
       ask(panel, source)
-    end, 120)
+    end, fast and 35 or 120)
   end,
 })
 api.nvim_create_autocmd({ 'WinResized', 'VimResized' }, {
