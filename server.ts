@@ -19,10 +19,11 @@ import * as navigation from './navigation';
 import { scan, complete, docs } from './language';
 
 import { compareTerms, evidence } from './engine/host';
+import type { Observation } from './observations';
 import { Workbench } from './workbench';
 import { answerScope, answerCompletions, answerLemmas } from './answerScope';
 import { proofChildren, proofSummary, proofTree } from './proofTree';
-import { proofRefs } from './proofRefs';
+import { fieldAt, proofRefs } from './proofRefs';
 import { proofSearch, termDefinitions } from './proofSearch';
 import { ProofGoals } from './goals';
 import { isHole } from './trialIssues';
@@ -441,7 +442,7 @@ connection.onRequest(
     const issued = revision;
     const result = await bench.query(root, before, file, p.position, p.remaining === true,
       Number.isSafeInteger(p.panel) ? p.panel : undefined,
-      () => opened.get(file.doc.uri) === file && graph(file, true) === before);
+      () => opened.get(file.doc.uri) === file && graph(file, true) === before, issued);
     if (opened.get(file.doc.uri) !== file || graph(file, true) !== before)
       return { status: 'Sources changed, retry', goals: [] };
     if (!('ownerOrdinal' in result) || !result.timeline) return { ...result, revision };
@@ -460,7 +461,7 @@ connection.onRequest('proofline/pair', async (p: TextDocumentPositionParams) => 
   if (!root || companion) return { status: 'Open a Rattle crate' };
   const before = graph(file, true);
   const result = await bench.pair(root, before, file, p.position,
-    () => opened.get(file.doc.uri) === file && graph(file, true) === before);
+    () => opened.get(file.doc.uri) === file && graph(file, true) === before, revision);
   if (opened.get(file.doc.uri) !== file || graph(file, true) !== before)
     return { status: 'Sources changed, retry' };
   return result;
@@ -476,6 +477,7 @@ connection.onRequest(
   'proofline/explore',
   (p: TextDocumentPositionParams & {
     revision: number;
+    observation?: Observation;
     action: 'references' | 'search' | 'definition' | 'tree' | 'summary' | 'children';
     path?: number[];
     name: string;
@@ -488,6 +490,13 @@ connection.onRequest(
     if (revision !== p.revision) return { items: [], status: 'Sources changed, refresh goals' };
     const owner = navigation.focus(current, file, file.doc.offsetAt(p.position));
     if (!owner) return { items: [] };
+    if (p.action !== 'search' && p.action !== 'definition') {
+      const key = current.keys[current.functions.indexOf(owner)];
+      if (!bench.observations.matches(revision, key, p.name, p.observation) ||
+          p.observation?.crate !== checkedProject?.crate ||
+          (!file.rt && fieldAt(owner, file, file.doc.offsetAt(p.position))?.name !== p.name))
+        return { items: [], status: 'Goal changed or ambiguous, refresh goals' };
+    }
     switch (p.action) {
       case 'summary':
       case 'children':

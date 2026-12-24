@@ -113,8 +113,8 @@ local function check()
     choose = function() callback(items[2]) end
   end
   local choices = { pairs = {
-    { label = 'sum-requires', source = rt, proof = antt },
-    { label = 'sum-smaller', source = rt, proof = antt },
+    { label = 'sum-requires', source = rt, proof = antt, observation = { name = 'sum-requires', revision = 1 } },
+    { label = 'sum-smaller', source = rt, proof = antt, observation = { name = 'sum-smaller', revision = 1 } },
   } }
   vim.cmd.RattleWorkbench()
   pending(nil, choices)
@@ -124,6 +124,14 @@ local function check()
   vim.cmd.RattleWorkbench()
   pending(nil, choices)
   choose()
+  local changed = vim.deepcopy(choices)
+  changed.pairs[2].observation.revision = 2
+  pending(nil, changed)
+  assert(#windows() == 1 and notice:find('selection changed'), 'same label from a later snapshot was accepted')
+  vim.cmd.RattleWorkbench()
+  pending(nil, choices)
+  choose()
+  pending(nil, choices)
   assert(#windows() == 3 and info.panel().target.name == 'sum-smaller')
   vim.cmd.RattleWorkbench()
   vim.cmd.RattleWorkbench()
@@ -135,7 +143,7 @@ local function check()
   local record = { '  returns = tt;', '}' }
   api.nvim_buf_set_lines(proof, 0, -1, false, record)
   local missing = {
-    label = 'sum-smaller', source = rt, missing = true,
+    label = 'sum-smaller', source = rt, missing = true, observation = choices.pairs[2].observation,
     proof = { uri = antt.uri, range = { start = { line = 1, character = 0 } } },
     draft = { text = '  sum-smaller = ?goal;', digest = vim.fn.sha256(table.concat(record, '\n')) },
   }
@@ -152,6 +160,7 @@ local function check()
   local function preview()
     confirm = nil
     vim.cmd.RattleWorkbench()
+    pending(nil, { pairs = { pair, missing } })
     pending(nil, { pairs = { pair, missing } })
     assert(confirm and #windows() == 3 and api.nvim_get_current_win() == origin, notice)
     assert(vim.deep_equal(record, api.nvim_buf_get_lines(proof, 0, -1, false)))

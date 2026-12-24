@@ -66,10 +66,21 @@ async function measure(fixture: Fixture, root: string, compiler: Compiler) {
       assert.equal(graph.byKey.get(fixture.owner)?.path, reply.owner);
       if (mode === 'typed') assert(['responded', 'reused'].includes(reply.driver!), reply.driver);
       const matches = reply.timeline.filter((g) => g.name === site.name);
-      const link = matches.length === 1 ? matches[0].source : undefined;
+      const entry = matches.length === 1 ? matches[0] : undefined;
+      const link = entry?.source;
+      if (link) {
+        assert(entry.observation, site.name);
+        assert.equal(entry.observation.file, fixture.file);
+        assert.equal(entry.observation.owner, fixture.owner);
+        assert.equal(entry.observation.occurrence, reply.timeline.indexOf(entry) + 1);
+      }
       const score = classify(truth, link);
       const reverse = link?.anchor && await query(link.anchor);
       const roundTrip = !!reverse && 'focus' in reverse && !!reverse.focus?.includes(site.name);
+      if (roundTrip) {
+        const goal = reverse.goals.find((g) => g.name === site.name);
+        assert.deepEqual(goal?.observation, entry?.observation);
+      }
       const selected = !!reply.focus?.includes(site.name);
       rows.push({ program: fixture.program, owner: fixture.owner, goal: site.name, mode, score, selected, roundTrip,
         expected: { ...truth, uri: fixture.file }, reported: link?.range, anchor: link?.anchor, matches: matches.length });

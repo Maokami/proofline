@@ -46,6 +46,12 @@ Rerunning the same fixture after withholding expansion labels and ranges shared 
 
 All six macro cases now link to the beginning of the invocation or return line. The two generated abort obligations lose their invocation-level cursor shortcut. They remain in the line listing. At an ordinary call with several obligations, a single typed step still supports all of its uniquely named goals. The marker `!` in the pinned driver's expansion labels is a heuristic. This experiment cannot establish that every generated step has that marker.
 
+## Editor identity
+
+The goal, timeline row and paired location share a `proofline.goal-link.v1` observation. Its fields include the server graph revision, trial crate, relative source file, unique owner key, generated or remaining mode, name, line and the one-based occurrence in the complete source-ordered timeline. The occurrence stays the same when the panel shows only one answer or rearranges the list. It has no meaning across revisions, modes or language-server sessions.
+
+A repeated goal name anywhere in the same owner trial, an unlocated goal or a line outside the owner cannot acquire an observation. A repeated name can still have a source line. A unique observation alone does not establish a typed span, a written proof or a theorem verdict. The answer link requires a single matching source field. The driver must separately corroborate an operation. A delayed Workbench picker rechecks the pair before opening it. Source reference and dependency requests must return the observation issued for the current owner and revision.
+
 ## Repeat the measurement
 
 Use a clean upstream checkout at the revision above and the [matching driver](../design.md#compiler-session) and [goal toolchain](../../README.md#compiler-goals). From the Proofline root, set `RATTLE_ROOT`, `PROOFLINE_DRIVER` and `PROOFLINE_TOOLCHAIN`. The Docker wrapper also needs `PROOFLINE_LINUX_BINARY`.

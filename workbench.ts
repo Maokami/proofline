@@ -5,6 +5,7 @@ import { Compiler, driverProject, sameProject, snapshot } from './compiler';
 import { sameSnapshot } from './workspace';
 import { focus, operationAt, type Graph } from './navigation';
 import { containsCursor, operations, operationAtCursor, stepAnchor, stepsFor, type Operation } from './operations';
+import { Observations } from './observations';
 import { scaffold } from './scaffold';
 import { fieldAt, proofField } from './proofRefs';
 import { projectionCompletions } from './proofContext';
@@ -26,6 +27,7 @@ function target(root: string, graph: Graph, file: Source, position: Position) {
 // Reuse typed bodies across cursor moves and proof edits. Dependency changes
 // restart the driver. A failed driver never prevents a separate theorem trial.
 export class Workbench {
+  readonly observations = new Observations();
   private checked?: {
     src: Map<string, string>;
     project: ReturnType<typeof driverProject>;
@@ -58,7 +60,7 @@ export class Workbench {
 
   async query(
     root: string, graph: Graph, file: Source, position: Position, remaining: boolean,
-    panel?: number, current = () => true,
+    panel?: number, current = () => true, revision = 0,
   ) {
     const selected = target(root, graph, file, position);
     if (!selected) return {
@@ -80,6 +82,7 @@ export class Workbench {
           !sameProject(checked.project, driverProject(root, checked.src)))
         return { status: 'Compiler inputs changed, retry', goals: [] };
     }
+    if (!current()) return { status: 'Sources changed, retry', goals: [] };
     const issues = result.issues?.map((issue) => {
       const uri = URI.file(path.join(root, issue.file)).toString();
       const { range, code } = issue.diagnostic;
@@ -91,10 +94,13 @@ export class Workbench {
       return { ...issue, uri, range, excerpt };
     });
     const scope = { start: doc.positionAt(owner.fn.at), end: doc.positionAt(owner.fn.until + 1) };
-    const ops = operations(steps, result.timeline ?? []);
+    const unique = this.observations.record({
+      revision, crate: result.crate ?? '', owner: prefix, file: name, mode: remaining ? 'remaining' : 'generated',
+    }, scope, result.timeline ?? []);
+    const ops = operations(steps, [...unique.values()]);
     const focused = hit ? ops.find((op) => op.range === hit.range)
       : ops.find((op) => field && op.goals.includes(field.name));
-    const names = result.goals.filter((g) => g.line).map((g) => g.name);
+    const names = result.goals.filter((g) => unique.get(g.name)?.line === g.line).map((g) => g.name);
     const covered = !field && steps.some((step) => containsCursor(step, position));
     const suggested = !field && !covered ? operationAt(owner, at, names) : undefined;
     const preferred = field?.name ?? focused?.goals[0] ?? suggested;
@@ -110,9 +116,11 @@ export class Workbench {
       return { uri: doc.uri, range: op?.range ?? { start, end: start }, anchor: op && anchors.get(op) };
     };
     const links = (goal: { name: string; line: number; missingSource?: boolean }) => {
-      if (goal.missingSource) return {};
+      const observation = unique.get(goal.name);
+      if (goal.missingSource || !observation || observation.line !== goal.line)
+        return { source: goal.missingSource ? undefined : source(goal.line) };
       const op = ops.find((item) => item.goals.includes(goal.name));
-      return { source: source(goal.line, op), proof: proofField(owner, goal.name)?.loc, step: op?.label };
+      return { observation, source: source(goal.line, op), proof: proofField(owner, goal.name)?.loc, step: op?.label };
     };
     const goals = result.goals.map((g) => ({ ...g, ...links(g) }));
     const missing = !remaining && focused?.goals.filter((name) => !proofField(owner, name));
@@ -121,14 +129,14 @@ export class Workbench {
     return {
       ...result, driver, status, issues, goals, preferred, scope, operations: ops,
       selectedStep,
-      focus: field ? [field.name] : focused?.goals ?? [],
+      focus: field ? (unique.has(field.name) ? [field.name] : []) : focused?.goals ?? [],
       timeline: result.timeline?.map((g) => ({ ...g, ...links(g) })),
       answer: field?.name, owner: owner.path, ownerOrdinal: graph.functions.indexOf(owner) + 1,
     };
   }
 
-  async pair(root: string, graph: Graph, file: Source, position: Position, current?: () => boolean) {
-    const result = await this.query(root, graph, file, position, false, undefined, current);
+  async pair(root: string, graph: Graph, file: Source, position: Position, current?: () => boolean, revision = 0) {
+    const result = await this.query(root, graph, file, position, false, undefined, current, revision);
     if (!('focus' in result) || !result.goals.length) return { status: result.status };
     const choices = result.goals.filter((g) => result.focus?.includes(g.name));
     if (!choices.length && result.preferred && !result.selectedStep)
@@ -136,8 +144,8 @@ export class Workbench {
     const owner = file.rt && focus(graph, file, file.doc.offsetAt(position));
     const pairs = [];
     for (const goal of choices) {
-      if (!('source' in goal) || !goal.source || (goal.step && !goal.source.anchor)) continue;
-      const link = { label: goal.name, source: goal.source };
+      if (!goal.observation || !goal.source || (goal.step && !goal.source.anchor)) continue;
+      const link = { observation: goal.observation, label: goal.name, source: goal.source };
       if (goal.proof) pairs.push({ ...link, proof: goal.proof });
       else if (owner && goal.step && result.selectedStep) {
         const proposal = result.detached === false && scaffold(root, graph, owner, goal.name, result.crate);

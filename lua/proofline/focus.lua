@@ -65,7 +65,8 @@ local function request(panel, goal, action, path, receive)
   if not M.current(panel, result) then return end
   local origin = result.origin
   local params = vim.tbl_extend('force', origin.params, {
-    action = action, revision = result.revision, name = goal.name, claim = goal.claim, path = path,
+    action = action, revision = result.revision, name = goal.name, claim = goal.claim,
+    observation = goal.observation, path = path,
   })
   local function done(err, reply)
     if not M.current(panel, result) then return end

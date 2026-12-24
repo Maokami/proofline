@@ -105,7 +105,7 @@ local function draw(panel, rows, diagnostics, native, result)
     end
     if panel.target and result.origin then
       for i, g in ipairs(goals) do
-        if g.name == panel.target.name and g.line == panel.target.line then panel.selected = i end
+        if vim.deep_equal(g.observation, panel.target) then panel.selected = i end
       end
       panel.target = nil
     end
@@ -303,6 +303,11 @@ local function ask(panel, win)
     render(rows, result)
   end, source)
   if not trial then return end
+  local paired = panel.paired
+  if paired and paired.win == win and not panel.stale and vim.deep_equal(paired.cursor, cursor) then
+    panel.target = paired.observation
+  end
+  panel.paired = nil
   local key = table.concat({ client.id, source, tick, cursor[1], cursor[2], tostring(panel.remaining) }, ':')
   if panel.key ~= key then
     panel.key, panel.selected, panel.expanded = key, 1, {}
