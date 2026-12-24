@@ -31,6 +31,9 @@ to keep the commands without installing source mappings.
 
   \w         :RattleWorkbench        Toggle the paired implementation and proof
   \T         :RattleTry              Preview a term at an AnTT hole
+  \L         :RattleSuggest          Edit and preview a local or helper
+  \n         :RattleNextHole         Next reported proof hole
+  \N         :RattlePrevHole         Previous reported proof hole
   \g         :RattleGoals            Generate goals
   \G         :RattleGoals!           Check remaining goals with answers
   \[         :RattlePrevGoal         Previous goal line in function
@@ -57,6 +60,7 @@ Infoview                                                  *proofline-panel*
   p          Pin or resume
   <CR>       Expand a term, toggle a section or follow a link
   [g / ]g    Select previous / next goal on this line
+  [h / ]h    Go to the previous / next reported hole
   d          Set comparison base and advance, or clear comparison
   t          Select a goal in source order (+ and - track fact names)
   D          Toggle direct source dependencies of the selected answer
@@ -97,7 +101,15 @@ at the end of the record. Move to the hole and press \G for its expected type.
 
 In an AnTT answer, \g loads facts for completion of known. and nested fields.
 Use |i_CTRL-X_CTRL-O| for completion. Hover a field to inspect its type.
-Run \G to get diagnostics for proof holes such as ?goal.
+Run \G to get diagnostics for proof holes such as ?goal. Use \n and \N to
+visit holes in that report. Refresh after editing. A trial can omit holes
+outside its scope or in terms the checker did not reach.
+
+:RattleSuggest lists visible names and earlier helpers in the same file.
+Choose one, edit the suggested application and preview it. Source suggestions
+are unchecked. A diagnostic at the candidate refers to the temporary text.
+"Only other holes reported" does not establish that the term was accepted.
+"Inconclusive" means the report cannot settle the question.
 
 Use :RattleTry [term] at a reported hole to check a single-line term in a
 temporary copy. Omit the term for a prompt. This checks the crate theorem,

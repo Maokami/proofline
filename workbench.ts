@@ -80,9 +80,16 @@ export class Workbench {
           !sameProject(checked.project, driverProject(root, checked.src)))
         return { status: 'Compiler inputs changed, retry', goals: [] };
     }
-    const issues = result.issues?.map((issue) => ({
-      ...issue, uri: URI.file(path.join(root, issue.file)).toString(), range: issue.diagnostic.range,
-    }));
+    const issues = result.issues?.map((issue) => {
+      const uri = URI.file(path.join(root, issue.file)).toString();
+      const { range, code } = issue.diagnostic;
+      const doc = code === 'hole' ? graph.files.find((f) => f.doc.uri === uri)?.doc : undefined;
+      const line = range.start.line;
+      const excerpt = doc?.getText({
+        start: { line, character: 0 }, end: { line: line + 1, character: 0 },
+      }).replace(/\r?\n$/, '');
+      return { ...issue, uri, range, excerpt };
+    });
     const scope = { start: doc.positionAt(owner.fn.at), end: doc.positionAt(owner.fn.until + 1) };
     const ops = operations(steps, result.timeline ?? []);
     const focused = hit ? ops.find((op) => op.range === hit.range)

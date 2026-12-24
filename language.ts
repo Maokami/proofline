@@ -8,6 +8,13 @@ import type {
   TextEdit,
 } from 'vscode-languageserver/node';
 export type Source = ReturnType<typeof scan>;
+
+// AnTT atoms include operators and non-BMP characters. Only whitespace or a
+// lexer delimiter can end one (antt-elab/src/token.rs, is_delimiter).
+export function anttBoundary(ch: string | undefined) {
+  return ch === undefined || /[\s(){}⦃⦄.;,@"«»]/u.test(ch);
+}
+
 export type Token = { at: number; name: string; range: Range };
 export type Declaration = DocumentSymbol & { detail: string };
 export type Hit = {

@@ -37,19 +37,47 @@ function M.run(buf, opts)
       if not current() then return vim.notify('Proofline · cursor or buffer changed, discarded candidate') end
       local status = err and err.message or result.status
       if not err and result.edit then
-        if opts.bang and vim.bo[buf].modifiable then
+        if opts.bang and vim.bo[buf].modifiable and not vim.bo[buf].readonly then
           vim.lsp.util.apply_text_edits({ result.edit }, buf, client.offset_encoding)
           status = status .. '\nApplied in this buffer · unsaved'
+        elseif opts.bang then
+          status = status .. '\nPreview only · buffer is read-only'
         else
           status = status .. '\nPreview only · use :RattleTry! to check and apply'
         end
       end
       vim.lsp.util.open_floating_preview(vim.split(status, '\n'), 'plaintext', { border = 'rounded' })
-    end, buf)
+    end)
     if not sent and active[buf] == request then
       active[buf] = nil
       vim.notify('Proofline · could not request a candidate check')
     end
+  end
+  if opts.suggest then
+    if active[buf] then return vim.notify('Proofline · a candidate is already being checked') end
+    local request = { client_id = client.id }
+    active[buf] = request
+    local sent = client:request('proofline/suggestions', params, function(err, reply)
+      if active[buf] ~= request then return end
+      active[buf] = nil
+      if not current() then return end
+      if err or not reply or not reply.items or #reply.items == 0 then
+        return vim.notify('Proofline · ' .. (err and err.message or reply and reply.status or 'No local candidates'))
+      end
+      params.revision = reply.revision
+      vim.ui.select(reply.items, {
+        prompt = 'AnTT · source candidates · unchecked',
+        format_item = function(item) return item.application .. '  ·  ' .. item.detail end,
+      }, function(item)
+        if not item or not current() then return end
+        vim.ui.input({ prompt = 'Edit and preview AnTT term: ', default = item.application }, check)
+      end)
+    end)
+    if not sent and active[buf] == request then
+      active[buf] = nil
+      vim.notify('Proofline · could not request local candidates')
+    end
+    return
   end
   if opts.args ~= '' then return check(opts.args) end
   local prompt = opts.bang and 'Check and apply AnTT term: ' or 'Preview AnTT term: '

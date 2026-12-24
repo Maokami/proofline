@@ -10,7 +10,7 @@ local function check()
   local function server(id)
     local client = { id = id, offset_encoding = 'utf-16' }
     function client:request(method, params, reply, target)
-      assert(method == 'proofline/try' and target == buf)
+      assert(method == 'proofline/try' and target == nil)
       assert(params.textDocument.uri == vim.uri_from_bufnr(buf))
       table.insert(replies, function()
         reply(nil, { status = 'Checked', edit = {
@@ -55,10 +55,15 @@ local function check()
   assert(api.nvim_get_current_line() == 'retry' and #previews == 1)
 
   api.nvim_buf_set_lines(buf, 0, -1, false, { '?goal' })
-  attempt('wiped', 4)
-  api.nvim_buf_delete(buf, { force = true })
+  attempt('read-only', 4)
+  vim.bo[buf].readonly = true
   replies[4]()
-  assert(#previews == 1)
+  assert(#previews == 2 and previews[2][2]:find('read%-only') and api.nvim_get_current_line() == '?goal')
+  vim.bo[buf].readonly = false
+  attempt('wiped', 5)
+  api.nvim_buf_delete(buf, { force = true })
+  replies[5]()
+  assert(#previews == 2)
   print('Proofline candidate rename, detach, retry and stale replies passed')
 end
 

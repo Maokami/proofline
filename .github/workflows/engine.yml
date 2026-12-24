@@ -51,11 +51,11 @@ jobs:
           bash test/trial-libraries.sh "$PROOFLINE_TOOLCHAIN"
           docker pull --platform linux/amd64 debian:bookworm-slim
           export PROOFLINE_VEC="$PROOFLINE_WORKSPACE/tests/programs/vec/app"
-          node --test dist/test/proofTree.test.js dist/test/scaffold.test.js
+          node --test dist/test/proofTree.test.js dist/test/scaffold.test.js dist/test/answerScope.test.js
           node dist/test/driverGraph.js
           node dist/test/steps.js
           node dist/test/trialBenchmark.js
-          for suite in driver boundaries info vec upstream goals answers scaffold feedback; do
+          for suite in driver boundaries info vec upstream goals answers scaffold unfinished feedback; do
             nvim --headless -i NONE -u nvim.lua -c "luafile test/$suite.lua"
           done
       - run: |

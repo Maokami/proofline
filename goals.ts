@@ -3,10 +3,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { URI } from 'vscode-uri';
+import type { Range } from 'vscode-languageserver/node';
 import type { Source } from './language';
 import { snapshot } from './compiler';
 import { project, sameSnapshot } from './workspace';
-import { trialIssues, type TrialIssue } from './trialIssues';
+import { candidateEvidence, replacementRange, trialIssues, type TrialIssue } from './trialIssues';
 import { toolchainIdentity, TrialSession } from './trialSession';
 
 export type Goal = {
@@ -18,8 +19,8 @@ export type Goal = {
   given: string[];
   hints: string[];
 };
-type Candidate = { file: string; text: string };
-type Report = { all: Goal[]; issues?: TrialIssue[] };
+type Candidate = { file: string; text: string; range?: Range };
+type Report = { all: Goal[]; issues?: TrialIssue[]; failure?: string };
 type Result = {
   issues?: TrialIssue[];
   status: string;
@@ -148,6 +149,8 @@ async function run(
           signal.removeEventListener('abort', stop);
           if (signal.aborted) return reject(Error('Trial superseded'));
           if (verify) {
+            if (error?.code === 1 && !error.killed && !stdout)
+              return resolve({ all: [], failure: stderr });
             if (error || stdout.trim() !== 'crate-theorem')
               return reject(
                 Error(
@@ -230,12 +233,18 @@ export class ProofGoals {
     if (!data.has('app/' + file)) throw Error('Open a Rattle file under src/');
     const snapshot = this.snapshot;
     let trialData = mode === 'generated' ? this.generated!.data : snapshot.data;
+    let edit: Range | undefined;
     if (candidate) {
       const key = 'app/' + candidate.file;
-      if (mode !== 'verify' || !key.startsWith('app/proofs/') || !snapshot.data.has(key))
+      if (
+        mode !== 'verify' || file !== candidate.file ||
+        !key.startsWith('app/proofs/') || !snapshot.data.has(key)
+      )
         throw Error('Expected a proof file in the current snapshot');
       trialData = new Map(snapshot.data);
-      trialData.set(key, candidate.text.replaceAll('\r\n', '\n'));
+      const overlay = candidate.text.replaceAll('\r\n', '\n');
+      if (candidate.range) edit = replacementRange(snapshot.data.get(key)!, overlay, candidate.range);
+      trialData.set(key, overlay);
     }
     const key = JSON.stringify([file, prefix, mode]);
     if (panel !== undefined) {
@@ -290,17 +299,40 @@ export class ProofGoals {
       throw Error('Trial inputs changed, retry');
     }
     if (mode === 'generated') this.completedGenerated.add(trial);
-    return { ...report, reused, detached, crate: args[0] };
+    const evidence =
+      report.failure !== undefined && edit
+        ? candidateEvidence(report.failure, trialData, file, edit)
+        : undefined;
+    return { ...report, evidence, reused, detached, crate: args[0] };
   }
 
   async verify(root: string, files: Source[], file: string, candidate?: Candidate) {
     try {
       const result = await this.execute(root, files, file, 'crate', 'verify', undefined, false, candidate);
+      if (!result) throw Error('Missing theorem result');
+      if (result.failure !== undefined) {
+        const { evidence, detached } = result;
+        const site = (issue: TrialIssue) => issue.file + ':' + (issue.diagnostic.range.start.line + 1);
+        let reason = result.failure.trim() || 'Missing compiler evidence';
+        if (evidence?.kind === 'atCandidate') {
+          const [first] = evidence.issues;
+          reason = 'Diagnostic at candidate · ' + site(first) + ' · ' + first.diagnostic.message;
+        } else if (evidence?.kind === 'otherHoles') {
+          reason = 'Only other holes reported · ' + evidence.issues.map(site).join(', ');
+        } else if (candidate) {
+          reason = 'Candidate inconclusive · ' + reason;
+        }
+        return {
+          status: 'Theorem check failed · ' + reason.slice(0, 800) +
+            (detached ? ' · detached snapshot, BUILD not used' : ''),
+          evidence, detached, verified: false,
+        };
+      }
       return {
         status:
           'Crate theorem checked for compiler-selected obligations under dependency contracts · no executable verdict' +
-          (result?.detached ? ' · detached snapshot, BUILD not used' : ''),
-        detached: result?.detached,
+          (result.detached ? ' · detached snapshot, BUILD not used' : ''),
+        detached: result.detached,
         verified: true,
       };
     } catch (error) {

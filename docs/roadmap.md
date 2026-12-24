@@ -32,6 +32,7 @@ Carry a goal from the compiler to the editor with its origin, context and scope 
 - [Prototype a versioned report](https://github.com/Maokami/proofline/issues/23) and [measure exact operation links](https://github.com/Maokami/proofline/issues/24) on a pinned corpus.
 - [Check freshness and scope transitions in Rattle and AnTT](https://github.com/Maokami/proofline/issues/25).
 - [Preserve full contexts through replay and comparison](https://github.com/Maokami/proofline/issues/26), including duplicate and withdrawn facts.
+- [Investigate sub-second feedback after editing an answer](https://github.com/Maokami/proofline/issues/37). The [initial measurements](research/check-latency.md) distinguish warm navigation from a fresh checker run.
 
 ## P3 · [v0.9.0 · Semantic proof explorer](https://github.com/Maokami/proofline/milestone/4)
 

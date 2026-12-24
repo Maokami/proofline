@@ -13,6 +13,9 @@ local groups = {
     { 'g', 'Goals', 'Show generated goals' },
     { 'G', 'Goals!', 'Show remaining goals' },
     { 'T', 'Try', 'Preview a proof term at a hole' },
+    { 'L', 'Suggest', 'Preview a local or helper at a hole' },
+    { 'n', 'NextHole', 'Next reported proof hole' },
+    { 'N', 'PrevHole', 'Previous reported proof hole' },
     { ']', 'NextGoal', 'Next goal line' },
     { '[', 'PrevGoal', 'Previous goal line' },
     { 'v', 'Verify', 'Check crate theorem' },
@@ -35,6 +38,7 @@ local groups = {
 local panel = {
   { '<CR>', 'Expand, collapse or jump' },
   { ']g', 'Next goal' }, { '[g', 'Previous goal' },
+  { ']h', 'Next reported proof hole' }, { '[h', 'Previous reported proof hole' },
   { 'd', 'Compare selected goal with others / clear' },
   { 't', 'Goal timeline in source order' },
   { 'r', 'Proof source references' },
