@@ -1,6 +1,6 @@
 # Where a Rattle goal loses its origin
 
-[Issue 23](https://github.com/Maokami/proofline/issues/23) asks whether an editor can inspect a claim, context, source and answer before formatting. At [Rattle `3237c1496`](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56), the released CLI exposes the formatted trial. The generator has richer data internally. The runnable experiment below measures the gap. The separate [source sketch](../../research/report/early-hook.patch) shows where an upstream integration could start.
+[Issue 23](https://github.com/Maokami/proofline/issues/23) asks whether an editor can inspect a claim, context, source and answer before formatting. At [Rattle `3237c1496`](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56), the released CLI exposes the formatted trial. The generator has richer data internally. The runnable experiment below measures the gap. The [experimental patch](../../research/report/early-hook.patch) exercises a collection point in the compiler front end.
 
 ## Reproduce
 
@@ -47,7 +47,16 @@ All paths below refer to the pinned source tree under `rattle/compiler/`.
 
 ## What an upstream experiment would need
 
-The patch is **source-only**. `git apply --check` established textual compatibility. We did not apply, compile or prove it. It illustrates collecting the statement point, file number and span, a display claim and ordered entry numbers with rendered types while expressions are alive, then recording the branch taken during answer selection. It collects ordinary goals unconditionally and has no wire sink. It omits the semantic term encoding, the outcomes of tactic calls, manual entries, inferred contracts and shared subclaims. It cannot power a client.
+The [front-end check](../../research/report/check-hook.py) applies the patch to a temporary export of the pin and builds 68 interfaces. It generates MIR for `proof_terms` and `prover`, which checks the patched function bodies via [the CLI's check step](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/cli/src/steps.rt#L121). The check looks for the new observation type and answer branch in the outputs. It neither links nor runs the modified compiler, and does not prove the patch.
+
+Use the generated `listing.rt` from [the driver build](../../tools/build-driver.sh) with the same checkout and toolchain. The check verifies both the listing and compiler digests and leaves the upstream checkout unchanged.
+
+```sh
+export PROOFLINE_LISTING=/absolute/path/to/build/listing.rt
+python3 research/report/check-hook.py
+```
+
+The patch illustrates collecting the statement point, file number and span, a display claim and ordered entry numbers with rendered types while expressions are alive, then recording the branch taken during answer selection. It collects ordinary goals unconditionally and has no wire sink. It omits the semantic term encoding, the outcomes of tactic calls, manual entries, inferred contracts and shared subclaims. It cannot power a client.
 
 A supported implementation would need a bounded, opt-in observer inside the matching compiler build, an owned term representation and explicit events for those omitted cases. Keep output separate from stderr. Carry the containing body and any macro expansion mapping. [`base::Span`](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/base/src/span.rt#L10-L17) uses a relative byte origin, and `line_text` can move a return's displayed line to the tail. A point is local to a body. Neither a line nor a diagnostic hash identifies one operation.
 

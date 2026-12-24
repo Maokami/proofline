@@ -29,6 +29,7 @@ observe() {
     >"$dir/rows" 2>"$dir/log" || code=$?
   if [[ $code != 1 ]]; then cat "$dir/log" >&2; exit 1; fi
   node dist/tools/report-probe.js "$name" "$prefix" "$dir/log" "$dir/rows"
+  cp "$dir/log" "$dir/$name-$prefix.log"
 }
 mkdir -p "$dir/block" "$dir/inferred" "$dir/shared/app/src"
 cp -R "$dir/rattle/tests/programs/by_hand/block" "$dir/block/app"
@@ -38,6 +39,7 @@ observe block first_zero
 observe inferred successor
 observe shared first
 observe shared second
+cmp "$dir/shared-first.log" "$dir/shared-second.log"
 
 # Replay an unlocated diagnostic through the same reader, separately from the trials.
 cat >"$dir/log" <<'LOG'

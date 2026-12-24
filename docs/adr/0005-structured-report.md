@@ -1,6 +1,6 @@
 # 0005 · Separate formatted observations from compiler reports
 
-**Status** Proposed
+**Status** Accepted
 
 **Date** 2026-12-24
 
@@ -29,4 +29,4 @@ The current release can keep serving readable goals. A compiler-facing implement
 
 ## Validation
 
-Run the [probe](../../research/report/probe.sh) and [bounded tests](../../test/reportProbe.test.ts). Require absent operation spans and answers for all formatted observations, no inherited context on the manual entry and no borrower attribution from the shared diagnostic. Before enabling a compiler producer, compare its full contexts and outcomes against the pinned corpus, measure overhead and demonstrate refusal on ambiguous points, cancelled requests and changed dependencies.
+Run the [probe](../../research/report/probe.sh), [bounded tests](../../test/reportProbe.test.ts) and [compiler front-end check](../../research/report/check-hook.py). The first two exercise formatted observations. The last checks a proposed internal collection point through MIR generation. Linking, execution and the proposed protocol remain open. Require absent operation spans and answers for all formatted observations, no inherited context on the manual entry and no borrower attribution from the shared diagnostic. Before enabling a compiler producer, compare its full contexts and outcomes against the pinned corpus, measure overhead and demonstrate refusal on ambiguous points, cancelled requests and changed dependencies.

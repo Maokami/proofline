@@ -29,7 +29,7 @@ Work on one unfinished field while another is still open. An unrelated failure m
 
 Carry a goal from the compiler to the editor with its origin, context and scope intact.
 
-- [Prototype a versioned report](https://github.com/Maokami/proofline/issues/23) and [measure exact operation links](https://github.com/Maokami/proofline/issues/24) on a pinned corpus.
+- [Prototype a versioned report](https://github.com/Maokami/proofline/issues/23) and [measure exact operation links](https://github.com/Maokami/proofline/issues/24) on a pinned corpus. The [compiler experiment](research/structured-report.md) and [ADR 0005](adr/0005-structured-report.md) describe which origins can be recovered.
 - [Check freshness and scope transitions in Rattle and AnTT](https://github.com/Maokami/proofline/issues/25).
 - [Preserve full contexts through replay and comparison](https://github.com/Maokami/proofline/issues/26), including duplicate and withdrawn facts.
 - [Investigate sub-second feedback after editing an answer](https://github.com/Maokami/proofline/issues/37). The [initial measurements](research/check-latency.md) distinguish warm navigation from a fresh checker run.
