@@ -20,10 +20,12 @@ local function run()
   assert(focus.ordinal({ timeline = timeline }, timeline[3]) == '  ·  2 / 2')
   assert(focus.ordinal({ goals = { timeline[3], timeline[3] } }, timeline[3]) == '')
   local function mockGoal(name)
-    return { line = 1, name = name, given = {}, facts = {}, claim = 'True', proof = loc }
+    return { line = 1, name = name, given = {}, facts = {}, claim = 'True', proof = loc,
+      observation = { name = name, revision = 7 } }
   end
   local driver, revision = 'unavailable', 7
-  function client:request(method, params, callback)
+  local traces, children = {}, 0
+  function client:request(method, params, callback, request_buf)
     if method == 'proofline/info' then callback(nil, {})
     elseif method == 'proofline/goals' then
       callback(nil, { goals = { mockGoal('x'), mockGoal('y') }, timeline = timeline, preferred = 'y',
@@ -32,8 +34,12 @@ local function run()
       assert(params.revision == revision)
       if params.action == 'summary' then stale = callback
       elseif params.action == 'references' then pending = callback
+      elseif params.action == 'trace' then
+        assert(params.path == nil and params.observation.name == params.name and not request_buf)
+        traces[#traces + 1] = callback
       else
         assert(params.action == 'children')
+        children = children + 1
         pending = callback
       end
     elseif method == 'proofline/verify' then
@@ -80,7 +86,81 @@ local function run()
   local sub = pending
   press('<Space>')
   sub(nil, { items = { { depth = 2, label = 'old', detail = 'outdated' } } })
-  assert(not has('outdated'))
+  assert(not has('outdated') and #traces == 0)
+  local printed = {
+    evidence = 'printed', note = 'Partial trace', items = {
+      { depth = 1, label = 'with_this_child', detail = 'candidate', written = 1, printed = 2,
+        declaration = loc, branch = { truncated = true, items = {
+          { depth = 2, label = 'sum_from-next', detail = 'candidate', written = 1, printed = 1 },
+          { depth = 2, label = 'seen', detail = 'Already shown', written = 1, declaration = loc },
+          { depth = 2, label = 'back', detail = 'Cycle', written = 1, declaration = loc },
+          { depth = 2, label = 'last', detail = 'Depth limit', written = 1, declaration = loc },
+        } } },
+      { depth = 1, label = 'surplus', detail = 'candidate', written = 1, printed = 0 },
+    },
+  }
+  local function on(text)
+    local _, line = panel():sub(1, assert(has(text), panel())):gsub('\n', '')
+    api.nvim_win_set_cursor(p.win, { line + 1, 0 })
+  end
+  assert(vim.fn.maparg('E', 'n', false, true).desc:find('Request a trace'))
+  local before = children
+  press('E')
+  press('E')
+  assert(#traces == 1 and has('Checking trace') and has('▸ helper'))
+  traces[1](nil, vim.deepcopy(printed))
+  assert(has('Trace · source candidates + printed terms') and has('Partial trace') and not has('▸ helper'))
+  assert(has('written 1 · printed 2') and has('written 1 · printed 0') and not has('sum_from-next'))
+  assert(has('no proof verdict') and checked == 0)
+  on('▸ with_this_child')
+  assert(p.links[api.nvim_win_get_cursor(p.win)[1]].uri == loc.uri)
+  press('<Space>')
+  assert(has('sum_from-next') and has('written 1 · printed 1') and has('printed unavailable'))
+  assert(has('Cycle') and has('Already shown') and has('Depth limit') and has('More references omitted'))
+  api.nvim_win_set_width(p.win, 26)
+  api.nvim_exec_autocmds('WinResized', {})
+  for _, line in ipairs(api.nvim_buf_get_lines(p.buf, 0, -1, false)) do
+    if line:find('written ') or line:find('printed unavailable') then
+      assert(vim.fn.strdisplaywidth(line) <= 26, line)
+    end
+  end
+  on('▾ with_this_child')
+  press('<Space>')
+  assert(not has('sum_from-next') and children == before and #traces == 1)
+  press('D')
+  assert(not has('Trace ·') and not has('printed 2') and has('ctx.requires'))
+  press('E')
+  assert(has('Checking trace') and not has('printed 2'))
+  traces[2](nil, { evidence = 'source', note = 'Module missing', items = { printed.items[2] } })
+  assert(has('Trace · source candidates only') and has('Module missing') and has('printed unavailable') and not has('printed 0'))
+  press('E')
+  traces[3]({ message = 'Unavailable\nprinter' })
+  assert(has('Trace unavailable') and has('Unavailable printer') and not has('Module missing'))
+  press('E')
+  press('D')
+  press('E')
+  traces[4](nil, { status = 'obsolete request' })
+  assert(not p.stale and has('Checking trace'))
+  press(']g')
+  press('[g')
+  traces[5](nil, printed)
+  assert(not has('printed 2') and not has('Checking trace') and not p.trace)
+  press('E')
+  traces[6](nil, { status = 'Source changed' })
+  assert(p.stale and not p.trace and not has('Checking trace'))
+  press('E')
+  assert(#traces == 6)
+  api.nvim_set_current_win(source)
+  vim.cmd.RattleGoals()
+  api.nvim_set_current_win(p.win)
+  press('E')
+  traces[7](nil, printed)
+  assert(has('printed 2'))
+  api.nvim_exec_autocmds('TextChanged', { buffer = buf })
+  assert(p.stale and not has('printed 2') and not p.trace)
+  api.nvim_set_current_win(source)
+  vim.cmd.RattleGoals()
+  api.nvim_set_current_win(p.win)
   press('v')
   assert(checked == 1 and has('Checking crate theorem'))
   pending(nil, { status = 'detached', verified = true, detached = true })
@@ -193,7 +273,7 @@ local function run()
   assert(info.panel() and info.panel() ~= p and api.nvim_win_get_buf(p.win) == other)
   api.nvim_win_close(p.win, true)
   assert(info.panel())
-  print('Focus ordering, resizing, missing driver, stale branches and scoped verification passed')
+  print('Focus ordering, trace evidence, stale branches and scoped verification passed')
 end
 local ok, why = xpcall(run, debug.traceback)
 if not ok then print(why); vim.cmd('cquit!') end

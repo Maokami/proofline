@@ -40,7 +40,8 @@ Trace a change to a contract through the proofs that may depend on it.
 
 - [Investigate what the AnTT environment can export](https://github.com/Maokami/sidefang/issues/27). The [field experiment](research/field-dependencies.md) and [ADR 0007](adr/0007-field-evidence.md) distinguish written inputs, declaration reads and printed terms.
 - [Build and run the compiler-origin producer](https://github.com/Maokami/sidefang/issues/42) that the [editor observation](research/operation-links.md) cannot supply.
-- [Explain each dependency with its evidence](https://github.com/Maokami/sidefang/issues/28) and [show why a proof needs another look](https://github.com/Maokami/sidefang/issues/29).
+- [Trace an answer](https://github.com/Maokami/sidefang/issues/28) with [`E` in the workbench](guide.md#trace-one-answer). Compare the same helper in two fields and keep unavailable counts distinct from observed zeros.
+- [Show why a proof needs another look](https://github.com/Maokami/sidefang/issues/29).
 
 ## P4 · [Compiler coverage and self-verification](https://github.com/Maokami/sidefang/milestone/5)
 

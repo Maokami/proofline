@@ -11,8 +11,10 @@ export function toolchainIdentity(toolchain: string) {
     hash.update(JSON.stringify([file, s && [s.dev, s.ino, s.size, s.ctimeNs, s.mtimeNs].map(String)]));
   }
   const args = path.join(toolchain, 'toolchain/steps/theorem.args');
-  for (const file of ['bin/rattle', 'goal-reader', 'SHA256SUMS']) stamp(path.join(toolchain, file));
-  for (const script of ['proof-trial.sh', 'run-proof-trial.sh'])
+  for (const file of ['bin/rattle', 'goal-reader', 'field-reader', 'UPSTREAM_COMMIT', 'SHA256SUMS'])
+    stamp(path.join(toolchain, file));
+  if (process.env.ANTT_BIN && path.isAbsolute(process.env.ANTT_BIN)) stamp(process.env.ANTT_BIN);
+  for (const script of ['proof-trial.sh', 'run-proof-trial.sh', 'read-fields.sh'])
     stamp(path.join(__dirname, '../tools', script));
   stamp(args);
   if (fs.existsSync(args)) {

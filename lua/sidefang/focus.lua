@@ -60,7 +60,7 @@ function M.expire(panel, result)
   panel.redraw()
 end
 
-local function request(panel, goal, action, path, receive)
+local function request(panel, goal, action, path, receive, trace)
   local result = panel.result
   if not M.current(panel, result) then return end
   local origin = result.origin
@@ -69,12 +69,19 @@ local function request(panel, goal, action, path, receive)
     observation = goal.observation, path = path,
   })
   local function done(err, reply)
-    if not M.current(panel, result) then return end
+    if trace and panel.trace ~= trace then return end
+    if not M.current(panel, result) then
+      if trace then M.expire(panel, result) end
+      return
+    end
     if reply and reply.status then return M.expire(panel, result) end
     receive(reply, err and err.message)
     if panel.goals[panel.selected] == goal then panel.redraw() end
   end
-  if not origin.client:request('proofline/explore', params, done, origin.buf) then
+  -- Trace checks the whole snapshot. Flush edits in other buffers as well.
+  local buf = origin.buf
+  if trace then buf = nil end
+  if not origin.client:request('proofline/explore', params, done, buf) then
     vim.schedule(function() done({ message = 'Could not query proof references' }) end)
   end
 end
@@ -95,28 +102,79 @@ function M.toggle(panel)
   local goal = panel.goals and panel.goals[panel.selected]
   if not goal or not goal.proof then return vim.notify('Sidefang · select a goal with an answer') end
   if not M.current(panel, panel.result) then return vim.notify('Sidefang · refresh goals') end
-  expand(panel, goal, goal)
+  if panel.trace then
+    panel.trace, goal.branch = nil, nil
+  else
+    expand(panel, goal, goal)
+  end
   panel.redraw()
   api.nvim_win_set_cursor(panel.win, { panel.headings[panel.selected], 0 })
 end
 
-local function tree(panel, goal, branch, add)
+function M.trace(panel)
+  local goal = panel.goals and panel.goals[panel.selected]
+  if not goal or not goal.proof or not goal.observation then
+    return vim.notify('Sidefang · select a goal with a unique answer')
+  end
+  if not M.current(panel, panel.result) then return vim.notify('Sidefang · refresh goals') end
+  if panel.trace and panel.trace.pending then return end
+  local trace = { goal = goal, pending = true }
+  panel.trace, panel.base = trace, nil
+  panel.redraw()
+  api.nvim_win_set_cursor(panel.win, { panel.headings[panel.selected], 0 })
+  request(panel, goal, 'trace', nil, function(reply, err)
+    trace.pending = false
+    if err or not reply or not reply.items then
+      trace.error = err or 'No trace returned'
+    else
+      trace.tree, goal.branch = reply, nil
+    end
+  end, trace)
+end
+
+local function counts(node, printed, width, add)
+  local source = 'written ' .. node.written
+  local term = 'printed ' .. (printed and type(node.printed) == 'number' and node.printed or 'unavailable')
+  local text = source .. ' · ' .. term
+  local indent = string.rep(' ', math.min(node.depth * 2 + 2, math.max(0, width - #term)))
+  if vim.fn.strdisplaywidth(indent .. text) <= width then
+    add(indent .. text, nil, 'Comment')
+  else
+    add(indent .. source, nil, 'Comment')
+    add(indent .. term, nil, 'Comment')
+  end
+end
+
+local function tree(panel, goal, branch, add, width, trace)
   if branch.pending then return add('  Reading references…', nil, 'Comment') end
   if branch.error then return add('  ' .. branch.error, nil, 'DiagnosticWarn') end
-  if #branch.items == 0 then return add('  No further source matches', nil, 'Comment') end
+  if #branch.items == 0 and not branch.truncated then return add('  No further source matches', nil, 'Comment') end
   for _, node in ipairs(branch.items) do
     local prefix = string.rep('  ', node.depth)
-    local marker = node.expandable and (node.branch and '▾ ' or '▸ ') or '↳ '
+    local expandable, open = node.expandable, node.branch
+    if trace then
+      -- A trace carries its own bounded tree. Never reuse a source path to fetch more.
+      expandable = node.branch and (#node.branch.items > 0 or node.branch.truncated)
+      open = expandable and node.open
+    end
+    local marker = expandable and (open and '▾ ' or '▸ ') or '↳ '
     local label = prefix .. marker .. node.label
     local detail = node.detail
-    if node.declaration and detail ~= 'Depth limit' and detail ~= 'Cycle' then
+    if node.declaration and detail ~= 'Depth limit' and detail ~= 'Cycle' and detail ~= 'Already shown' then
       detail = vim.fs.basename(vim.uri_to_fname(node.declaration.uri)) .. ':' .. (node.declaration.range.start.line + 1)
     end
-    local line = add(label .. '  ·  ' .. detail, node.declaration or node, 'Identifier', #label)
-    if node.expandable then
-      panel.branches[line] = function() expand(panel, goal, node) end
+    local target = node.declaration or node
+    local text = label .. '  ·  ' .. detail
+    local split = trace and vim.fn.strdisplaywidth(text) > width
+    local line = add(split and label or text, target, 'Identifier', #label)
+    if split then add(prefix .. '  ' .. detail, target, 'Comment') end
+    if expandable then
+      panel.branches[line] = function()
+        if trace then node.open = not node.open else expand(panel, goal, node) end
+      end
     end
-    if node.branch then tree(panel, goal, node.branch, add) end
+    if trace then counts(node, trace.evidence == 'printed', width, add) end
+    if open then tree(panel, goal, node.branch, add, width, trace) end
   end
   if branch.truncated then add('  More references omitted', nil, 'DiagnosticWarn') end
 end
@@ -135,10 +193,27 @@ end
 
 function M.render(panel, goal, width, add)
   if not goal.proof then return end
+  local trace = panel.trace
+  if trace and trace.tree then
+    local reply = trace.tree
+    local printed = reply.evidence == 'printed'
+    add(printed and 'Trace · source candidates + printed terms' or 'Trace · source candidates only', nil, 'Statement')
+    add('  Counts only · no ordering or proof verdict', nil, 'Comment')
+    if reply.note and reply.note ~= '' then
+      add('  ' .. reply.note:gsub('%c', ' '), nil, printed and 'Comment' or 'DiagnosticWarn')
+    end
+    add('  Space expand/collapse · Enter jump', nil, 'Comment')
+    tree(panel, goal, reply, add, width, reply)
+    return true
+  elseif trace and trace.pending then
+    add('  Checking trace…', nil, 'Comment')
+  elseif trace and trace.error then
+    add('  Trace unavailable · ' .. trace.error:gsub('%c', ' '), nil, 'DiagnosticWarn')
+  end
   if goal.branch then
     add('Dependencies · source candidates', nil, 'Statement')
     add('  Space expand/collapse · Enter jump', nil, 'Comment')
-    tree(panel, goal, goal.branch, add)
+    tree(panel, goal, goal.branch, add, width)
     return true
   end
   if goal.summary == nil and not panel.stale then

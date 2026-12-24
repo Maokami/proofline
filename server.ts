@@ -22,8 +22,8 @@ import { compareTerms, evidence } from './engine/host';
 import type { Observation } from './observations';
 import { Workbench } from './workbench';
 import { answerScope, answerCompletions, answerLemmas } from './answerScope';
-import { proofChildren, proofSummary, proofTree } from './proofTree';
-import { fieldAt, proofRefs } from './proofRefs';
+import { proofChildren, proofSummary, proofTrace, proofTree } from './proofTree';
+import { fieldAt, proofField, proofRefs } from './proofRefs';
 import { proofSearch, termDefinitions } from './proofSearch';
 import { ProofGoals } from './goals';
 import { toolchainIdentity } from './trialSession';
@@ -494,10 +494,10 @@ connection.onRequest('proofline/compare', (p: { base: Terms; selected: Terms }) 
 
 connection.onRequest(
   'proofline/explore',
-  (p: TextDocumentPositionParams & {
+  async (p: TextDocumentPositionParams & {
     revision: number;
     observation?: Observation;
-    action: 'references' | 'search' | 'definition' | 'tree' | 'summary' | 'children';
+    action: 'references' | 'search' | 'definition' | 'tree' | 'summary' | 'children' | 'trace';
     path?: number[];
     name: string;
     claim: string;
@@ -517,6 +517,34 @@ connection.onRequest(
         return { items: [], status: 'Goal changed or ambiguous, refresh goals' };
     }
     switch (p.action) {
+      case 'trace': {
+        const crate = checkedProject?.detached ? undefined : checkedProject?.crate;
+        const key = current.keys[current.functions.indexOf(owner)];
+        const field = proofField(owner, p.name);
+        const record = owner.answers.filter(a => a.kind === 2 && a.symbol.name === key);
+        let terms;
+        let note = 'Printed counts require one attached record answer';
+        if (field && crate && record.length === 1 && record[0].file === field.file &&
+            record[0].at <= field.start && field.end < record[0].until &&
+            key && current.keys.indexOf(key) === current.keys.lastIndexOf(key)) {
+          const proof = path.relative(root, URI.parse(field.file.doc.uri).fsPath);
+          try {
+            terms = await trials.trace(root, current.files, proof, key, p.name);
+            note = terms
+              ? 'Selected trial · explicit definitions in the printed field and local helpers'
+              : 'Needs a supported proof module, ANTT_BIN and tools/install-goals.sh';
+          } catch {
+            note = 'No complete term from this trial · inspect :RattleGoals! for diagnostics';
+          }
+        }
+        if (opened.get(file.doc.uri) !== file || graph(file, true) !== current ||
+            revision !== p.revision || !bench.observations.matches(revision, key, p.name, p.observation))
+          return { items: [], status: 'Sources changed, refresh goals' };
+        return {
+          ...proofTrace(root, current, owner, p.name, crate, terms),
+          evidence: terms ? 'printed' : 'source', note,
+        };
+      }
       case 'summary':
       case 'children':
       case 'tree': {

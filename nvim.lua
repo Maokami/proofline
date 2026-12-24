@@ -99,6 +99,7 @@ vim.api.nvim_create_autocmd('FileType', {
         cmd = cmd,
         root_dir = root,
         cmd_cwd = root,
+        cmd_env = name == 'rattle_lsp' and vim.fn.executable(antt) == 1 and { ANTT_BIN = antt } or nil,
         init_options = opts,
         capabilities = has_cmp and cmp.capabilities() or nil,
         on_attach = function(client, buffer)

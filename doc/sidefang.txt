@@ -64,7 +64,8 @@ Infoview                                    *sidefang-panel* *proofline-panel*
   [h / ]h    Go to the previous / next reported hole
   d          Set comparison base and advance, or clear comparison
   t          Select a goal in source order (+ and - track fact names)
-  D          Toggle direct source dependencies of the selected answer
+  D          Toggle source dependencies or close the trace
+  E          Request a trace for the selected answer
   <Space>    Expand or collapse a dependency branch
   v          Verify the crate from an open main.rt or lib.rt entry point
   r          Find references in the selected proof field
@@ -80,7 +81,19 @@ Use :RattleStatus for process status. Resume a stale pinned view before jumping.
 
 Use S with "type: Node → ℕ" or "conclusion: _ ≡ sum _". A lone underscore
 matches any subterm. Repeated ?x variables require the same written structure.
-The tree and search results are source candidates. Enter visits a location.
+D and search show source candidates. Enter visits a location.
+
+E requests a check for the selected answer. A check can take several seconds.
+Use <Space> to inspect nested dependencies in the returned trace. D closes it.
+Select a different goal to leave the trace. Press E again to retry.
+
+"written" counts source occurrences. "printed" counts occurrences of the
+qualified definition in the printed AnTT term for that field or helper.
+A printed 0 means the inspected term had no such occurrence. If matching
+evidence is missing, the count is unavailable. A name can appear twice in
+the printed term despite being written once. Source order and counts cannot
+establish which facts were necessary, tactic order or runtime execution.
+The trace does not issue a proof verdict. Use v for a fresh theorem check.
 
 Use \g or \G in the source buffer for goal actions. References show explicit
 source occurrences and possible helpers. Search candidates are unchecked.

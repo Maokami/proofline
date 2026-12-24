@@ -141,7 +141,7 @@ This adapter needs one root, `src/lib.rt` or `src/main.rt`. The driver can load 
 
 ### Compiler goals
 
-For trusted projects, install the pinned Linux x86-64 toolchain and the [Rattle diagnostic reader](../goal-reader/src/main.rt). This uses Docker, curl, zstd and several GB of disk. The installer verifies the [preserved Linux distribution](https://github.com/Maokami/sidefang/releases/tag/toolchain-3237c1496-r1), the original file manifest and the compiler using the same pins as CI. [ADR 0003](adr/0003-build-inputs.md) explains the packaging and trust boundary.
+For trusted projects, install the pinned Linux x86-64 toolchain and both Rattle readers for [diagnostics](../goal-reader/src/main.rt) and [proof terms](../field-reader/src/main.rt). This uses Docker, curl, zstd and several GB of disk. The installer verifies the [preserved Linux distribution](https://github.com/Maokami/sidefang/releases/tag/toolchain-3237c1496-r1), the original file manifest and the compiler using the same pins as CI. [ADR 0003](adr/0003-build-inputs.md) explains the packaging and trust boundary.
 
 ```sh
 docker pull --platform linux/amd64 debian:bookworm-slim
@@ -151,7 +151,7 @@ export SIDEFANG_WORKSPACE="$HOME/projects/rattle/rattle"
 nvim "$SIDEFANG_WORKSPACE/tests/programs/vec/app/src/main.rt" +47
 ```
 
-When upgrading, rebuild the TypeScript host, install the matching driver and rerun `bash tools/install-goals.sh` to update the reader. A detached snapshot outside the trusted workspace ignores BUILD settings and receives no green gutter mark. See [supported inputs](trial-dependencies.md#supported-build-inputs).
+When upgrading, rebuild the TypeScript host, install the matching driver and rerun `bash tools/install-goals.sh` to update both readers. A detached snapshot outside the trusted workspace ignores BUILD settings and receives no green gutter mark. See [supported inputs](trial-dependencies.md#supported-build-inputs).
 
 Run `:RattleGoals` on the addition. The panel shows four obligations on that line, including `(loop-index.total + sum.result) < (2 ^ 8)`. Press `\]` to jump to line 48 for the index bound and again for the return on line 50. At the return the local fact about `sum` has left scope. The optional driver supplies typed step ranges. Matching a unique step in the same file, function and line distinguishes repeated calls and highlights the selected operation. Without a match, line-level goals and inferred links remain available. Goals with no line are listed separately from located goals and receive no gutter mark.
 
@@ -165,12 +165,23 @@ To compare the recursive call with the addition, expand `sum-requires` and press
 | --- | --- |
 | `t` | Pick a goal in the current function. Rows follow source lines, with compiler order on ties. Plus and minus mark fact names entering or leaving the list since the preceding row. |
 | `D` | Expand or hide source dependencies. Follow a helper, loop invariant or contract with Enter. |
+| `E` | Run a fresh trial for the selected answer. Compare written references with explicit definitions in the printed term. Use Space to expand, Enter to visit and `D` to close. |
 | `r` | Jump to an explicit `known.*` occurrence or possible helper in the selected goal's proof source. |
 | `K` | Inspect the local fact or given under the cursor, including the full record for a projection such as `at.result`. Falls back to declaration lookup. |
 | `gd` | List AnTT declarations matching the last component of a name such as `specs.sum`. |
 | `s` / `S` | Rank local AnTT declarations by the goal, or filter signatures by text, `type: Node → ℕ` or `conclusion: ?x ≡ ?x`. Choose a candidate to visit its source. |
 
 Try `r` on `overflow_add-total` to visit `known.sum.ensures.value` in Nodes.antt. The reference list requires a unique record field or named answer and shows source occurrences only. It cannot identify every dependency introduced by elaboration or tactics. The timeline describes reported obligations in source order. Search returns up to 30 source candidates. In type patterns `_` matches a subterm, and repeated `?x` matches the same written structure. This bounded parser does no elaboration or proof search. The source tree flags cycles and ambiguous declarations.
+
+### Trace one answer
+
+Build [AnTT at the supported revision](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt/README.md#getting-started). Put `antt` on PATH or export `ANTT_BIN` with its absolute path before starting Neovim. The toolchain above includes the Rattle field reader. The source tree on `D` works without the printer.
+
+Open the workbench on line 47 of the example. Press `E` in the panel and expand `with_this_child`. In `overflow_add-total` the helper is written once and appears once in the printed term. Its own body names `sum_from-next`. Now move to `Nodes.antt:76`, wait for `loop-index-preserved` and press `E` again. The one written helper appears twice in that term.
+
+A printed zero means the inspected term contains no explicit reference to that definition. Unavailable means the field, source link or trial supplied insufficient evidence. For example, a projection such as `known.requires` stays a source reference. A failed check discards the counts. The [limits and examples](research/field-dependencies.md) explain why counts cannot establish necessity or tactic order. Press `v` for a separate crate theorem check.
+
+### Try a replacement
 
 In an answer under `proofs/`, `:RattleGoals!` can report the expected type of a hole such as `?goal`. Place the cursor on it and run `:RattleTry <term>` to check a single-line expression on a temporary snapshot. The command runs the full crate theorem step, so an unrelated error can block a replacement. `:RattleTry! <term>` checks again and applies the edit only on success while the buffer and cursor still match. It never writes to disk or marks the original crate as verified.
 

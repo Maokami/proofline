@@ -59,7 +59,7 @@ local function draw(panel, rows, diagnostics, native, result)
   end
   if panel then panel.branches = {} end
   if panel and panel.result ~= result then
-    panel.result, panel.base, panel.stale = result, nil, false
+    panel.result, panel.base, panel.trace, panel.stale = result, nil, nil, false
     if result and result.selectedStep and result.selectedStep.count == 0 and not result.answer then
       panel.selected = 0
     end
@@ -188,7 +188,7 @@ local function draw(panel, rows, diagnostics, native, result)
           { uri = g.source.uri, range = { start = pos, ['end'] = pos } }, 'Underlined')
       end
       if g.proof then
-        add(('  ↗ %s:%d  ·  D dependencies'):format(vim.fs.basename(vim.uri_to_fname(g.proof.uri)),
+        add(('  ↗ %s:%d  ·  D source · E trace'):format(vim.fs.basename(vim.uri_to_fname(g.proof.uri)),
           g.proof.range.start.line + 1), g.proof, 'Underlined')
       end
       local focused = focus.render(panel, g, width, add)
@@ -210,6 +210,9 @@ local function draw(panel, rows, diagnostics, native, result)
       end
     end
     panel.goals = goals
+    if panel.trace and (panel.stale or panel.base or panel.trace.goal ~= goals[panel.selected]) then
+      panel.trace = nil
+    end
     if result.origin and not panel.stale then require('sidefang.workbench').follow(panel, goals[panel.selected]) end
     if panel.base then add('Base: ' .. panel.base.name .. '  ·  d clear', nil, 'Comment') end
     for i, g in ipairs(goals) do
@@ -409,6 +412,7 @@ local function open(remaining)
     if api.nvim_win_is_valid(panel.source) then api.nvim_set_current_win(panel.source) end
   end)
   require('sidefang.explore').attach(panel, map)
+  map('E', function() focus.trace(panel) end)
   map('v', function() focus.verify(panel) end)
   map(']h', function() holes.jump(panel, 1) end)
   map('[h', function() holes.jump(panel, -1) end)

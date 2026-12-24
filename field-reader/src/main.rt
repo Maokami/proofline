@@ -83,6 +83,7 @@ fn project(term: &str) -> Option<Vec<(&str, &str)>> {
 
 #[unconfined]
 fn main() {
+    println!("sidefang-fields-v1");
     for line in io::stdin().lines() {
         let Ok(text) = line else { return; };
         let Some(rows) = project(text.as_str()) else {

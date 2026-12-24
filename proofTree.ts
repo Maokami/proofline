@@ -1,5 +1,8 @@
 import { SymbolKind, type Location } from 'vscode-languageserver/node';
+import path from 'node:path';
+import { URI } from 'vscode-uri';
 import type { Source } from './language';
+import { moduleName, type PrintedTerms } from './fieldTrace';
 import type { Graph } from './navigation';
 import { proofField } from './proofRefs';
 import { localBinding, shadowed } from './proofContext';
@@ -140,6 +143,7 @@ function dependencies(
   field: Field,
   activeCrate?: string,
   strict = true,
+  repeated = false,
 ) {
   const table = definitions(graph);
   const ownerKey = graph.keys[graph.functions.indexOf(owner)];
@@ -157,7 +161,7 @@ function dependencies(
     const seen = new Set<string>();
     for (const m of body.matchAll(/[^\s(){}⦃⦄⟦⟧.,;:@"]+(?:\.[^\s(){}⦃⦄⟦⟧.,;:@"]+)*/gu)) {
       const label = m[0];
-      if (seen.has(label) || /^\s*=($|\s)/.test(body.slice(m.index + label.length))) continue;
+      if ((!repeated && seen.has(label)) || /^\s*=($|\s)/.test(body.slice(m.index + label.length))) continue;
       const use = { label, uri: file.doc.uri, range: file.range(offset + m.index, label.length) };
       if (binder && binder !== '_' && label.startsWith(binder + '.')) {
         if (shadowed(body.slice(0, m.index), binder)) continue;
@@ -226,7 +230,7 @@ function dependencies(
       const first = next.bound.trim().split(/\s+/)[0];
       const binder = context && first === context ? first : undefined;
       for (const edge of occurrences(next.file, next.offset, next.body, binder, next.bound)) {
-        if (!seen.has(edge.use.label)) yield edge;
+        if (repeated || !seen.has(edge.use.label)) yield edge;
         seen.add(edge.use.label);
       }
     }
@@ -340,6 +344,81 @@ export function proofChildren(
     items.push(child(ref, items.length, nested && !cycle && depth < depthLimit));
   }
   return { items, truncated: false };
+}
+
+type TraceChild = Child & { written: number; printed?: number; branch?: TraceBranch };
+type TraceBranch = { items: TraceChild[]; truncated: boolean };
+
+// A count belongs to one parent term and one fully qualified definition.
+// A projection or an ambiguous name has no such key, even if its text matches.
+export function proofTrace(
+  root: string, graph: Graph, owner: Owner, name: string, crate?: string, terms?: PrintedTerms,
+): TraceBranch {
+  const field = proofField(owner, name);
+  if (!field) return { items: [], truncated: false };
+  if (terms && (!crate || terms.owner !== graph.keys[graph.functions.indexOf(owner)] ||
+      terms.name !== name || terms.proof !== path.relative(root, URI.parse(field.file.doc.uri).fsPath) ||
+      terms.module !== moduleName(crate, terms.proof))) terms = undefined;
+  const direct = dependencies(graph, owner, field, crate, true, true);
+  const stack = new Set<Declaration>();
+  const visited = new Set<Declaration>();
+  let remaining = 160;
+  function qualified(decl: Declaration) {
+    const file = path.relative(root, URI.parse(decl.file.doc.uri).fsPath);
+    const module = crate && moduleName(crate, file);
+    if (module && /^[\w-]+$/.test(decl.name)) return module + '.' + decl.name;
+  }
+  function visit(path: number[], parent?: Declaration): TraceBranch {
+    const branch: TraceBranch = { items: [], truncated: false };
+    const grouped = new Map<Declaration | string, { edge: Edge; count: number; labels: Set<string> }>();
+    let occurrences = 0;
+    for (const edge of direct(parent)) {
+      if (++occurrences > 2048) return { items: [], truncated: true };
+      // The printer counts definitions, so aliases of one declaration share a row.
+      const decl = edge.targets.length === 1 ? edge.targets[0].decl : undefined;
+      const key = decl ?? edge.use.label;
+      const earlier = grouped.get(key);
+      if (earlier) {
+        earlier.count++;
+        earlier.labels.add(edge.use.label);
+      } else if (grouped.size < width) {
+        grouped.set(key, { edge, count: 1, labels: new Set([edge.use.label]) });
+      } else branch.truncated = true;
+    }
+    const counts = parent
+      ? terms && qualified(parent) === terms.module + '.' + parent.name
+        ? terms.helpers.get(parent.name) : undefined
+      : terms?.field;
+    for (const { edge, count, labels } of grouped.values()) {
+      if (!remaining) { branch.truncated = true; break; }
+      remaining--;
+      const decl = edge.targets.length === 1 && edge.targets[0].decl;
+      const ref = reference(edge);
+      const node: TraceChild = {
+        ...ref, label: [...labels].slice(0, 3).join(' / ') + (labels.size > 3 ? ' / …' : ''),
+        path: [...path, branch.items.length], depth: path.length + 1,
+        written: count, expandable: false,
+      };
+      branch.items.push(node);
+      if (!decl) continue;
+      const target = qualified(decl);
+      if (target && counts) node.printed = counts.get(target) ?? 0;
+      if (stack.has(decl)) node.detail = 'Cycle';
+      else if (node.depth >= 6 || !remaining) {
+        node.detail = 'Depth limit';
+        branch.truncated = true;
+      } else if (visited.has(decl)) node.detail = 'Already shown';
+      else {
+        visited.add(decl);
+        stack.add(decl);
+        node.branch = visit(node.path, decl);
+        node.expandable = !!node.branch.items.length;
+        stack.delete(decl);
+      }
+    }
+    return branch;
+  }
+  return visit([]);
 }
 
 // Retain the flat occurrence/declaration pairs for existing clients.
