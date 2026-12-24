@@ -2,9 +2,12 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Traits.Cmp use text_eq
 from Rattle.core.specs.Lemmas.Text.Pattern use text_eq-eq
 from Rattle.proofline.specs use Text, Terms, Valid, context, valid-context
+from Rattle.proofline.specs use queue-root, queue-unchanged, queue-extended
+from native.List use get_elem?-eq-get_or
 
 pub checked_context : (a b : Text) (xs ys : Terms)
     → Valid text_eq a b xs ys (context text_eq a b xs ys)
 checked_context = valid-context text_eq text_eq-eq
 
-pub ruleset default_tactic = (auto, checked_context)
+pub ruleset default_tactic =
+    (auto, text_eq-eq, checked_context, get_elem?-eq-get_or, queue-root, queue-unchanged, queue-extended)
