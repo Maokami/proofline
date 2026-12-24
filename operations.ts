@@ -1,6 +1,6 @@
 import type { Position, Range } from 'vscode-languageserver/node';
 import type { Graph } from './navigation';
-import { byteRange } from './compiler';
+import { byteOffset, byteRange } from './compiler';
 
 export type Owner = Graph['functions'][number];
 export type Step = { kind: 'compute' | 'call' | 'loop'; label: string; range: Range };
@@ -16,7 +16,7 @@ export function stepsFor(rows: string[], file: string, owner: Owner): Step[] {
   const doc = owner.file.doc;
   const source = doc.getText().replaceAll('\r\n', '\n');
   const bytes = Buffer.from(source);
-  const offset = (at: number) => Buffer.byteLength(doc.getText().slice(0, at).replaceAll('\r\n', '\n'));
+  const offset = (at: number) => byteOffset(owner.file, at);
   const fn = offset(doc.offsetAt(owner.fn.selectionRange.start));
   const lower = offset(owner.fn.body);
   const upper = offset(owner.fn.until + 1);
