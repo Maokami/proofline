@@ -1,10 +1,13 @@
 """No Docker needed. The synthetic stream exercises framing, not compiler behavior."""
+from hashlib import sha256
+import json
 import tempfile
 from pathlib import Path
 import unittest
 
 from origins import decode, PIN, SCHEMA
 from sample import tree, unchanged
+from replay import check
 
 HEADER = f"{SCHEMA}\t{PIN}\tapp\towner\ttrial-no-callees\tfalse\nfile\t0\t/input/app/src/main.rt\n"
 GOAL = """goal\t18446744073709551615\towner\treturns\t3\twritten
@@ -57,6 +60,30 @@ class TestOrigins(unittest.TestCase):
         for example in malformed:
             with self.subTest(example=example), self.assertRaises(ValueError):
                 parse(example)
+
+    def test_replay_rejects_mismatched_capture(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            wire = folder / "probe-generated.tsv"
+            wire.write_bytes(FRAME.encode())
+            path = folder / "probe-generated.json"
+            inputs = {"producer": "abc"}
+            params = ["app", "owner", "generated"]
+            report = dict(parse(FRAME), inputs=inputs, snapshot="current", args=params,
+                          stream=sha256(wire.read_bytes()).hexdigest(), exit=1, stderr="a" * 64,
+                          theoremMs={"control": 1.5, "enabled": 2, "disabled": 1})
+            path.write_text(json.dumps(report))
+            args = (folder, "probe-generated", inputs, "current", params)
+            self.assertEqual(check(*args), 1)
+            for mutation in ({"snapshot": "old"}, {"inputs": {}}, {"args": params[:2]},
+                             {"avx512": 0}, {"goals": []}, {"stream": "b" * 64}, {"exit": True}):
+                path.write_text(json.dumps(dict(report, **mutation)))
+                with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                    check(*args)
+            path.write_text(json.dumps(report))
+            wire.write_text(FRAME.replace("written", "whole"))
+            with self.assertRaises(ValueError):
+                check(*args)
 
     def test_snapshot_includes_dependency_and_path(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -16,6 +16,7 @@ python3 -B research/report/test_origins.py
 python3 -B research/report/sample.py --case vec
 python3 -B research/report/sample.py --case vec --mode remaining
 python3 -B research/report/sample.py
+python3 -B research/report/replay.py vec-generated vec-remaining
 ```
 
 `relink.sh` archives the pin, patches that export and clones the stage and compiler metadata into the scratch directory. On macOS the copies use APFS cloning. `recompile.sh` runs a single job at a time with one CPU and 3 GiB. It rebuilds the interfaces, codegen interfaces and objects for `proof_terms`, `prover` and the CLI. The import table from all 209 objects must match the checker's byte for byte before linking its existing AnTT image. This tests compatibility at the import boundary only. No bootstrap, proof of the patch or release build is attempted. Embedded compiler metadata is reused. Identify this binary by its own SHA-256, never by the pin alone.
@@ -23,6 +24,8 @@ python3 -B research/report/sample.py
 `sample.py` runs the existing trial adapter on a private copy of each fixture. It switches the target of the profile's compiler symlink with a read-only Docker mount. It runs the private checker, then the rebuilt binary disabled and enabled. Each fresh container has networking disabled, one CPU, a 3 GiB limit and writable temporary storage only. Only the final theorem invocation enables `SIDEFANG_ORIGINS_V1`, with the exact planned owner and a matching single `--trial --only OWNER --no-callees` selection. Generated and remaining refer to the adapter's different proof inputs. Both are trials.
 
 The command compares exit codes and diagnostic bytes across all three runs. The JSON envelope includes the normalized arguments, mode, source and dependency tree digest, compiler, image, profile, adapter, standard input and step digests. The runner checks the fixture before and after each triplet and the shared inputs before and after the batch. These checks detect changes between samples. They do not authenticate external artifacts or detect a transient change that was reverted. Use immutable, trusted inputs. The runner leaves TSV and JSON in `$ORIGIN_BUILD/samples` only after the batch passes. A failed retry does not refresh earlier files. Do not reuse them as live editor results.
+
+`replay.py` takes one or more case-mode names and optionally `--samples DIR`. It recreates the fixture from the current scratch export, recalculates the profile and snapshot digests, decodes the entire TSV again, and checks all decoded fields and hashes against the JSON. It runs no compiler. Only the shape of timing metadata, exit code and diagnostic digest is checked because those original outputs are unavailable. A matching replay is a consistency check on local data. It provides no evidence about who produced the files.
 
 ## Reading the stream
 
