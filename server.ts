@@ -508,7 +508,7 @@ connection.onRequest(
   async (p: TextDocumentPositionParams & {
     revision: number;
     observation?: Observation;
-    action: 'references' | 'search' | 'definition' | 'tree' | 'summary' | 'children' | 'trace';
+    action: 'references' | 'search' | 'definition' | 'tree' | 'summary' | 'children' | 'trace' | 'origin';
     path?: number[];
     name: string;
     claim: string;
@@ -528,6 +528,21 @@ connection.onRequest(
         return { items: [], status: 'Goal changed or ambiguous, refresh goals' };
     }
     switch (p.action) {
+      case 'origin': {
+        const key = current.keys[current.functions.indexOf(owner)];
+        if (!process.env.SIDEFANG_ORIGIN_BUILD || !process.env.SIDEFANG_CHECKER_BUILD)
+          return { note: 'No origin producer configured · use D for source references' };
+        if (!p.observation || !key || current.keys.indexOf(key) !== current.keys.lastIndexOf(key) ||
+            checkedProject?.detached || path.relative(root, URI.parse(owner.file.doc.uri).fsPath) !== p.observation.file)
+          return { note: 'Needs one owner in an attached crate' };
+        const doc = owner.file.doc;
+        const report = await trials.origin(root, current.files, p.observation,
+          doc.positionAt(owner.fn.at).line, doc.positionAt(owner.fn.until).line).catch(() => undefined);
+        if (opened.get(file.doc.uri) !== file || graph(file, true) !== current ||
+            revision !== p.revision || !bench.observations.matches(revision, key, p.name, p.observation))
+          return { status: 'Sources changed, refresh goals' };
+        return report ? { report } : { note: 'No matching ordinary compiler record · source links retained' };
+      }
       case 'trace': {
         const crate = checkedProject?.detached ? undefined : checkedProject?.crate;
         const key = current.keys[current.functions.indexOf(owner)];
