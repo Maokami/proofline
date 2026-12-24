@@ -48,7 +48,7 @@ function M.follow(panel, goal)
   panel.paired = { win = win, cursor = pos, observation = goal.observation }
 end
 
-local function layout(tab, state, target, split, encoding, generated)
+local function layout(tab, state, target, split, encoding)
   local buf, cursor
   if target then
     buf = vim.uri_to_bufnr(target.uri)
@@ -63,7 +63,7 @@ local function layout(tab, state, target, split, encoding, generated)
   if existing and existing.pinned then
     vim.notify('Proofline · keeping the pinned Infoview')
   else
-    if existing and existing.remaining and not generated then vim.cmd('RattleGoals!') else vim.cmd.RattleGoals() end
+    vim.cmd.RattleGoals()
     if not existing then state.panel = info.panel() end
   end
 
@@ -126,7 +126,7 @@ function M.open()
     if not pair then active[tab] = nil; return end
     local target = pair[from_source and 'proof' or 'source']
     local ok, win = pcall(layout, tab, state, target, from_source and 'below' or 'above',
-      client.offset_encoding, pair.missing or pair.goalsOnly)
+      client.offset_encoding)
     if not ok then
       close(tab, state)
       vim.notify('Proofline · ' .. tostring(win), vim.log.levels.WARN)
