@@ -21,6 +21,20 @@ local function check()
     vim.cmd.doautocmd('CursorMoved')
   end
   attached()
+  move(source, 47, 'sum(')
+  vim.cmd('RattleGoals!')
+  assert(vim.wait(120000, function() return info.panel().result.proofState == 'empty' end), contents())
+  local select = vim.ui.select
+  vim.ui.select = function(items, _, choose)
+    assert(#items == 2 and items[2].label == 'sum-smaller', vim.inspect(items))
+    choose(items[2])
+  end
+  vim.cmd.RattleWorkbench()
+  await('▾ Goal sum-smaller  ·  3 / 4', 120000)
+  vim.ui.select = select
+  assert(not info.panel().remaining and info.panel().result.proofState == 'generated', contents())
+  vim.cmd.RattleWorkbench()
+  vim.cmd.RattleInfo()
   move(source, 47, '+=')
   vim.cmd.RattleWorkbench()
   await('step overflow_add-total', 120000)
