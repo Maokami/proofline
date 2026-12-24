@@ -6,18 +6,28 @@ import type { Owner } from './operations';
 import type { Source } from './language';
 
 function* imports(text: string) {
-  for (const match of text.matchAll(
-    /^[ \t]*(pub\s+)?from\s+(\S+)\s+use\s+([^,\n]+(?:,[ \t]*(?:\r?\n[ \t]+)?[^,\n]+)*)/gm,
-  )) {
-    for (const entry of match[3].split(',')) {
-      const [original, alias] = entry.trim().split(/\s+as\s+/);
-      yield { exported: !!match[1], module: match[2], original, name: alias || original };
+  const start = /^[ \t]*((?:(?:pub|unfoldable|instance|private)\s+)*)(?=(?:from|use)\s)/gm;
+  for (const head of text.matchAll(start)) {
+    const exported = /\bpub\b/.test(head[1]);
+    // AnTT accepts module arguments between the path and `use`. Treat
+    // unrecognized trees as wildcard imports so they cannot hide an answer.
+    const line = /^from\s+([^\s{}]+)\s+(?:\{[^{}]*\}\s*)*use\s+([^,\n]+(?:,[ \t]*(?:\r?\n[ \t]+)?[^,\n]+)*)/
+      .exec(text.slice(head.index + head[0].length));
+    const unknown = { exported, module: '', original: '*', name: '*' };
+    if (!line) {
+      yield unknown;
+      continue;
+    }
+    for (const entry of line[2].split(',')) {
+      const item = /^([^\s{}«»]+)(?:\s+as\s+([^\s{}«»]+))?$/.exec(entry.trim());
+      if (!item) yield unknown;
+      else yield { exported, module: line[1], original: item[1], name: item[2] || item[1] };
     }
   }
 }
 
 function importsNeeds(text: string, crate: string, name: string) {
-  const matches = [...imports(text)].filter((i) => i.name === name);
+  const matches = [...imports(text)].filter((i) => i.name === name || ['*', '..'].includes(i.original));
   return matches.length === 1 && matches[0].original === name &&
     matches[0].module === 'Rattle.' + crate + '.crate.needs';
 }

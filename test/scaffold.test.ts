@@ -48,14 +48,23 @@ test('no proposal for ambiguous ownership, named answers or uncertain record syn
     record.replace('  returns', '  extra = tt;\n  extra = tt;\n  returns'), record + 'where',
     record + '\npub add-overflow_add-n {𝓁} : add-overflow_add-n-goal {𝓁}',
     record.replace('add-needs\n', 'add-needs\nfrom Other use T as add-needs\n'),
+    record.replace('add-needs\n', 'add-needs\nfrom Other {𝓁} use T as add-needs\n'),
   ]) assert.equal(draft(text), undefined, text);
   for (const imported of [
     'pub from Other use manual as add-by_hand',
+    'pub from Other {𝓁} use manual as add-by_hand',
+    'pub from Other {op = ◌·◌} use manual as add-overflow_add-n',
+    'unfoldable pub from Other {0} use manual as add-by_hand',
+    'pub from Other {record { a = b; }} use manual as add',
+    'pub from Other use «add-by_hand»',
+    'pub from Other use manual as «add-by_hand»',
+    'pub use Other.manual as add-by_hand',
     'pub from Other use\n    manual, proof as add-overflow_add-n',
     'pub from Other use some_name as add',
     'pub from Other use *',
   ]) assert.equal(draft(record, 'pub mod Numbers\n' + imported), undefined, imported);
   assert(draft(record, 'pub mod Numbers\npub from Rattle.app.crate.proofs.Numbers use add'));
+  assert(draft(record, 'pub mod Numbers\npub from Other {𝓁} use unrelated'));
   assert.equal(draft(record, 'mod Numbers'), undefined);
   assert.equal(draft(record, 'pub mod Numbers', 'elsewhere'), undefined);
 });
