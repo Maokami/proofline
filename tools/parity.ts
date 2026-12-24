@@ -2,6 +2,18 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { load } from '../engine/host';
 const cases = new Map([
+  ['@context\t"f"\t"f"', 'ok'],
+  ['@context\t"f"', 'invalid'],
+  ['@context\t"f"\t"f"\tbad', 'invalid'],
+  ['@context\t"f"\t"f"\t-""\t-""\t+""', 'ok\t=""\t-""'],
+  ['@context\t"f"\t"f"\t-"x"\t+"x"\t+"x"', 'ok\t="x"\t+"x"'],
+  ['@context\t"f"\t"g"\t-"x : ℕ"\t+"x : ℕ"', 'ok\t+"x : ℕ"\t-"x : ℕ"'],
+  ['@context\t"f"\t"f"\t-"x : ℕ"\t+"x : ℤ"', 'ok\t+"x : ℤ"\t-"x : ℕ"'],
+  ['@context\t"f"\t"f"\t-"x"\t-"y"\t-"x"\t-"z"\t+"z"\t+"x"', 'ok\t="z"\t="x"\t-"y"\t-"x"'],
+  [
+    '@context\t"f"\t"f"\t-"a\\tb"\t+"a\\tb"\t+"join : { inl | inr }"',
+    'ok\t="a\\tb"\t+"join : { inl | inr }"',
+  ],
   ['@diff\t0\t0', '0\t0\t0'],
   ['@diff\t3\t1', '1\t0\t2'],
   ['@diff\t1\t3', '1\t2\t0'],
