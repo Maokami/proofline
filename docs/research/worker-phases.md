@@ -55,15 +55,7 @@ Each recorded trial entered `check_modules` once. The instrumented AnTT `parse_m
 
 </details>
 
-## Next measurement
-
-The 6.1 to 7.5 seconds outside the observed call are the first place to investigate in this development build. The residual is elapsed theorem time minus the one inclusive coordinator span. It includes process startup, teardown and trace flushing, as well as work preparing and consuming the check. It cannot be assigned to any one subsystem yet.
-
-1. In `rattle/compiler/cli/rattle/src/proofs.rt:315–390`, time `start`, `open_for_proofs`, `session.check`, `whole_crate` and `bodies_of`, source reading, `read_contracts`, `check_theorem` and error rendering. The CLI entry is already unconfined. Use the monotonic clock there and keep measurements off the diagnostic stream.
-2. Bracket the façade entry and exit in `rattle/compiler/antt-facade/src/check.rs:101–103`. Within it separate partitioning and interface preparation (lines 181–201), resolver construction (514–528), checking and subsequent retries or damage checks (208–240). Account for every invocation. These spans nest inside the Rattle proof work.
-3. If most time remains between CLI and façade, inspect `rattle/compiler/proving/prover/src/theorem.rt:171–207` around solving, stating contracts and generating obligations. Keep clock reads out of confined Rattle functions. Compare raw diagnostics with fresh runs again before considering environment reuse.
-
-This probe leaves the one-second objective open. It provides no persistent checker, cross-edit reuse or change to candidate acceptance.
+The residual includes process startup, teardown, trace flushing and work preparing and consuming the check. The [Rattle follow-up](#following-the-rattle-caller) measures those boundaries in a separate run. This probe leaves the one-second objective open. It provides no persistent checker, cross-edit reuse or change to candidate acceptance.
 
 ## Method
 
@@ -104,3 +96,55 @@ bash research/checker/linux.sh /probe/stdlib.sh
 python3 research/checker/probe.py > "$CHECKER_BUILD/trials.jsonl"
 python3 research/checker/summary.py < "$CHECKER_BUILD/trials.jsonl"
 ```
+
+## Following the Rattle caller
+
+A second probe keeps the same Rust image, compiler build constants and profile. It builds two modified crates in a separate APFS copy, compares the import list byte for byte and relinks. Use a **fresh empty** directory distinct from `CHECKER_BUILD` after completing the steps above.
+
+```bash
+export CHECKER_CLI="$(mktemp -d)"
+bash research/checker/prepare-cli.sh
+bash research/checker/relink.sh
+python3 research/checker/probe.py --cli > "$CHECKER_CLI/trials.jsonl"
+python3 research/checker/summary.py < "$CHECKER_CLI/trials.jsonl"
+```
+
+This private development compiler marks `check_theorem`, `prove_stated` and `check_and_assemble` as `#[unconfined]` so they can read a clock and emit timing records. It is unproved and unsuitable for installation or verifying user code. Its generated source identity cannot distinguish this instrumentation. Keep the executable and associated artifacts separate from release files. The experiment does not edit the input program's contracts or change the trial flags.
+
+The [patch generator](../../research/checker/cli.py) uses Rattle `std::time::Instant::try_now` (Linux monotonic time). Each mark takes a timestamp before writing to stdout, so the next interval includes the previous write. The shell times the enclosing process with Bash `EPOCHREALTIME` (real time). Neither measures Rattle thread CPU. The adapter rejects incomplete or out-of-order spans and requires the expected single-hole diagnostic on stderr. Nested wall times **overlap**. In particular, `theorem` contains `assemble`, which contains `check-on`, which covers the AnTT coordinator and parallel workers.
+
+### Second capture
+
+The same two edits ran once per configuration in fresh containers. Docker was reserved for this run, while a separate single-job native Rust build could compete on the host. The relinked executable had SHA-256 prefix `99343a240f88` and reused Rust image `9a340f06dbb7`. Timings below describe only these runs. Do not subtract measurements from the first capture or extrapolate phase shares to the optimized release.
+
+| Crate | Release ms | Relinked ms | Recording ms | Outside check_modules ms | Diagnostic SHA-256 prefix |
+| --- | ---: | ---: | ---: | ---: | --- |
+| vec/app | 8435.887 | 16630.061 | 14997.086 | 9398.504 | `e7c6626055fc` |
+| separate/c | 7796.851 | 15882.761 | 25189.858 | 16199.738 | `3fd9b2d90b48` |
+
+All six runs exited 1. For each input the three raw diagnostic streams matched byte for byte, and the SHA-256 matched the first capture. The elapsed rows in `summary.py` split the recording run into disjoint intervals. Subtract the inclusive coordinator wall time from `check-on`, `check-on` from `assemble`, and the inner intervals through `assemble` from `theorem`. The remaining shell estimate includes process startup and teardown. Do not add the per-thread rows to this table.
+
+| Span | Scope | vec/app ms | separate/c ms |
+| --- | --- | ---: | ---: |
+| `start` | Load known logic and initialize the prover | 887.197 | 1586.857 |
+| `open` | Open and resolve the session | 2471.000 | 5153.946 |
+| `session` | Check the Rattle session | 165.591 | 410.595 |
+| `mir` | Collect whole-crate MIR and elaborate bodies | 14.732 | 28.722 |
+| `inputs` | Read specs, proofs and inputs | 10.860 | 18.711 |
+| `contracts` | Read dependency contracts and their interfaces | 482.387 | 1196.135 |
+| `interfaces` | Check for duplicate own contracts and add own interfaces | 0.100 | 0.617 |
+| `authored` | Check inputs, read authored proofs and reveal hidden closures | 1046.069 | 1621.507 |
+| `solve` | Solve bodies | 12.540 | 17.651 |
+| `state` | State the crate | 2048.667 | 2959.785 |
+| `move` | Move linked types | 1.067 | 1.177 |
+| `prepare` | Prepare the proof project in `prove_stated` | 1820.430 | 2619.291 |
+| `check-on-other` | `check_on` outside the AnTT coordinator | 189.409 | 273.669 |
+| `coordinator` | AnTT coordinator, inclusive | 5598.582 | 8990.120 |
+| `assemble-other` | Other assembly work including error explanations | 16.454 | 27.364 |
+| `theorem-other` | Remaining `check_theorem` work and timer gaps | 4.815 | 14.188 |
+| `render` | Render source errors | 4.129 | 9.507 |
+| `shell-other` | Process time outside the CLI marks, estimated across clocks | 223.056 | 260.015 |
+
+In these two observations `open`, `state` and `prepare` accounted for 67.46% and 66.25% of elapsed time **outside** the coordinator. Reading dependency contracts alone accounted for 5.13% and 7.38% of that time. Work in `check_on` outside the coordinator was under 0.3 seconds in both cases. These are inclusive wall costs for specific intervals, with scheduling and instrumentation overhead. They do not identify how much could be saved by caching. The separate/c recording took about 9.3 seconds longer than its unrecorded development control. The cause of the variation is unresolved.
+
+The next useful split is in [open_for_proofs](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/cli/rattle/src/proofs.rt#L149-L158). Its `resolve_for_proofs` call adds proof headers and closes definitions. The [driver](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/driver/src/scope.rt#L183-L194) specifies a one-shot session that permits no subsequent edit. Reusing that mutated session across snapshots would violate the API. In [state_crate](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/proving/prover/src/theorem.rt#L565-L604), distinguish header construction, processing of supplied contracts and closure inference. The [project preparation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/proving/prover/src/theorem.rt#L227-L445) span includes selection, generated goals, proof answers and invariants. Treat it as edit-sensitive until a reuse boundary is demonstrated.

@@ -22,10 +22,15 @@ timed() {
     export SIDEFANG_PHASES=1
   fi
   local start=$EPOCHREALTIME
-  "$tool" "$@" || code=$?
+  if [[ $TRACE == 1 && $CLI == 1 ]]; then
+    "$tool" "$@" >/tmp/cli.tsv || code=$?
+  else
+    "$tool" "$@" || code=$?
+  fi
   local stop=$EPOCHREALTIME
   printf 'elapsed\t%s\t%s\t%s\n' "$start" "$stop" "$(cat /sys/fs/cgroup/memory.peak)" >&3
   if [[ ${TRACE:-0} == 1 ]]; then cat /tmp/sidefang-phases.tsv >&3; fi
+  if [[ $TRACE == 1 && $CLI == 1 ]]; then cat /tmp/cli.tsv >&3; fi
   return "$code"
 }
 timed theorem '''
@@ -49,7 +54,7 @@ def fixture(build, folder, example):
     return [crate, prefix, "remaining", *deps]
 
 
-def parse(raw, trace):
+def parse(raw, trace, cli=False):
     head, *rows = raw.decode("ascii").splitlines()
     tag, start, stop, peak = head.split("\t")
     if tag != "elapsed" or bool(rows) != trace:
@@ -57,9 +62,15 @@ def parse(raw, trace):
     result = {"ms": round((float(stop) - float(start)) * 1000, 3), "container_peak": int(peak)}
     if not trace:
         return result
-    sessions, current = [], {}
+    sessions, current, spans = [], {}, {}
     for row in rows:
         parts = row.split("\t")
+        if parts[0] == "cli":
+            _, name, ns = parts
+            if not cli or name in spans or int(ns) < 0 or current:
+                raise ValueError(row)
+            spans[name] = int(ns)
+            continue
         if parts[0] == "end":
             coordinator, elapsed, cpu = parts[1:]
             if "coordinator" not in current[coordinator]:
@@ -77,20 +88,30 @@ def parse(raw, trace):
         thread[phase] = {"calls": int(calls), "wall_ns": int(wall), "cpu_ns": int(cpu)}
     if current or not sessions:
         raise ValueError("incomplete timers")
+    if cli:
+        expected = "start open session mir inputs contracts interfaces authored solve state move prepare check-on assemble theorem render"
+        if list(spans) != expected.split():
+            raise ValueError(spans)
+        checking = sum(p["wall_ns"] for s in sessions for p in s["threads"][s["coordinator"]].values())
+        inner = sum(spans[p] for p in "authored solve state move prepare assemble".split())
+        if not (checking <= spans["check-on"] <= spans["assemble"] and inner <= spans["theorem"]):
+            raise ValueError("inconsistent Rattle clocks")
+        result["cli_ns"] = spans
     result["sessions"] = sessions
     return result
 
 
-def run(build, toolchain, adapter, folder, args, mode):
+def run(build, toolchain, adapter, folder, args, mode, cli):
     trace = mode == "instrumented"
     command = [
         "docker", "run", "--rm", "--init", "--pull=never", "--platform", "linux/amd64",
         "--memory", "3g", "--cpus", "2", "--read-only", "--tmpfs", "/tmp:rw,size=512m",
         "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+        "--env", f"CLI={int(cli is not None)}",
         "--user", f"{os.getuid()}:{os.getgid()}", "--env", f"TRACE={int(trace)}",
     ]
     compiler = "upstream/rattle/build/stage2/rattle"
-    for source, target in [(build / compiler, "/work/" + compiler), (build / "profile", "/work/profile"),
+    for source, target in [((cli or build) / compiler, "/work/" + compiler), (build / "profile", "/work/profile"),
                            (toolchain, "/release"), (adapter, "/trial.sh"), (folder, "/input")]:
         command += ["--mount", f"type=bind,source={source},target={target},readonly"]
     result = subprocess.run([
@@ -100,13 +121,15 @@ def run(build, toolchain, adapter, folder, args, mode):
     log = result.stderr
     if result.returncode != 1 or b"this hole needs" not in log or b"?target" not in log or not log.endswith(b"found 1 error\n"):
         raise RuntimeError((mode, result.returncode, log[-2000:]))
-    return log, parse(result.stdout, trace)
+    return log, parse(result.stdout, trace, cli is not None)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rounds", type=int, choices=range(1, 11), default=1)
+    parser.add_argument("--cli", action="store_true")
     args = parser.parse_args()
+    cli = Path(os.environ["CHECKER_CLI"]).resolve() if args.cli else None
     build = Path(os.environ["CHECKER_BUILD"]).resolve()
     release = Path(os.environ["PROOFLINE_TOOLCHAIN"]).resolve()
     if (release / "UPSTREAM_COMMIT").read_text().strip() != PIN:
@@ -115,7 +138,7 @@ def main():
     marker = '"$tool" theorem '
     if text.count(marker) != 1:
         raise ValueError("unknown adapter")
-    with tempfile.TemporaryDirectory(dir=build) as temp:
+    with tempfile.TemporaryDirectory(dir=cli or build) as temp:
         root = Path(temp)
         adapter = root / "trial.sh"
         adapter.write_text(text.replace(marker, TIMER))
@@ -126,7 +149,7 @@ def main():
             control = None
             for i in range(args.rounds):
                 for mode in ["release", "development", "instrumented"]:
-                    log, timing = run(build, release, adapter, folder, params, mode)
+                    log, timing = run(build, release, adapter, folder, params, mode, cli)
                     if control is not None and control != log:
                         raise ValueError((example, mode, control, log))
                     control = log
