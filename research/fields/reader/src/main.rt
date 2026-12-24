@@ -1,0 +1,101 @@
+use std::io;
+
+// 0 outside, 1 quoted, 2 escaped, 3 opening parenthesis, 4 closing parenthesis.
+#[total]
+pub fn token(previous: u8, byte: u8) -> u8
+    ensures { result ≡ specs.token previous byte }
+    ensures quoted { previous ≡ 1 → (result ≢ 3) × (result ≢ 4) }
+    ensures escaped { previous ≡ 2 → result ≡ 1 }
+{
+    if previous == 2 { return 1; }
+    if previous == 1 {
+        if byte == 92 { return 2; }
+        if byte == 34 { return 0; }
+        return 1;
+    }
+    if byte == 34 { return 1; }
+    if byte == 40 { return 3; }
+    if byte == 41 { return 4; }
+    0
+}
+
+// A field row precedes its explicit (def "name" ...) occurrences.
+// Keep an ordinary helper body separate from named record fields.
+fn project(term: &str) -> Option<Vec<(&str, &str)>> {
+    if term.len() > 262144 || term.contains('\t') { return None; }
+    let body = term.strip_prefix("(lam this_target ")?.strip_suffix(")")?;
+    let mut rows = Vec::new();
+    let mut labels = Vec::new();
+    let mut field = "@body";
+    let record = body.starts_with("(rec ");
+    let fields = if record {
+        body.strip_prefix("(rec ")?.strip_suffix(")")?
+    } else if body.starts_with("(lam ") {
+        rows.push((field, ""));
+        body
+    } else {
+        return None;
+    };
+    let mut state = 0;
+    let mut depth: usize = 0;
+    for (i, byte) in fields.bytes().enumerate() {
+        state = token(state, byte);
+        if state == 3 {
+            let (_, rest) = fields.split_at_checked(i)?;
+            let inside = rest.strip_prefix("(")?;
+            if record && depth == 0 {
+                let (label, body) = inside.split_once(" ")?;
+                if labels.len() >= 256 || label.is_empty() || !body.starts_with("(") { return None; }
+                for c in label.chars() {
+                    if !c.is_ascii_alphanumeric() && c != '_' && c != '-' { return None; }
+                }
+                for earlier in &labels {
+                    if *earlier == label { return None; }
+                }
+                labels.push(label);
+                field = label;
+                rows.push((label, ""));
+            } else if let Some(value) = inside.strip_prefix("def \"") {
+                let (name, after) = value.split_once('"')?;
+                if name.is_empty() || name.contains('\\') || !(after.starts_with(' ') || after.starts_with(')')) {
+                    return None;
+                }
+                rows.push((field, name));
+            }
+            depth = depth.checked_add(1)?;
+        } else if state == 4 {
+            if record && depth == 2 {
+                let (_, rest) = fields.split_at_checked(i)?;
+                if !rest.starts_with("))") { return None; }
+            }
+            if !record && depth == 1 {
+                let (_, rest) = fields.split_at_checked(i)?;
+                if rest != ")" { return None; }
+            }
+            depth = depth.checked_sub(1)?;
+        } else if depth == 0 && byte != 32 {
+            return None;
+        }
+    }
+    if depth != 0 || rows.is_empty() { return None; }
+    Some(rows)
+}
+
+#[unconfined]
+fn main() {
+    for line in io::stdin().lines() {
+        let Ok(text) = line else { return; };
+        let Some(rows) = project(text.as_str()) else {
+            println!("unsupported");
+            continue;
+        };
+        for (field, name) in rows {
+            if name.is_empty() {
+                println!("field\t{field}");
+            } else {
+                println!("def\t{field}\t{name}");
+            }
+        }
+        println!("end");
+    }
+}
