@@ -31,6 +31,7 @@ local function run()
     elseif method == 'proofline/explore' then
       assert(params.revision == 7)
       if params.action == 'summary' then stale = callback
+      elseif params.action == 'references' then pending = callback
       else
         assert(params.action == 'children')
         pending = callback
@@ -116,8 +117,44 @@ local function run()
   assert(not has('ctx.requires'))
   connected = true
   vim.cmd.RattleGoals()
+  local function pinAndVerify()
+    api.nvim_set_current_win(source)
+    vim.cmd.RattleGoals()
+    api.nvim_set_current_win(p.win)
+    press('p')
+    press('v')
+    assert(has('Checking crate theorem'))
+  end
+  local function marks()
+    return #api.nvim_buf_get_extmarks(buf, api.nvim_get_namespaces()['proofline.theorem'], 0, -1, {})
+  end
+  pinAndVerify()
+  pending(nil, { status = 'success', verified = true })
+  assert(has('success') and marks() > 0)
+  local late = stale
+  press(']g')
+  late(nil, { status = 'Sources changed' })
+  assert(has('Stale view') and not has('success') and marks() == 0)
+  pinAndVerify()
+  pending(nil, { status = 'success', verified = true })
+  press('r')
+  pending(nil, { items = {}, status = 'Sources changed' })
+  assert(has('Stale view') and not has('success') and marks() == 0)
+  pinAndVerify()
+  api.nvim_win_set_buf(source, other)
+  pending(nil, { status = 'wrong source', verified = true })
+  api.nvim_win_set_buf(source, buf)
+  assert(has('Stale view') and not has('Checking crate theorem') and marks() == 0)
+  api.nvim_set_current_win(source)
+  vim.cmd.RattleGoals()
   local old = stale
+  local copy = api.nvim_open_win(p.buf, true, { split = 'below', win = p.win })
   api.nvim_win_set_buf(p.win, other)
+  vim.wo[p.win].winbar = 'Other'
+  press('p')
+  assert(vim.wo[p.win].winbar == 'Other' and not p.pinned)
+  api.nvim_win_close(copy, true)
+  api.nvim_set_current_win(source)
   assert(not info.panel() and not focus.owned(p))
   old(nil, { summary = summary })
   api.nvim_exec_autocmds('WinResized', {})

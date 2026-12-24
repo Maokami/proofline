@@ -360,8 +360,13 @@ local function open(remaining)
   end
   api.nvim_create_autocmd('WinClosed', { pattern = tostring(win), once = true, callback = forget })
   api.nvim_create_autocmd('BufWipeout', { buffer = buf, once = true, callback = forget })
-  local map = require('proofline.keys').panel(buf)
-  map('q', function() if focus.owned(panel) then api.nvim_win_close(win, true) end end)
+  local bind = require('proofline.keys').panel(buf)
+  local function map(key, action)
+    bind(key, function()
+      if api.nvim_get_current_win() == win and focus.owned(panel) then action() end
+    end)
+  end
+  map('q', function() api.nvim_win_close(win, true) end)
   map('p', function() pin(panel) end)
   map('<Tab>', function()
     if api.nvim_win_is_valid(panel.source) then api.nvim_set_current_win(panel.source) end

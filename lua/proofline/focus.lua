@@ -52,6 +52,14 @@ function M.current(panel, result)
     and #vim.lsp.get_clients({ bufnr = origin.buf, name = 'rattle_lsp', id = origin.client.id }) > 0
 end
 
+function M.expire(panel, result)
+  if not M.owned(panel) or panel.result ~= result or panel.stale then return end
+  panel.stale = true
+  result.attempt, result.verification = nil, nil
+  require('proofline.progress').invalidate(result.origin.client)
+  panel.redraw()
+end
+
 local function request(panel, goal, action, path, receive)
   local result = panel.result
   if not M.current(panel, result) then return end
@@ -61,11 +69,8 @@ local function request(panel, goal, action, path, receive)
   })
   local function done(err, reply)
     if not M.current(panel, result) then return end
-    if reply and reply.status then
-      panel.stale = true
-    else
-      receive(reply, err and err.message)
-    end
+    if reply and reply.status then return M.expire(panel, result) end
+    receive(reply, err and err.message)
     if panel.goals[panel.selected] == goal then panel.redraw() end
   end
   if not origin.client:request('proofline/explore', params, done, origin.buf) then
@@ -185,8 +190,8 @@ function M.verify(panel)
   result.verification = 'Checking crate theorem…'
   panel.redraw()
   require('proofline.progress').verify(entry, client, function(status, stale)
-    if result.attempt ~= attempt or not M.current(panel, result) then return end
-    if stale then panel.stale = true end
+    if result.attempt ~= attempt then return end
+    if stale or not M.current(panel, result) then return M.expire(panel, result) end
     result.verification = status:match('^[^\r\n]+') or 'No theorem result'
     panel.redraw()
   end, result.revision)

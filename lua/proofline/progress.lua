@@ -31,6 +31,13 @@ end
 
 function M.clear(buf) clear(trial, buf) end
 
+function M.invalidate(client)
+  for buf in pairs(client.attached_buffers or {}) do
+    clear(trial, buf)
+    clear(theorem, buf)
+  end
+end
+
 local function mark(ns, buf, first, last, kind)
   if vim.g.proofline_progress == false then return end
   local count = api.nvim_buf_line_count(buf)

@@ -48,9 +48,10 @@ local function explore(panel, action, query)
     revision = result.revision, action = action, query = query, name = goal.name, claim = goal.claim,
   })
   local function receive(err, reply)
-    if not active(panel, result) or panel.goals[panel.selected] ~= goal then return end
+    if not active(panel, result) then return end
+    if reply and reply.status then return focus.expire(panel, result) end
+    if panel.goals[panel.selected] ~= goal then return end
     if err then return vim.notify(err.message, vim.log.levels.ERROR) end
-    if reply.status then return vim.notify(reply.status) end
     if #reply.items == 0 then return vim.notify(prompts[action] .. ' · no matches') end
     vim.ui.select(reply.items, {
       prompt = prompts[action] .. ' · ' .. goal.name,
