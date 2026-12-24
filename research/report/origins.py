@@ -3,7 +3,7 @@ import re
 from urllib.parse import unquote
 
 PIN = "3237c1496bb7566637d2bacf51c67d8c984d4e56"
-SCHEMA = "sidefang.origins.v1"
+SCHEMA = "sidefang.origins.v2"
 LIMIT = 8 * 1024 * 1024
 
 
@@ -128,9 +128,51 @@ def decode(data, crate, owner):
                       "route": route, "site": site, "root": uint(root), "binder": uint(binder),
                       "context": entries if record == "true" else None, "nodes": nodes,
                       "display": atom(display)})
-    count, = take("end")
-    require(uint(count) == len(goals) and row is None, "goal count mismatch or trailing records")
+    companions, seen = [], set()
+    while peek() in ("manual", "inferred", "shared"):
+        kind = peek()
+        item, actual, *fields = take(kind)
+        uint(item, 64)
+        items.add(item)
+        require(atom(actual) == owner and len(items) == 1, "companion owner mismatch")
+        entry = {"kind": kind, "item": item, "owner": owner, "root": None,
+                 "point": None, "site": None, "context": None}
+        if kind == "manual":
+            name, subject = map(atom, fields)
+            require(name and subject, "missing manual entry")
+            entry.update(name=name, entrySubject=subject)
+            key = (kind, name)
+        elif kind == "inferred":
+            method, display, count, *names = fields
+            uint(method, 64)
+            require(uint(count) == len(names) and all(names), "incomplete inferred contract")
+            entry.update(method=method, display=atom(display), pre=list(map(atom, names)))
+            key = (kind, method)
+        else:
+            goal, subject, answer, groups = fields
+            uint(subject, 64)
+            goal, answer = atom(goal), atom(answer)
+            require(goal and answer and uint(groups) > 0, "missing shared request")
+            parts = []
+            for _ in range(uint(groups)):
+                count, *claims = take("group")
+                require(uint(count) == len(claims) and claims and all(claims), "missing shared claims")
+                parts.append(list(map(atom, claims)))
+            entry.update(goal=goal, subject=subject, answer=answer, parts=parts)
+            key = (kind, goal)
+        require(key not in seen, "duplicate companion")
+        seen.add(key)
+        companions.append(entry)
+    requests = {c["goal"]: f'shared:{c["subject"]}:{c["answer"]}'
+                for c in companions if c["kind"] == "shared"}
+    for goal in goals:
+        if goal["route"].startswith("shared:"):
+            require(requests.get(goal["name"]) == goal["route"], "unmatched shared route")
+    count, extra = take("end")
+    require(uint(count) == len(goals) and uint(extra) == len(companions) and row is None,
+            "observation count mismatch or trailing records")
     return {"schema": SCHEMA, "pin": pin, "crate": name, "owner": selected, "selection": mode,
-            "scope": "ordinary", "unsupported": ["manual", "inferred-summary", "shared-parts"],
-            "coverage": "observed" if goals else "unobserved", "avx512": avx == "true",
+            "scope": "selected", "companions": companions,
+            "unsupported": ["companion-graphs", "companion-contexts", "companion-sites"],
+            "coverage": "observed" if goals or companions else "unobserved", "avx512": avx == "true",
             "files": files, "goals": goals}

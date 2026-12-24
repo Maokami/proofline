@@ -11,7 +11,7 @@ mkdir -p "$work/upstream/rattle/build"
 source_dir=$work/upstream/rattle
 git -C "${RATTLE_ROOT:?}" archive "$pin" rattle | tar -xf - -C "$work/upstream"
 git -C "$work/upstream" init -q
-for patch in early-hook producer; do
+for patch in early-hook producer companions; do
   git -C "$work/upstream" apply "$here/$patch.patch"
 done
 test -s "$source_dir/compiler/proving/proof-terms/src/terms/text/origins.rt"

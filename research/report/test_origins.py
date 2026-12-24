@@ -21,7 +21,7 @@ node\t7\tknown\t3\t22\tx
 display\tβ
 close
 """
-FRAME = HEADER + GOAL + "end\t1\n"
+FRAME = HEADER + GOAL + "end\t1\t0\n"
 
 
 def parse(text):
@@ -41,7 +41,38 @@ class TestOrigins(unittest.TestCase):
     def test_missing_origin(self):
         text = FRAME.replace("site\t2\t11\t2\t0\t80\t19\n", "")
         self.assertIsNone(parse(text)["goals"][0]["site"])
-        self.assertEqual(parse(HEADER + "end\t0\n")["coverage"], "unobserved")
+        self.assertEqual(parse(HEADER + "end\t0\t0\n")["coverage"], "unobserved")
+
+    def test_companions_keep_their_own_scope(self):
+        text = (HEADER + "manual\t7\towner\towner-read\towner\n"
+                "inferred\t7\towner\t9\tcontract%0Atext\t1\tadd\nend\t0\t2\n")
+        result = parse(text)
+        self.assertEqual(result["goals"], [])
+        manual, inferred = result["companions"]
+        self.assertEqual(manual["entrySubject"], "owner")
+        self.assertEqual(manual["name"], "owner-read")
+        self.assertEqual(inferred["pre"], ["add"])
+        self.assertEqual(inferred["display"], "contract\ntext")
+        for entry in (manual, inferred):
+            for attr in ("context", "root", "point", "site"):
+                self.assertIsNone(entry[attr])
+        for bad in (text.replace("end\t0\t2", "end\t0\t1"),
+                    text.replace("1\tadd", "2\tadd"), text.replace("inferred\t7", "inferred\t8")):
+            with self.assertRaises(ValueError):
+                parse(bad)
+
+    def test_shared_requests_reject_wrong_owners_or_missing_parts(self):
+        shared = ("shared\t18446744073709551615\towner\treturns\t8\tanswer\t2\n"
+                  "group\t2\tfirst\tsecond\ngroup\t1\tthird\n")
+        text = HEADER + GOAL.replace("written", "shared:8:answer") + shared + "end\t1\t1\n"
+        request, = parse(text)["companions"]
+        self.assertEqual(request["parts"], [["first", "second"], ["third"]])
+        for bad in (text.replace(shared, ""), text.replace(shared, shared.replace("owner", "other")),
+                    text.replace(shared, shared.replace("18446744073709551615", "7")),
+                    text.replace("shared:8", "shared:9"), text.replace("group\t1\tthird\n", ""),
+                    text.replace("group\t2", "group\t3"), text.replace("group\t1\tthird", "group\t0")):
+            with self.assertRaises(ValueError):
+                parse(bad)
 
     def test_reject_partial_wrong_or_duplicate(self):
         malformed = [

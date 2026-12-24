@@ -24,7 +24,7 @@ CASES = {
 }
 # Keep stderr byte-for-byte comparable. FD 3 receives only the stream and a timer trailer.
 CALL = r'''
-if [[ $CAPTURE == 1 ]]; then export SIDEFANG_ORIGINS_V1="$prefix"; fi
+if [[ $CAPTURE == 1 ]]; then export SIDEFANG_ORIGINS_V2="$prefix"; fi
 measure() {
   local start=$EPOCHREALTIME code=0
   "$tool" "$@" >&3 || code=$?
