@@ -651,9 +651,40 @@ connection.onCompletion(async (p) => {
   return [...local, ...generic.filter((item) => !used.has(item.label))
     .map((item) => ({ ...item, sortText: '1' + item.label }))];
 });
-function typedCall(file: Source, token: Token) {
-  if (!file.rt || !crate || !root || file.inProof(token.at)) return;
+function callToken(file: Source, token: Token) {
+  if (!file.rt || file.inProof(token.at)) return;
   if (!/^\s*(?:\(|::\s*<)/.test(file.text.slice(token.at + token.name.length))) return;
+  // The driver's span includes arguments, including indirect calls with no site of their own.
+  if (file.binding(token) && !/(?:\.|::)\s*$/.test(file.text.slice(0, token.at))) return;
+  return true;
+}
+function callSites(rows: string[], name: string) {
+  return rows
+    .filter((row) => row.startsWith('site\t' + name + '\t'))
+    .map((row) => row.split('\t'));
+}
+function callTarget(file: Source, token: Token, rows: string[][]) {
+  const offset = Buffer.byteLength(file.doc.getText().slice(0, token.at).replaceAll('\r\n', '\n'));
+  const spellings = new Set([token.name]);
+  for (const use of file.uses.get(token.name) ?? []) {
+    if (use.start <= token.at && token.at < use.end) spellings.add(use.path.split('::').at(-1)!);
+  }
+  const sites = rows
+    .filter(
+      ([, , start, length, target]) =>
+        offset >= Number(start) &&
+        offset < Number(start) + Number(length) &&
+        spellings.has(target.split('::').at(-1)!),
+    )
+    .sort((a, b) => Number(a[3]) - Number(b[3]));
+  if (!sites.length) return;
+  const target = sites[0][4];
+  // A macro can map several calls to one span. Only conflicting targets are ambiguous.
+  if (sites.some((row) => row[3] === sites[0][3] && row[4] !== target)) return null;
+  return target;
+}
+function typedCall(file: Source, token: Token) {
+  if (!crate || !root || !callToken(file, token)) return;
   const name = path.relative(root, URI.parse(file.doc.uri).fsPath);
   if (!crate.input.has(name)) return;
   try {
@@ -662,23 +693,9 @@ function typedCall(file: Source, token: Token) {
   } catch {
     return;
   }
-  const offset = Buffer.byteLength(file.doc.getText().slice(0, token.at).replaceAll('\r\n', '\n'));
-  const spellings = new Set([token.name]);
-  for (const use of file.uses.get(token.name) ?? []) {
-    if (use.start <= token.at && token.at < use.end) spellings.add(use.path.split('::').at(-1)!);
-  }
-  const sites = crate.rows
-    .filter((row) => row.startsWith('site\t' + name + '\t'))
-    .map((row) => row.split('\t'))
-    .filter(
-      ([, , start, length, target]) =>
-        offset >= Number(start) &&
-        offset < Number(start) + Number(length) &&
-        spellings.has(target.split('::').at(-1)!),
-    )
-    .sort((a, b) => Number(a[3]) - Number(b[3]));
-  if (!sites.length || sites[1]?.[3] === sites[0][3]) return;
-  const target = sites[0][4];
+  const target = callTarget(file, token, callSites(crate.rows, name));
+  if (target === undefined) return;
+  if (target === null) return { target };
   const matches = crate.rows.filter(
     (row) => row.startsWith('decl\t') && row.endsWith('\t' + target),
   );
@@ -692,11 +709,30 @@ function typedCall(file: Source, token: Token) {
   return { target, location: { uri, range } };
 }
 
+// One checked snapshot for the whole request, including aliases in other modules.
+function checkedCallers(checked: CheckedCrate, base: string, target: string) {
+  const result = [];
+  const member = target.split('::').at(-1)!;
+  for (const file of checked.graph.files) {
+    if (!file.rt) continue;
+    const name = path.relative(base, URI.parse(file.doc.uri).fsPath);
+    if (!checked.input.has(name)) continue;
+    const sites = callSites(checked.rows, name);
+    if (!sites.some(row => row[4] === target)) continue;
+    for (const token of file.tokens()) {
+      if (token.name !== member && !file.uses.has(token.name)) continue;
+      if (callToken(file, token) && callTarget(file, token, sites) === target)
+        result.push({ uri: file.doc.uri, range: token.range });
+    }
+  }
+  return result;
+}
+
 connection.onDefinition((p) => {
   const file = active(p);
   const t = word(file, p.position);
   const call = t && typedCall(file, t);
-  if (call?.location) return [call.location];
+  if (call) return call.location ? [call.location] : [];
   const targets = origin(file, t);
   return targets.length ? targets : resolve(file, t).map(location);
 });
@@ -722,6 +758,7 @@ connection.onHover(async (p) => {
     };
   }
   const call = typedCall(file, t);
+  if (call?.target === null) return null;
   if (call)
     return {
       contents: { kind: 'plaintext', value: 'Rattle compiler · ' + call.target },
@@ -750,6 +787,13 @@ function references(p: ReferenceParams) {
   const file = active(p),
     t = word(file, p.position);
   if (!t) return [];
+  const call = typedCall(file, t);
+  if (call) {
+    if (!call.location || !crate || !root) return [];
+    const uses = checkedCallers(crate, root, call.target);
+    if (p.context.includeDeclaration) uses.unshift(call.location);
+    return uses;
+  }
   const results = [];
   const local = file.binding(t);
   const definitions = local ? [] : resolve(file, t);
