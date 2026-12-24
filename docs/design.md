@@ -36,25 +36,25 @@ The [build script](../tools/build-engine.sh) pins the [Rattle revision](https://
 
 ## Compiler session
 
-Use the driver from the [matching preview](https://github.com/Maokami/proofline/releases/tag/v0.7.0). The following commands use GitHub CLI from the Proofline checkout. Stop if the checksum fails.
+Use the driver from the [matching preview](https://github.com/Maokami/proofline/releases/tag/v0.8.0-beta.1). The following commands use GitHub CLI from the Proofline checkout. Stop if the checksum fails.
 
 ```sh
 (
   set -e
-  dest="$HOME/.local/share/rattle-lsp/drivers/v0.7.0"
+  dest="$HOME/.local/share/rattle-lsp/drivers/v0.8.0-beta.1"
   mkdir -p "$dest"
   cd "$dest"
-  gh release download v0.7.0 --repo Maokami/proofline \
-    --pattern proofline-driver-v0.7.0-linux-amd64.tar.gz --pattern SHA256SUMS
+  gh release download v0.8.0-beta.1 --repo Maokami/proofline \
+    --pattern proofline-driver-v0.8.0-beta.1-linux-amd64.tar.gz --pattern SHA256SUMS
   shasum -a 256 -c SHA256SUMS
-  tar -xzf proofline-driver-v0.7.0-linux-amd64.tar.gz
+  tar -xzf proofline-driver-v0.8.0-beta.1-linux-amd64.tar.gz
 )
 ```
 
 On Linux x86-64 set these variables before starting Neovim. On macOS follow [the Docker steps](#mac-with-docker) instead. Neither setup installs the separate [goal toolchain](../README.md#compiler-goals).
 
 ```sh
-export PROOFLINE_DRIVER="$HOME/.local/share/rattle-lsp/drivers/v0.7.0/proofline-driver"
+export PROOFLINE_DRIVER="$HOME/.local/share/rattle-lsp/drivers/v0.8.0-beta.1/proofline-driver"
 export PROOFLINE_STDLIB="$(dirname "$PROOFLINE_DRIVER")/stdlib"
 ```
 
@@ -88,7 +88,7 @@ Extract the driver as above or adjust the path for your own build. With a runnin
 
 ```sh
 docker pull --platform linux/amd64 debian:bookworm-slim
-export PROOFLINE_LINUX_BINARY="$HOME/.local/share/rattle-lsp/drivers/v0.7.0/proofline-driver"
+export PROOFLINE_LINUX_BINARY="$HOME/.local/share/rattle-lsp/drivers/v0.8.0-beta.1/proofline-driver"
 chmod +x "$PROOFLINE_LINUX_BINARY"
 export PROOFLINE_DRIVER="$PWD/tools/driver-docker.sh"
 ```
@@ -127,7 +127,7 @@ A snapshot number is local to the server process. The host gives each function a
 
 [AnTT](../engine/specs/Lib.antt) proves that accepting a crate theorem requires equal revisions, identical crate owners, the explicit verification event, an attached workspace and one artifact. It also proves that an empty trial, a detached check or a preview cannot grant this state. The total Rattle function implements the decision and has separate freshness, scope and artifact contracts. The [parity suite](../tools/parity.ts) compares the native and Wasm programs. The [editor test](../test/feedback.lua) checks an edit followed by an empty remaining trial.
 
-The host still owns snapshot collection, the owner map, process identity and the check for a fresh theorem. Neovim clears signs on edits and invalidates old receipts when a subsequent query observes different inputs. Changes outside the editor are visible at the next strict query. Neither the transport nor the Wasm backend carries a formal equivalence proof.
+The host still owns snapshot collection, the owner map, process identity and the check for a fresh theorem. Neovim clears signs on edits and invalidates old receipts when a subsequent query observes different inputs. The next strict query also checks the [installation identity](adr/0006-checker-lifetime.md), including compiler and logic manifest metadata, even if the open files are unchanged. Neither the transport nor the Wasm backend carries a formal equivalence proof.
 
 ### Goal exploration
 

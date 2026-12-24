@@ -107,6 +107,8 @@ The Node server supports incremental LSP sync, completion, document/workspace sy
 
 Use **Node.js 20+** and **Neovim 0.11+**. The source index works without a compiler. Choose one installation method.
 
+The [v0.8.0 beta](https://github.com/Maokami/proofline/releases/tag/v0.8.0-beta.1) includes snapshot-scoped goal links and checked context comparison. Fresh proof diagnostics after an edit can still take several seconds. See [measurements and limits](docs/research/incremental-checking.md).
+
 ### lazy.nvim
 
 Add this plugin spec to your [lazy.nvim](https://github.com/folke/lazy.nvim) configuration and run `:Lazy sync`.
@@ -114,7 +116,7 @@ Add this plugin spec to your [lazy.nvim](https://github.com/folke/lazy.nvim) con
 ```lua
 {
   "Maokami/proofline",
-  tag = "v0.7.0",
+  tag = "v0.8.0-beta.1",
   ft = { "rattle", "antt" },
   build = "npm ci --ignore-scripts --include=dev && npm run build",
 }
@@ -125,7 +127,7 @@ Filetype detection loads before the plugin, so opening a `.rt` or `.antt` file s
 ### Manual installation
 
 ```sh
-git clone --branch v0.7.0 https://github.com/Maokami/proofline.git ~/projects/proofline
+git clone --branch v0.8.0-beta.1 https://github.com/Maokami/proofline.git ~/projects/proofline
 cd ~/projects/proofline
 npm ci --ignore-scripts --include=dev && npm run build
 ```

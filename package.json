@@ -1,6 +1,6 @@
 {
   "name": "proofline",
-  "version": "0.7.0",
+  "version": "0.8.0-beta.1",
   "description": "Proofline • Navigate Rattle contracts and AnTT proofs in Neovim",
   "scripts": {
     "test": "npm run build && node --test dist/test/*.test.js && node dist/tools/parity.js engine/proofline.wasm",

@@ -12,8 +12,18 @@ git -C "$RATTLE_ROOT" archive "$pin" rattle/tests/programs/{vec,separate} \
 cp run-proof-trial.sh "$scratch/"
 # Keep the pinned adapter's setup, dependency compilation, and argument selection.
 grep -q '^"[$]tool" theorem ' proof-trial.sh
-sed '/^"[$]tool" theorem /,$d' proof-trial.sh > "$scratch/proof-trial.sh"
-cat >> "$scratch/proof-trial.sh" <<'PROBE'
+stages=false
+if [[ ${1:-} == --stages ]]; then
+  stages=true
+  shift
+  # Insert a timing wrapper before the pinned adapter invokes the CLI.
+  sed -e '/^cd "[$]toolchain\/toolchain\/root"$/r bench-stages.sh' \
+      -e 's/"[$]tool" /timed /g' proof-trial.sh > "$scratch/proof-trial.sh"
+  grep -q '^timed()' "$scratch/proof-trial.sh"
+  grep -q '^timed theorem ' "$scratch/proof-trial.sh"
+else
+  sed '/^"[$]tool" theorem /,$d' proof-trial.sh > "$scratch/proof-trial.sh"
+  cat >> "$scratch/proof-trial.sh" <<'PROBE'
 [[ $mode == remaining ]]
 answer=$(cat /input/answer)
 records=()
@@ -63,6 +73,7 @@ for variant in control plain records; do
   done
 done
 PROBE
+fi
 export PROOFLINE_EXPORT=0
 if [[ $# == 0 ]]; then set -- vec separate; fi
 for example in "$@"; do
@@ -92,5 +103,6 @@ const hole = original.replace(new RegExp('(' + field + ' = λ known\\.)[^;]+;'),
 require('node:assert/strict').notEqual(hole, original);
 process.stdout.write(hole);
 NODE
+  if $stages; then cp "$input/hole" "$input/app/proofs/$answer"; fi
   "$scratch/run-proof-trial.sh" "$PROOFLINE_TOOLCHAIN" "$input" "$crate" "$prefix" remaining "${deps[@]}"
 done
