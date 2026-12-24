@@ -14,6 +14,7 @@ At `vec/app/src/main.rt:47`, select the addition and find its answer without rea
 - [Open an absent answer](https://github.com/Maokami/proofline/issues/15) and preview an unsaved draft where the destination is unique.
 - [Expand a dependency branch](https://github.com/Maokami/proofline/issues/16) from the addition through a helper to the invariant.
 - [Distinguish compiler, trial and theorem results](https://github.com/Maokami/proofline/issues/17) as the source changes.
+- [Restore compiler downloads and reproducible builds](https://github.com/Maokami/proofline/issues/35) after the original distribution became unavailable.
 
 ## P1 · [v0.7.0 · Interactive proof editing](https://github.com/Maokami/proofline/milestone/2)
 

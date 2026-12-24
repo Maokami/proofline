@@ -32,7 +32,7 @@ bash tools/build-engine.sh "$work"
 cmp "$work/proofline.wasm" engine/proofline.wasm
 ```
 
-The [build script](../tools/build-engine.sh) pins the [Rattle revision](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56), checks hashes of the third-party [rattleup](https://github.com/mikamika06/rattleup) distribution and compiler, and builds the [rattle-wasm backend](https://github.com/mikamika06/rattle-wasm/tree/eddf482896cb6552ec5566c951a60f856d181f8c). It trusts the supplied toolchain and library artifacts. The WebAssembly path is a separate compilation. CI compares native and Wasm answers with expected results and compares the rebuilt module byte for byte with the shipped file. These checks provide regression evidence only. No end-to-end correctness theorem is claimed.
+The [build script](../tools/build-engine.sh) pins the [Rattle revision](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56), checks hashes of the [preserved rattleup distribution](adr/0003-build-inputs.md), original manifest and compiler, and builds the [rattle-wasm backend](https://github.com/kvnloo/rattle-wasm/tree/eddf482896cb6552ec5566c951a60f856d181f8c). It trusts the supplied toolchain and library artifacts. The WebAssembly path is a separate compilation. CI compares native and Wasm answers with expected results and compares the rebuilt module byte for byte with the shipped file. These checks provide regression evidence only. No end-to-end correctness theorem is claimed.
 
 ## Compiler session
 
