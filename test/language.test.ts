@@ -33,6 +33,18 @@ test('local parameter spans and contract completions', () => {
     undefined,
   );
 });
+test('binding ranges select the captured name after modifiers and incomplete declarations', () => {
+  const text = 'fn f(x: u8, mut ut: u8) { let = 0; let mut et = ut; et }';
+  const f = parse(text);
+  assert.deepEqual(
+    f.locals.map((local) => [local.name, local.from, f.doc.getText(local.selectionRange)]),
+    [
+      ['x', text.indexOf('x:'), 'x'],
+      ['ut', text.indexOf('ut:'), 'ut'],
+      ['et', text.indexOf('et = ut'), 'et'],
+    ],
+  );
+});
 test('UTF-16 diagnostics and nested comments', () => {
   const f = parse('😀 {- ( {- } -} -} ⦃', 'antt');
   assert.equal(f.diagnostics.length, 1);
