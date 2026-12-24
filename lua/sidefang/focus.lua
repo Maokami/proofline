@@ -193,6 +193,7 @@ end
 
 function M.render(panel, goal, width, add)
   if not goal.proof then return end
+  require('sidefang.revisit').render(panel, goal, add)
   local trace = panel.trace
   if trace and trace.tree then
     local reply = trace.tree

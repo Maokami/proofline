@@ -43,6 +43,7 @@ flowchart TD
 | 지금 어떤 식을 증명해야 하나 | `:RattleGoals` | 컴파일러가 이 줄에 생성한 목표와 각 목표에서 쓸 수 있는 가정을 본다. |
 | 작성한 증명을 적용하면 무엇이 남나 | `:RattleGoals!` | 기존 증명까지 넣고 다시 검사해 이 줄에서 보고된 목표를 본다. |
 | 증명이나 루프 조건으로 갈 수 있나 | `:RattleProof`, `:RattleInvariant` | 한 곳이면 바로 이동하고 여러 곳이면 선택한다. |
+| 전제조건이나 불변식을 고치면 어떤 증명을 다시 봐야 하나 | `\R` 또는 `:RattleRevisit` | 같은 함수의 답안으로 이어지는 참조 경로를 고른다. |
 | 명세를 바꾸면 어디까지 살펴봐야 하나 | `:RattleImpact`, `:RattleImpact!` | 직접 사용처와 여러 선언을 거치는 경로를 구분한다. |
 | 컴파일러는 어떻게 읽었나 | `:RattleStatus`, `:RattleCheck` | 설정 여부를 먼저 보고 실제 검사 결과를 확인한다. |
 | 어떤 메서드를 호출하나 | 함수 이름에서 `:RattleCalls` | function은 직접 호출, impl은 구체 구현, trait은 인터페이스의 메서드다. |
@@ -239,6 +240,15 @@ total → sum → impl Node::sum → overflow_add-total
 ```
 
 왼쪽부터 명세 선언, 이를 사용하는 명세, 계약이 그 명세를 참조하는 Rattle 함수, 해당 함수의 증명 필드다. Rattle의 너비 우선 탐색이 한 선언까지의 최단 경로 하나를 고른다. 목록은 변경 후 깨질 증명 전체를 보장하지 않는다.
+
+### 전제조건과 루프 불변식에서 거꾸로 찾기
+
+1. `src/main.rt` 41행의 `requires` 안에서 `\R`을 누른다. 저장하기 전에도 바뀐 내용을 읽는다. 이 전제조건을 직접 언급한 `sum-requires`와 `overflow_add-total`이 보인다.
+2. `proofs/Invariants.antt` 28행의 `now.total`에서 같은 명령을 실행한다. 이번에는 네 개의 답안이 보인다. `with_this_child → overflow_add-total`을 고르면 `Nodes.antt` 70행이 열린다. 목록을 보는 사이 입력이 바뀌면 새로 선택해야 한다.
+3. `\w`로 워크벤치를 열어 **Revisit**을 확인한다. Enter로 각 단계의 실제 사용 위치에 갈 수 있다. `with_this_child`가 불변식을 읽는 곳은 56행이고, 덧셈의 답안에서 이 보조 정리를 호출하는 곳은 70행이다.
+4. 패널에서 `E`를 누르면 마지막 단계에 `printed 1`이 붙는다. 첫 단계의 `known.loop-index.invariant`는 소스에서 읽은 필드라 `source only`로 남는다. `src/main.rt`가 열린 상태에서 `v`로 crate 전체를 새로 검사한다.
+
+Rattle의 너비 우선 탐색이 같은 함수 안에서 찾은 최단 경로를 답안마다 하나씩 보여 준다. 다른 crate, 모호한 선언, 암묵적 의존성은 빠질 수 있다. 목록이 비어 있어도 변경이 안전하다는 뜻은 아니다.
 
 ## 실습 3 · 컴파일러가 선택한 호출 따라가기
 

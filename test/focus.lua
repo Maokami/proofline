@@ -28,6 +28,7 @@ local function run()
   function client:request(method, params, callback, request_buf)
     if method == 'proofline/info' then callback(nil, {})
     elseif method == 'proofline/goals' then
+      assert(request_buf == nil, 'flush pending source and proof edits')
       callback(nil, { goals = { mockGoal('x'), mockGoal('y') }, timeline = timeline, preferred = 'y',
         status = 'no proof verdict', revision = revision, driver = driver, proofState = 'generated' })
     elseif method == 'proofline/explore' then
@@ -42,7 +43,11 @@ local function run()
         children = children + 1
         pending = callback
       end
+    elseif method == 'proofline/revisit' then
+      assert(request_buf == nil)
+      callback(nil, { revision = revision, status = 'Select a requires clause or a loop invariant field' })
     elseif method == 'proofline/verify' then
+      assert(request_buf == nil, 'flush all inputs before verification')
       assert(params.textDocument.uri == loc.uri and params.revision == 7)
       checked = checked + 1
       pending = callback
@@ -252,7 +257,7 @@ local function run()
   api.nvim_set_current_win(source)
   vim.cmd('tab split')
   revision = 8
-  vim.cmd.RattleGoals()
+  vim.cmd.RattleRevisit()
   assert(not has('success') and p.stale and marks() == 0, panel())
   assert(not progress.observe(client, { revision = 7, proofState = 'generated' }))
   vim.cmd.tabclose()
@@ -273,6 +278,18 @@ local function run()
   assert(info.panel() and info.panel() ~= p and api.nvim_win_get_buf(p.win) == other)
   api.nvim_win_close(p.win, true)
   assert(info.panel())
+  vim.cmd.tabnew()
+  local edit = api.nvim_get_current_buf()
+  api.nvim_buf_set_name(edit, root .. '/proofs/Unsaved.antt')
+  api.nvim_buf_set_lines(edit, 0, -1, false, { 'preserve this unsaved answer' })
+  vim.bo[edit].bufhidden = 'wipe'
+  local dest = api.nvim_create_buf(true, false)
+  api.nvim_buf_set_name(dest, root .. '/proofs/Invariant.antt')
+  local destLoc = { uri = vim.uri_from_bufnr(dest), range = loc.range }
+  assert(info.visit(api.nvim_get_current_win(), destLoc, 'utf-16'))
+  assert(api.nvim_get_current_buf() == dest)
+  assert(api.nvim_buf_is_loaded(edit) and vim.bo[edit].modified)
+  assert(api.nvim_buf_get_lines(edit, 0, -1, false)[1] == 'preserve this unsaved answer')
   print('Focus ordering, trace evidence, stale branches and scoped verification passed')
 end
 local ok, why = xpcall(run, debug.traceback)

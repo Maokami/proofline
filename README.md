@@ -18,6 +18,8 @@ With the [compiler tools](docs/guide.md#compiler-goals) and [driver](docs/design
 
 ![Actual Neovim session with the addition in main.rt, its proof in Nodes.antt and the overflow goal in the Infoview](docs/workbench.png)
 
+Change a precondition and use [`\R` to find proofs to revisit](docs/guide.md#revisit-proofs-after-an-edit). In the panel, [`E` compares written names with the printed AnTT term](docs/guide.md#trace-one-answer).
+
 The Infoview shows a **compiler trial**. Run `:RattleVerify` for a fresh crate theorem under dependency contracts. [What the results mean](docs/design.md#compiler-evidence)
 
 ## Try it locally

@@ -4,27 +4,7 @@ import { URI } from 'vscode-uri';
 import type { Graph } from './navigation';
 import type { Owner } from './operations';
 import type { Source } from './language';
-
-function* imports(text: string) {
-  const start = /^[ \t]*((?:(?:pub|unfoldable|instance|private)\s+)*)(?=(?:from|use)\s)/gm;
-  for (const head of text.matchAll(start)) {
-    const exported = /\bpub\b/.test(head[1]);
-    // AnTT accepts module arguments between the path and `use`. Treat
-    // unrecognized trees as wildcard imports so they cannot hide an answer.
-    const line = /^from\s+([^\s{}]+)\s+(?:\{[^{}]*\}\s*)*use\s+([^,\n]+(?:,[ \t]*(?:\r?\n[ \t]+)?[^,\n]+)*)/
-      .exec(text.slice(head.index + head[0].length));
-    const unknown = { exported, module: '', original: '*', name: '*' };
-    if (!line) {
-      yield unknown;
-      continue;
-    }
-    for (const entry of line[2].split(',')) {
-      const item = /^([^\s{}«»]+)(?:\s+as\s+([^\s{}«»]+))?$/.exec(entry.trim());
-      if (!item) yield unknown;
-      else yield { exported, module: line[1], original: item[1], name: item[2] || item[1] };
-    }
-  }
-}
+import { imports } from './anttImports';
 
 function importsNeeds(text: string, crate: string, name: string) {
   const matches = [...imports(text)].filter((i) => i.name === name || ['*', '..'].includes(i.original));

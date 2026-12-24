@@ -16,6 +16,7 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 import { Compiler, byteRange, compilerDiagnostics, driverProject, sameProject, snapshot } from './compiler';
 import { project } from './workspace';
 import * as navigation from './navigation';
+import { revisit } from './revisit';
 import { scan, complete, docs } from './language';
 
 import { compareTerms, evidence } from './engine/host';
@@ -474,6 +475,16 @@ connection.onRequest(
     return { ...result, revision, proofState };
   },
 );
+
+connection.onRequest('proofline/revisit', (p: TextDocumentPositionParams) => {
+  if (!root || companion) return { status: 'Open a Rattle crate' };
+  const file = active(p);
+  const current = graph(file, true);
+  const crate = checkedProject?.detached ? undefined : checkedProject?.crate;
+  const paths = revisit(current, file, file.doc.offsetAt(p.position), crate);
+  if (!paths) return { revision, status: 'Select a requires clause or a loop invariant field' };
+  return { revision, ...paths };
+});
 
 connection.onRequest('proofline/pair', async (p: TextDocumentPositionParams) => {
   const file = active(p);
