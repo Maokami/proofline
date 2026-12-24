@@ -66,7 +66,7 @@ On Linux x86-64, run the engine build above, then run the following with Cargo i
 bash tools/build-driver.sh "$work"
 export SIDEFANG_STDLIB="$work/stdlib"
 export SIDEFANG_DRIVER="$work/sidefang-driver"
-nvim src/lib.rt
+nvim -u "$PWD/nvim.lua" engine/src/main.rt
 ```
 
 The build reads the pinned compiler's Bazel library lists and generates the assembly table with AnTT. The driver uses `--unproved`. It holds an incremental upstream `Session` over a memory filesystem. The host serializes checks, sends changed files and removals under `src/`, normalizes CRLF and rejects stale replies. The source index's size and nesting limits apply. Compiler diagnostics use byte spans, translated to UTF-16 for Neovim. A check does not verify AnTT obligations.

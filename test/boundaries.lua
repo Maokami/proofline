@@ -1,6 +1,6 @@
 local root = vim.fn.tempname()
 local function check()
-  vim.env.PROOFLINE_WORKSPACE = root
+  vim.env.SIDEFANG_WORKSPACE = root
   vim.fn.mkdir(root .. '/src/nested', 'p')
   local function build(name)
     vim.fn.writefile({ 'rattle_library(name = "' .. name .. '")' }, root .. '/BUILD')

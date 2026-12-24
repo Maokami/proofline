@@ -21,7 +21,7 @@ jobs:
       - run: npm test
       - run: bash tools/install-ci-nvim.sh
       - name: Follow the portable demo into AnTT and back
-        run: nvim --headless -n -i NONE -u tools/demo.lua engine/src/main.rt -c 'luafile test/demo.lua'
+        run: npm run demo -- --headless -c 'luafile test/demo.lua'
       - name: Test Rattle and embedded AnTT in Neovim
         run: nvim --headless -i NONE -u nvim.lua -c 'luafile test/nvim.lua'
       - name: Check workbench splits, pins and stale requests

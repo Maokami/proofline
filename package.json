@@ -5,7 +5,7 @@
   "scripts": {
     "test": "npm run build && node --test dist/test/*.test.js && node dist/tools/parity.js engine/sidefang.wasm",
     "build": "tsc -p tsconfig.json",
-    "demo": "npm run build && nvim -n -i NONE -u tools/demo.lua engine/src/main.rt"
+    "demo": "npm run build && nvim -n -i NONE -u tools/demo.lua -c \"edit engine/src/main.rt\""
   },
   "type": "commonjs",
   "dependencies": {

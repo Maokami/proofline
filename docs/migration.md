@@ -5,11 +5,26 @@ Sidefang is the new name of Proofline. The repository briefly used `rattletrace`
 ## Existing installations
 
 - **lazy.nvim** users should replace the old plugin entry with [the Sidefang spec](guide.md#lazynvim) and run `:Lazy sync`. Keep one copy in the runtime path.
-- **Manual installs** can keep the checkout directory and `dofile` path. In a clean checkout tracking `main`, update the remote and rebuild the server.
+- **Manual installs** can keep the checkout directory and `dofile` path. Start with a clean working tree and use the instructions for your installation.
+
+If you installed a release with `git clone --branch v0.8.0-beta.1`, the checkout has a detached HEAD. To stay on a release, fetch and select the new tag.
+
+```sh
+git remote set-url origin https://github.com/Maokami/sidefang.git
+git fetch origin --tags
+git switch --detach v0.8.0-beta.2
+```
+
+If you already track `main`, update the remote and pull the changes.
 
 ```sh
 git remote set-url origin https://github.com/Maokami/sidefang.git
 git pull --ff-only
+```
+
+After either update, rebuild and refresh the help tags.
+
+```sh
 npm ci --ignore-scripts --include=dev
 npm run build
 nvim --headless -u NONE -i NONE -c 'helptags doc' -c 'qa!'
