@@ -19,6 +19,7 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm ci --ignore-scripts
       - run: npm test
+      - run: npm run build:site
       - run: bash tools/install-ci-nvim.sh
       - name: Follow the portable demo into AnTT and back
         run: npm run demo -- --headless -c 'luafile test/demo.lua'
