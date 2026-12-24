@@ -363,6 +363,23 @@ local function pin(panel)
   end
 end
 
+function M.visit(origin, target, encoding)
+  local win = origin
+  for _, w in ipairs(api.nvim_tabpage_list_wins(0)) do
+    if api.nvim_win_get_config(w).relative == '' and vim.uri_from_bufnr(api.nvim_win_get_buf(w)) == target.uri then
+      win = w
+      break
+    end
+  end
+  api.nvim_set_current_win(win)
+  -- Unloading the source can discard edits and changes the input revision.
+  if vim.uri_from_bufnr(0) ~= target.uri
+    and ((not vim.o.hidden and vim.bo.bufhidden == '') or vim.bo.bufhidden:match('^[udw]')) then
+    vim.cmd.split()
+  end
+  return vim.lsp.util.show_document(target, encoding, { focus = true })
+end
+
 local function open(remaining)
   local tab = api.nvim_get_current_tabpage()
   local old = M.panel()
@@ -457,15 +474,7 @@ local function open(remaining)
     local target = panel.links[line]
     if not target or not api.nvim_win_is_valid(panel.source) then return end
     if target.diagnostic and target.diagnostic.code == 'hole' then return holes.jump(panel, 0) end
-    local destination = panel.source
-    for _, w in ipairs(api.nvim_tabpage_list_wins(0)) do
-      if api.nvim_win_get_config(w).relative == '' and vim.uri_from_bufnr(api.nvim_win_get_buf(w)) == target.uri then
-        destination = w
-        break
-      end
-    end
-    api.nvim_set_current_win(destination)
-    vim.lsp.util.show_document(target, panel.encoding, { focus = true })
+    M.visit(panel.source, target, panel.encoding)
   end)
   ask(panel)
 end

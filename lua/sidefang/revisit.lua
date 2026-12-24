@@ -10,24 +10,13 @@ local function reason(item)
 end
 
 local function jump(client, result, item)
-  local win = api.nvim_get_current_win()
-  for _, w in ipairs(api.nvim_tabpage_list_wins(0)) do
-    if api.nvim_win_get_config(w).relative == '' and vim.uri_from_bufnr(api.nvim_win_get_buf(w)) == item.proof.uri then
-      win = w
-      break
-    end
-  end
-  api.nvim_set_current_win(win)
-  if vim.uri_from_bufnr(0) ~= item.proof.uri and vim.bo.modified
-    and (not vim.o.hidden or vim.bo.bufhidden:match('^[udw]')) then
-    vim.cmd.split()
-  end
-  if not vim.lsp.util.show_document(item.proof, client.offset_encoding, { focus = true }) then return end
+  local info = require('sidefang.info')
+  if not info.visit(api.nvim_get_current_win(), item.proof, client.offset_encoding) then return end
   vim.w.sidefang_revisit = {
     client = client.id, revision = result.revision, seed = result.seed, gaps = result.gaps,
     origin = result.origin, item = item,
   }
-  local panel = require('sidefang.info').panel()
+  local panel = info.panel()
   if panel and not panel.pinned and panel.remaining ~= nil and vim.fn.exists(':RattleGoals') == 2 then
     vim.cmd.RattleGoals()
   else
@@ -47,11 +36,13 @@ function M.choose(buf)
     return pending == token and api.nvim_get_current_win() == win and api.nvim_get_current_buf() == buf
       and api.nvim_buf_get_changedtick(buf) == tick and vim.uri_from_bufnr(buf) == params.textDocument.uri
       and vim.deep_equal(api.nvim_win_get_cursor(win), cursor)
-      and #vim.lsp.get_clients({ bufnr = buf, id = client.id }) > 0
+      and #vim.lsp.get_clients({ bufnr = buf, name = 'rattle_lsp', id = client.id }) > 0
   end
   local function request(receive)
     -- Flush every attached document, including edits made in the answer picker.
     local sent = client:request('proofline/revisit', params, function(err, result)
+      if not err and type(result) == 'table'
+        and not require('sidefang.progress').observe(client, result) then return end
       if not current() then return end
       if err or type(result) ~= 'table' then
         return vim.notify('Sidefang · ' .. (err and err.message or 'No path result'))
@@ -73,7 +64,7 @@ function M.choose(buf)
       if not item or not current() then return end
       request(function(latest)
         pending = nil
-        if latest.revision == result.revision and vim.iter(latest.items):any(function(other)
+        if latest.revision == result.revision and vim.iter(latest.items or {}):any(function(other)
           return vim.deep_equal(other, item)
         end) then
           return jump(client, latest, item)

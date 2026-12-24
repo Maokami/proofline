@@ -482,7 +482,7 @@ connection.onRequest('proofline/revisit', (p: TextDocumentPositionParams) => {
   const current = graph(file, true);
   const crate = checkedProject?.detached ? undefined : checkedProject?.crate;
   const paths = revisit(current, file, file.doc.offsetAt(p.position), crate);
-  if (!paths) return { status: 'Select a requires clause or a loop invariant field' };
+  if (!paths) return { revision, status: 'Select a requires clause or a loop invariant field' };
   return { revision, ...paths };
 });
 

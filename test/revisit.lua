@@ -67,8 +67,12 @@ local function check()
   api.nvim_buf_set_lines(source, 40, 41, false, { bound })
   print('Unsaved bound and stale target passed')
   file('proofs/Invariants.antt', 28, 'now.total')
+  local invariant = api.nvim_get_current_buf()
+  vim.o.hidden = false
   choose(4)()
   selected()
+  assert(api.nvim_buf_is_loaded(invariant), 'Switching unloaded the invariant and lost the route')
+  vim.o.hidden = true
   vim.cmd.RattleWorkbench()
   await('Revisit · inferred within this crate')
   await('→ with_this_child  ·  source only')
