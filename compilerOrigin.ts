@@ -25,14 +25,20 @@ export function fingerprint(data: Map<string, string>) {
   return h.digest('hex');
 }
 
-function source(request: Request, file: string | undefined, start: number, length: number) {
-  if (file !== '/input/app/' + request.goal.file) return;
-  const input = request.data.get('app/' + request.goal.file);
-  if (!input || !integer(start) || !integer(length) || !length) return;
+export function statementRange(input: string, start: number, length: number) {
+  if (!integer(start) || !integer(length) || !length) return;
   const bytes = Buffer.from(input);
   const end = start + length;
   if (end > bytes.length || (bytes[start] & 192) === 128 || (bytes[end] & 192) === 128) return;
-  const range = byteRange(input, start, end);
+  return byteRange(input, start, end);
+}
+
+function source(request: Request, file: string | undefined, start: number, length: number) {
+  if (file !== '/input/app/' + request.goal.file) return;
+  const input = request.data.get('app/' + request.goal.file);
+  if (!input) return;
+  const range = statementRange(input, start, length);
+  if (!range) return;
   const line = request.goal.line - 1;
   if (range.start.line < request.first || range.end.line > request.last ||
       line < range.start.line || line > range.end.line) return;

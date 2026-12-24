@@ -100,7 +100,9 @@ end
 
 function M.toggle(panel)
   local goal = panel.goals and panel.goals[panel.selected]
-  if not goal or not goal.proof then return vim.notify('Sidefang · select a goal with an answer') end
+  if not goal or not goal.proof and not panel.trace then
+    return vim.notify('Sidefang · select a goal with an answer')
+  end
   if not M.current(panel, panel.result) then return vim.notify('Sidefang · refresh goals') end
   if panel.trace then
     panel.trace, goal.branch = nil, nil
@@ -111,20 +113,24 @@ function M.toggle(panel)
   api.nvim_win_set_cursor(panel.win, { panel.headings[panel.selected], 0 })
 end
 
-function M.trace(panel)
+function M.inspect(panel, action)
   local goal = panel.goals and panel.goals[panel.selected]
-  if not goal or not goal.proof or not goal.observation then
-    return vim.notify('Sidefang · select a goal with a unique answer')
+  if not goal or not goal.observation or action == 'trace' and not goal.proof then
+    return vim.notify(action == 'trace' and 'Sidefang · select a goal with a unique answer'
+      or 'Sidefang · select one located goal')
   end
   if not M.current(panel, panel.result) then return vim.notify('Sidefang · refresh goals') end
   if panel.trace and panel.trace.pending then return end
-  local trace = { goal = goal, pending = true }
+  local trace = { goal = goal, pending = true, action = action }
   panel.trace, panel.base = trace, nil
   panel.redraw()
   api.nvim_win_set_cursor(panel.win, { panel.headings[panel.selected], 0 })
-  request(panel, goal, 'trace', nil, function(reply, err)
+  request(panel, goal, action, nil, function(reply, err)
     trace.pending = false
-    if err or not reply or not reply.items then
+    if action == 'origin' then
+      trace.report = reply and reply.report
+      trace.note = err or reply and reply.note
+    elseif err or not reply or not reply.items then
       trace.error = err or 'No trace returned'
     else
       trace.tree, goal.branch = reply, nil
@@ -191,10 +197,48 @@ local function refs(add, title, items)
   end
 end
 
+local function origin(trace, add)
+  add('Compiler origin · experimental', nil, 'Statement')
+  if trace.pending then
+    add('  Comparing the selected trial with its control…', nil, 'Comment')
+    return
+  end
+  local r = trace.report
+  if not r then
+    add('  ' .. (trace.note or 'No producer report'):gsub('%c', ' '), nil, 'DiagnosticWarn')
+    return
+  end
+  add(('  %s · %s trial · no proof verdict'):format(r.compiler:sub(1, 10), r.mode), nil, 'Comment')
+  add(('  %s · item %s · point %d'):format(r.owner, r.item, r.point), nil, 'Identifier')
+  if r.location then
+    local start = r.location.range.start
+    local kind = r.expansion and 'Expansion site' or 'Statement span'
+    local file = vim.fs.basename(vim.uri_to_fname(r.location.uri))
+    add(('  ↗ %s · %s:%d · Enter'):format(kind, file, start.line + 1), r.location, 'Underlined')
+  else
+    add('  No unique written location', nil, 'Comment')
+  end
+  add('  Answer route · ' .. r.route, nil, 'Comment')
+  add(('  Claim #%d · %d term nodes'):format(r.root, r.nodes), nil, 'Statement')
+  add('  ⊢ ' .. r.claim:gsub('%c', ' '), nil, 'Special')
+  if type(r.context) ~= 'table' then
+    add('  No recorded binder context', nil, 'Comment')
+  else
+    add(('  Compiler binders (%d)'):format(#r.context), nil, 'Statement')
+    for _, b in ipairs(r.context) do
+      add(('  #%d %s : %s'):format(b.binder, b.name:gsub('%c', ' '), (b.display:gsub('%c', ' '))), nil, 'Comment')
+    end
+  end
+end
+
 function M.render(panel, goal, width, add)
+  local trace = panel.trace
+  if trace and trace.action == 'origin' then
+    origin(trace, add)
+    if trace.report or trace.pending then return true end
+  end
   if not goal.proof then return end
   require('sidefang.revisit').render(panel, goal, add)
-  local trace = panel.trace
   if trace and trace.tree then
     local reply = trace.tree
     local printed = reply.evidence == 'printed'

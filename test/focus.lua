@@ -24,7 +24,7 @@ local function run()
       observation = { name = name, revision = 7 } }
   end
   local driver, revision = 'unavailable', 7
-  local traces, children = {}, 0
+  local traces, origins, children = {}, {}, 0
   function client:request(method, params, callback, request_buf)
     if method == 'proofline/info' then callback(nil, {})
     elseif method == 'proofline/goals' then
@@ -35,6 +35,9 @@ local function run()
       assert(params.revision == revision)
       if params.action == 'summary' then stale = callback
       elseif params.action == 'references' then pending = callback
+      elseif params.action == 'origin' then
+        assert(request_buf == nil and params.observation.name == params.name)
+        origins[#origins + 1] = callback
       elseif params.action == 'trace' then
         assert(params.path == nil and params.observation.name == params.name and not request_buf)
         traces[#traces + 1] = callback
@@ -134,6 +137,24 @@ local function run()
   assert(not has('sum_from-next') and children == before and #traces == 1)
   press('D')
   assert(not has('Trace ·') and not has('printed 2') and has('ctx.requires'))
+  press('O')
+  assert(has('Comparing the selected trial'))
+  local origin = { compiler = 'abcd0123456789', mode = 'generated', owner = 'example', item = '1025',
+    point = 34, nodes = 5, root = 4, route = 'written', location = loc, claim = 'x < 256',
+    context = { { binder = 16, name = 'x', display = 'ℕ' }, { binder = 2, name = 'x', display = 'ℕ' } } }
+  press('D')
+  origins[1](nil, { report = origin })
+  assert(not has('Compiler origin ·'))
+  press('O')
+  origins[2](nil, { report = origin })
+  assert(has('item 1025 · point 34') and has('Compiler binders (2)'))
+  assert(has('#16 x : ℕ') < has('#2 x : ℕ'))
+  on('Statement span')
+  assert(p.links[api.nvim_win_get_cursor(p.win)[1]].uri == loc.uri and checked == 0)
+  press('O')
+  origins[3](nil, { note = 'Unsupported producer' })
+  assert(has('Unsupported producer') and not has('item 1025') and has('ctx.requires'))
+  press('D')
   press('E')
   assert(has('Checking trace') and not has('printed 2'))
   traces[2](nil, { evidence = 'source', note = 'Module missing', items = { printed.items[2] } })
