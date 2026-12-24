@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { type BundleKey, reuseBundle } from './engine/host';
 
 // The pinned installation is local and read-only in the container. Track the
 // compiler and the actual inputs of its theorem step, not just the goal reader.
@@ -31,18 +32,22 @@ export function toolchainIdentity(toolchain: string) {
 // One private in-memory bundle per server. The container can write only to
 // tmpfs. On a hit the artifacts travel back inside the read-only snapshot.
 export class TrialSession {
-  private bundle?: { key: string; files: Map<string, Buffer> };
+  private bundle?: { key: BundleKey; files: Map<string, Buffer> };
 
   prepare(toolchain: string, data: Map<string, string>, args: string[], dir: string) {
     const [crate, , mode, ...deps] = args;
-    if (!deps.length || mode === 'verify') return;
-    const hash = createHash('sha256').update(JSON.stringify([toolchainIdentity(toolchain), crate, deps]));
+    if (!deps.length || (mode !== 'generated' && mode !== 'remaining')) return;
+    const hash = createHash('sha256');
     for (const [name, source] of data) {
       if (name.startsWith('deps/') || name.startsWith('graph/'))
         hash.update(JSON.stringify([name, source]));
     }
-    const key = hash.digest('hex');
-    if (this.bundle?.key === key) {
+    const key: BundleKey = [
+      toolchainIdentity(toolchain),
+      createHash('sha256').update(JSON.stringify([crate, deps])).digest('hex'),
+      hash.digest('hex'),
+    ];
+    if (this.bundle && reuseBundle(mode, this.bundle.key, key)) {
       fs.mkdirSync(path.join(dir, 'artifacts'));
       for (const [name, bytes] of this.bundle.files)
         fs.writeFileSync(path.join(dir, 'artifacts', name), bytes);
