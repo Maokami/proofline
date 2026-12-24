@@ -97,7 +97,7 @@ Keep the extracted `stdlib/` directory beside the driver. The wrapper mounts the
 
 ## Impact proof boundary
 
-The TypeScript index builds edges from source positions and import paths. The Rattle guest traverses them breadth first. The host accepts a parent only if it has already been reached and the edge exists. AnTT's `extend` proves that this step preserves reachability. It does not establish completeness of the index, correctness of macro expansion or equivalence of the implementation to the model.
+The TypeScript index builds edges from source positions and import paths. The Rattle guest traverses them breadth first. Its `root_queue` and `discover` contracts tie initialization and the parent and queue update to AnTT. If the current queue is sound, the parent belongs to it and the edge exists, the resulting queue is sound. The host also checks that an emitted parent was already reached and the edge exists. The parser, traversal loop, shortest-path claim and completeness of the source index remain outside those proofs. See the [worked example and coverage matrix](self-hosting.md).
 
 ## Compiler evidence
 

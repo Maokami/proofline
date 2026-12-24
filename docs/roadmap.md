@@ -49,7 +49,7 @@ Extend coverage as upstream interfaces mature. No release date is assigned.
 
 - [Resolve traits, macro expansions and external crates](https://github.com/Maokami/sidefang/issues/30) with matching build inputs.
 - [Search elaborated types and inspect tactic effects](https://github.com/Maokami/sidefang/issues/31) where checker evidence is available.
-- [Develop Sidefang with its own workbench](https://github.com/Maokami/sidefang/issues/32) and grow its checked Rattle core.
+- [Develop Sidefang with its own workbench](https://github.com/Maokami/sidefang/issues/32). [Edit a loop invariant in the resolver](self-hosting.md) and review the boundary between the checked Rattle core and its adapters.
 
 ## Making changes to the plan
 

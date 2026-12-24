@@ -259,6 +259,21 @@ Rattle의 너비 우선 탐색이 같은 함수 안에서 찾은 최단 경로�
 
 검사에 실패하면 오류 위치에서 `:lua vim.diagnostic.open_float()`로 진단을 읽는다. `configured`는 실행 경로 설정을 뜻한다. Docker 데몬과 바이너리의 실제 동작은 `:RattleCheck`로 확인한다.
 
+## Sidefang 자체의 계약 검사하기
+
+[컴파일러와 드라이버](guide.md#optional-rattle-compiler)를 설정한 후 Sidefang 저장소의 루트에서 다음 명령으로 연다. 이번에 여는 Neovim에서만 엔진을 검사 대상으로 지정한다.
+
+```sh
+SIDEFANG_WORKSPACE="$PWD/engine" nvim -u "$PWD/nvim.lua" engine/src/main.rt
+```
+
+1. `/fn cancel(`로 찾는다. `ensures`에서 `:RattleGoals`를 열고 `for x in base`로 내려가면 반복을 시작할 때 풀어야 할 `loop-x-init`이 보인다.
+2. 소스에서 `:RattleInvariant`를 실행하고 `loop-x`를 고르면 `proofs/Invariants.antt`가 열린다. 이 가정은 현재 상태에서 남은 항을 처리한 결과가 처음부터 전부 처리한 결과와 같다는 뜻이다.
+3. `:set hidden` 후 `now.state`를 `now.missing_state`로 바꾸고 저장하지 않는다. `:buffer src/main.rt`로 돌아가 `:RattleVerify`를 실행하면 없는 필드가 표시된다.
+4. `:buffer Invariants.antt`에서 `u`로 되돌린다. 다시 소스에서 검사하면 현재 crate의 정리 표시가 생기고, 증명을 고치면 사라진다.
+
+이 검사는 편집한 소스를 사용한다. 실행 중인 편집기의 Wasm 엔진은 별도로 다시 빌드해야 바뀐다. [검증 범위 표와 재현 절차](self-hosting.md)에서 확인할 수 있다.
+
 ## 실습 4 · AnTT 목표 확인
 
 독립 AnTT 프로젝트의 `src/Lib.antt`에서 다음 예제를 연다.

@@ -140,6 +140,8 @@ Run `:RattleStatus` to see which mode is configured. The default runs locally on
 
 This adapter needs one root, `src/lib.rt` or `src/main.rt`. The driver can load matching standard interfaces and literal workspace dependencies. After a successful check, hover and definition on supported calls use typed targets until the source changes. Other navigation uses the portable index.
 
+With a trusted workspace, the literal `load("@rattle//bazel:rules.bzl", "rattle_binary")` and corresponding library rule refer to the installed Rattle toolchain. Only its seven standard libraries may use the `@rattle//library/` prefix. The adapter does not evaluate Bazel repository mappings. Use this setup only if those labels refer to the pinned libraries. Other external targets remain unsupported. [Try the resolver's own contract](self-hosting.md) in a separate Neovim process.
+
 ### Compiler goals
 
 For trusted projects, install the pinned Linux x86-64 toolchain and both Rattle readers for [diagnostics](../goal-reader/src/main.rt) and [proof terms](../field-reader/src/main.rt). This uses Docker, curl, zstd and several GB of disk. The installer verifies the [preserved Linux distribution](https://github.com/Maokami/sidefang/releases/tag/toolchain-3237c1496-r1), the original file manifest and the compiler using the same pins as CI. [ADR 0003](adr/0003-build-inputs.md) explains the packaging and trust boundary.
