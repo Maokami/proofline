@@ -68,7 +68,8 @@ jobs:
           export PROOFLINE_LISTING="$RUNNER_TEMP/build/listing.rt"
           node --test dist/test/reportProbe.test.js
           bash research/report/probe.sh > "$RUNNER_TEMP/observations.jsonl"
-          python3 research/report/check-hook.py
+          python3 research/report/check-hook.py --producer
+          python3 -B research/report/test_origins.py
           python3 -B research/checker/test_probe.py
           python3 -B research/retained/check.py
       - name: Inspect proof fields in the pinned theorem environment
