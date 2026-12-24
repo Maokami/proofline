@@ -1,5 +1,7 @@
 # Where a Rattle goal loses its origin
 
+This page records the first experiment with the released compiler. The [instrumented follow-up](compiler-origins.md) runs a separate development build and preserves the original statement point.
+
 [Issue 23](https://github.com/Maokami/sidefang/issues/23) asks whether an editor can inspect a claim, context, source and answer before formatting. At [Rattle `3237c1496`](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56), the released CLI exposes the formatted trial. The generator has richer data internally. The runnable experiment below measures the gap. The [experimental patch](../../research/report/early-hook.patch) exercises a collection point in the compiler front end.
 
 ## Reproduce

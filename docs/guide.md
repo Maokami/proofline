@@ -142,6 +142,8 @@ This adapter needs one root, `src/lib.rt` or `src/main.rt`. The driver can load 
 
 If `Vec::new()` has a compiler path but no source file in the project, hover shows the path. Definition and references at that call stay empty even if there is a local `fn new`. If one macro span calls two different targets with the same name, Sidefang withholds the ambiguous result. Repeated calls to the same target in one expansion can still identify that target.
 
+With a trusted workspace, the literal `load("@rattle//bazel:rules.bzl", "rattle_binary")` and corresponding library rule refer to the installed Rattle toolchain. Only its seven standard libraries may use the `@rattle//library/` prefix. The adapter does not evaluate Bazel repository mappings. Use this setup only if those labels refer to the pinned libraries. Other external targets remain unsupported. [Try the resolver's own contract](self-hosting.md) in a separate Neovim process.
+
 ### Compiler goals
 
 For trusted projects, install the pinned Linux x86-64 toolchain and both Rattle readers for [diagnostics](../goal-reader/src/main.rt) and [proof terms](../field-reader/src/main.rt). This uses Docker, curl, zstd and several GB of disk. The installer verifies the [preserved Linux distribution](https://github.com/Maokami/sidefang/releases/tag/toolchain-3237c1496-r1), the original file manifest and the compiler using the same pins as CI. [ADR 0003](adr/0003-build-inputs.md) explains the packaging and trust boundary.
@@ -169,12 +171,19 @@ To compare the recursive call with the addition, expand `sum-requires` and press
 | `t` | Pick a goal in the current function. Rows follow source lines, with compiler order on ties. Plus and minus mark fact names entering or leaving the list since the preceding row. |
 | `D` | Expand or hide source dependencies. Follow a helper, loop invariant or contract with Enter. |
 | `E` | Run a fresh trial for the selected answer. Compare written references with explicit definitions in the printed term. Use Space to expand, Enter to visit and `D` to close. |
+| `O` | Inspect an ordinary goal in an optional [instrumented compiler trial](#inspect-a-compiler-origin). |
 | `r` | Jump to an explicit `known.*` occurrence or possible helper in the selected goal's proof source. |
 | `K` | Inspect the local fact or given under the cursor, including the full record for a projection such as `at.result`. Falls back to declaration lookup. |
 | `gd` | List AnTT declarations matching the last component of a name such as `specs.sum`. |
 | `s` / `S` | Rank local AnTT declarations by the goal, or filter signatures by text, `type: Node → ℕ` or `conclusion: ?x ≡ ?x`. Choose a candidate to visit its source. |
 
 Try `r` on `overflow_add-total` to visit `known.sum.ensures.value` in Nodes.antt. The reference list requires a unique record field or named answer and shows source occurrences only. It cannot identify every dependency introduced by elaboration or tactics. The timeline describes reported obligations in source order. Search returns up to 30 source candidates. In type patterns `_` matches a subterm, and repeated `?x` matches the same written structure. This bounded parser does no elaboration or proof search. The source tree flags cycles and ambiguous declarations.
+
+### Inspect a compiler origin
+
+The standard installation supports `D` and `E` without a custom compiler. For `O`, first [build the experimental producer](research/compiler-origins.md) in separate directories. Open `proofs/Nodes.antt` at line 70, run `:RattleWorkbench` and press `O` inside the panel. Sidefang compares a fresh development trial with its control. Select the statement row and press Enter to return to the full addition on line 47. Press `D` to leave the inspection.
+
+The point number identifies a statement within that compiler run. The panel shows the answer route and each recorded binder in compiler order. A macro may point to its invocation and a return to its enclosing block. Missing or mismatched evidence gives no jump. Use `v` for a separate check of the crate.
 
 ### Trace one answer
 

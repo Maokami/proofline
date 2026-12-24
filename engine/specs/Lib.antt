@@ -1,11 +1,15 @@
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
-from native.Bool use eqb
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌
+from native.Bool use eqb, ltb
+from native.List use get_elem?, get_or, length, set
+from std.Option use some
+from text.TextBytes use bytes
 from std.Bool use cond
 from std.Path use ◌≡◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
-from std.List use List, [], ◌∷◌, ◌++◌
+from std.List use List, Memᴰ, [], ◌∷◌, ◌++◌
+use std.List.Memᴰ
 from std.Bool use Bool, true, false, not, ◌&&◌
-from std.Path use refl
+from std.Path use refl, subst, sym
 from std.Logic use ◌↔◌
 
 -- 0 is absence, 255 is ambiguity. Even duplicate paths may denote distinct sites.
@@ -37,6 +41,44 @@ pub extend : (edge : ℕ → ℕ → Type 0) (root : ℕ) (seen : ℕ → Type 0
   → (parent child : ℕ) → seen parent → edge parent child → Reach edge root child
 extend edge root seen sound parent child known link =
   step parent child (sound parent known) link
+
+-- The parent array length marks an unvisited slot.
+abbrev pub discovery : ℕ → ℕ → List ℕ → List ℕ → List ℕ × List ℕ
+discovery parent child slots queue =
+  let count = length slots in
+  cond (ltb parent count && ltb child count && eqb (get_or slots child 0) count)
+    (set slots child parent, queue ++ [ child ]) (slots, queue)
+
+abbrev pub Edge : List (List ℕ) → ℕ → ℕ → Type 0
+Edge rows u v = (row : List ℕ) × (get_elem? rows u ≡ some row) × Memᴰ v row
+
+abbrev pub Sound : List (List ℕ) → ℕ → List ℕ → Type 0
+Sound rows root queue = (n : ℕ) → Memᴰ n queue → Reach (Edge rows) root n
+
+pub Seeded : ℕ → List ℕ → Type 0
+Seeded root queue = (rows : List (List ℕ)) → Sound rows root queue
+
+pub queue-root : (root : ℕ) → Seeded root [ root ]
+unfolding Seeded
+queue-root root rows n found =
+  subst (Reach (Edge rows) root) (sym (Memᴰ.eq_of_singleton found)) here
+
+pub Preserves : ℕ → ℕ → List ℕ → List ℕ → Type 0
+Preserves parent child before after =
+  (rows : List (List ℕ)) (root : ℕ) → Sound rows root before →
+  Memᴰ parent before → Edge rows parent child → Sound rows root after
+
+pub queue-unchanged : (u v : ℕ) (xs : List ℕ) → Preserves u v xs xs
+unfolding Preserves
+queue-unchanged u v xs rows root sound _ _ = sound
+
+pub queue-extended : (u v : ℕ) (xs : List ℕ) → Preserves u v xs (xs ++ [ v ])
+unfolding Preserves
+queue-extended u v xs rows root sound known link n found =
+  elim (Memᴰ.append_cases xs {t = [ v ]} found)
+    [ inl old ↦ sound n old
+    | inr last ↦ subst (Reach (Edge rows) root) (sym (Memᴰ.eq_of_singleton last))
+        (extend (Edge rows) root (λ x. Memᴰ x xs) sound u v known link) ]
 
 pub collision-stays : (a b c : ℕ) → a ≢ 0 → b ≢ 0 → merge a (merge b c) ≡ 255
 collision-stays a b c ha hb = grind
@@ -100,6 +142,16 @@ diff-unique base current common added removed before after exclusive =
 
 abbrev pub Text : Type 0
 Text = List ℕ
+
+-- The host supplies opaque identity tokens. Only their bytes are compared here.
+abbrev pub SameToken : Text → Text → Type 0
+SameToken old new = (0 < length old) × (old ≡ new)
+
+abbrev pub Reusable : Text → Text → Text → Text → Text → Text → Text → Type 0
+Reusable mode tool plan inputs newTool newPlan newInputs =
+    ((mode ≡ bytes "generated") ⊎ (mode ≡ bytes "remaining"))
+    × SameToken tool newTool × SameToken plan newPlan × SameToken inputs newInputs
+
 abbrev pub Terms : Type 0
 Terms = List Text
 abbrev pub Equal : Type 0

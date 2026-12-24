@@ -100,6 +100,30 @@ test('trials keep direct edges distinct from transitive and sibling dependencies
   assert.throws(read, /Unsupported proof BUILD/);
 });
 
+test('the engine uses only the pinned libraries under the literal @rattle rules', (t) => {
+  const meta: TrialMeta = { crate: 'app', graph: new Map() };
+  const root = process.cwd();
+  assert.equal(dependencies(join(root, 'engine'), root, new Map(), meta).size, 0);
+  assert.equal(meta.detached, false);
+  assert.equal(meta.root, 'src/main.rt');
+  assert.deepEqual([...meta.graph!], [['proofline', []]]);
+
+  const dir = mkdtempSync(join(tmpdir(), 'sidefang-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const external = 'load("@rattle//bazel:rules.bzl", "rattle_binary")';
+  const read = (load: string, dep: string) => {
+    writeFileSync(join(dir, 'BUILD'), load + '\nrattle_binary(name = "tool", deps = ["' + dep + '"])');
+    return dependencies(dir, dir, new Map(), meta);
+  };
+  assert.equal(read(external, '@rattle//library/std:std').size, 0);
+  for (const invalid of [
+    '@rattle//library/std:other', '@rattle//compiler/cli', '@rattle//local',
+    '@other//library/std', '@rattle//library/unknown', '//library/std',
+  ]) assert.throws(() => read(external, invalid), /Unsupported/, invalid);
+  assert.throws(() => read('', '@rattle//library/std'), /Unsupported/);
+  assert.throws(() => read(external.replace('@rattle', '@other'), '@rattle//library/std'), /Unsupported/);
+});
+
 test('proof requests distinguish detached snapshots from unsupported workspace targets', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'proofline-target-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

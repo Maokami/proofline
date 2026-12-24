@@ -58,7 +58,7 @@ jobs:
           node dist/test/operationLinks.js > "$RUNNER_TEMP/operation-links.json"
           node dist/test/trialBenchmark.js
           node dist/tools/bench-incremental.js 1
-          for suite in driver boundaries info vec upstream goals answers scaffold unfinished feedback; do
+          for suite in driver boundaries info vec upstream goals answers scaffold unfinished feedback selfhost; do
             nvim --headless -i NONE -u nvim.lua -c "luafile test/$suite.lua"
           done
       - name: Check displayed observations and the experimental compiler hook
@@ -68,7 +68,10 @@ jobs:
           export PROOFLINE_LISTING="$RUNNER_TEMP/build/listing.rt"
           node --test dist/test/reportProbe.test.js
           bash research/report/probe.sh > "$RUNNER_TEMP/observations.jsonl"
-          python3 research/report/check-hook.py
+          python3 research/report/check-hook.py --producer
+          python3 -B research/report/test_origins.py
+          python3 -B research/checker/test_probe.py
+          python3 -B research/retained/check.py
       - name: Inspect proof fields in the pinned theorem environment
         env:
           FIELD_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}

@@ -24,7 +24,7 @@ The Infoview shows a **compiler trial**. Run `:RattleVerify` for a fresh crate t
 
 ## Try it locally
 
-Explore Sidefang’s own [Rattle resolver](engine/src/main.rt#L6) and [AnTT specification](engine/specs/Lib.antt#L12). You need **Node.js 20+** and **Neovim 0.11+**. The demo runs in a separate Neovim session with the bundled WebAssembly resolver. It needs no Docker or Rattle installation.
+Explore Sidefang’s own [Rattle resolver](engine/src/main.rt#L6) and [AnTT specification](engine/specs/Lib.antt#L16). You need **Node.js 20+** and **Neovim 0.11+**. The demo runs in a separate Neovim session with the bundled WebAssembly resolver. It needs no Docker or Rattle installation.
 
 ```sh
 git clone https://github.com/Maokami/sidefang.git

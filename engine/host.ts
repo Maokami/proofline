@@ -53,6 +53,13 @@ export function dependents(root: number, edges: Set<number>[]) {
   return parents;
 }
 
+export type BundleKey = readonly [toolchain: string, plan: string, inputs: string];
+
+export function reuseBundle(mode: string, stored: BundleKey, requested: BundleKey) {
+  const [decision] = batch([['@bundle', mode, ...stored, ...requested]]);
+  return decision === 'reuse';
+}
+
 const events = { invalidate: 0, generated: 1, remaining: 2, theorem: 3, preview: 4 } as const;
 const states = ['invalidated', 'generated', 'remaining', 'empty', 'detached', 'crate', 'failed', 'preview'] as const;
 type Scope = { revision: number; owner: number };

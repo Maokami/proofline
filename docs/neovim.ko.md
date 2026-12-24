@@ -110,6 +110,14 @@ nvim -u "$PWD/nvim.lua" +47 "$SIDEFANG_WORKSPACE/tests/programs/vec/app/src/main
 
 `printed 0`은 해당 항에서 그 정의가 한 번도 나타나지 않았다는 뜻이다. 검사가 실패하거나 `known.requires`처럼 정의 하나와 대응할 수 없는 경우에는 횟수를 알 수 없다. 이 수치로 보조 정리가 반드시 필요한지, 전술이 어떤 순서로 실행됐는지는 판단할 수 없다. crate 전체 검사는 `v`로 따로 요청한다.
 
+### 선택 실험 · 컴파일러가 목표를 만든 문장으로 돌아가기
+
+기본 설치에서는 `D`로 소스의 참조를 따라가고 `E`로 AnTT가 출력한 증명 항을 볼 수 있다. `O`는 [별도로 빌드한 실험용 컴파일러](research/compiler-origins.md)가 필요하다. 배포 파일에는 이 컴파일러가 들어 있지 않다.
+
+1. `proofs/Nodes.antt` 70행의 `overflow_add-total`에서 `:RattleWorkbench`를 열고 오른쪽 패널에서 `O`를 누른다. 현재 버퍼로 두 번 검사하므로 시간이 걸린다.
+2. `Compiler origin`에서 컴파일러가 기록한 문장 번호, 목표, 가정을 확인한다. 같은 이름이 반복돼도 바인더 번호와 순서를 유지한다. `Answer route`는 생성기가 선택한 경로다. 증명 성공 여부는 `v`로 따로 확인한다.
+3. `Statement span`에서 Enter를 누르면 `src/main.rt` 47행의 덧셈 문장으로 돌아간다. `Expansion site`는 매크로 호출 범위, `Enclosing span`은 여러 줄을 감싼 범위다. 위치를 확인할 수 없으면 링크가 나오지 않는다. `D`로 닫는다.
+
 ### 실습 1 이어서 · 같은 줄에 있는 네 가지 목표 읽기
 
 1. 47행의 `+=`에 커서를 놓고 `:RattleGoals`를 실행한다. `Checking line 47…`이 보이면 잠시 기다린다. `generated goals` 모드는 기존 풀이를 제외하고 루프 불변식 등 필요한 입력을 유지해 해당 함수의 목표를 생성한다.
@@ -258,6 +266,21 @@ Rattle의 너비 우선 탐색이 같은 함수 안에서 찾은 최단 경로�
 4. 현재 crate의 편집 내용은 저장 전에도 전송된다. 편집하면 기존 컴파일러 결과가 무효화된다. 다시 `:RattleCheck`를 실행한다. 다른 crate의 변경은 저장한 뒤 검사한다.
 
 검사에 실패하면 오류 위치에서 `:lua vim.diagnostic.open_float()`로 진단을 읽는다. `configured`는 실행 경로 설정을 뜻한다. Docker 데몬과 바이너리의 실제 동작은 `:RattleCheck`로 확인한다.
+
+## Sidefang 자체의 계약 검사하기
+
+[컴파일러와 드라이버](guide.md#optional-rattle-compiler)를 설정한 후 Sidefang 저장소의 루트에서 다음 명령으로 연다. 이번에 여는 Neovim에서만 엔진을 검사 대상으로 지정한다.
+
+```sh
+SIDEFANG_WORKSPACE="$PWD/engine" nvim -u "$PWD/nvim.lua" engine/src/main.rt
+```
+
+1. `/fn cancel(`로 찾는다. `ensures`에서 `:RattleGoals`를 열고 `for x in base`로 내려가면 반복을 시작할 때 풀어야 할 `loop-x-init`이 보인다.
+2. 소스에서 `:RattleInvariant`를 실행하고 `loop-x`를 고르면 `proofs/Invariants.antt`가 열린다. 이 가정은 현재 상태에서 남은 항을 처리한 결과가 처음부터 전부 처리한 결과와 같다는 뜻이다.
+3. `:set hidden` 후 `now.state`를 `now.missing_state`로 바꾸고 저장하지 않는다. `:buffer src/main.rt`로 돌아가 `:RattleVerify`를 실행하면 없는 필드가 표시된다.
+4. `:buffer Invariants.antt`에서 `u`로 되돌린다. 다시 소스에서 검사하면 현재 crate의 정리 표시가 생기고, 증명을 고치면 사라진다.
+
+이 검사는 편집한 소스를 사용한다. 실행 중인 편집기의 Wasm 엔진은 별도로 다시 빌드해야 바뀐다. [검증 범위 표와 재현 절차](self-hosting.md)에서 확인할 수 있다.
 
 ## 실습 4 · AnTT 목표 확인
 
