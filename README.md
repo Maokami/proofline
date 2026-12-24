@@ -1,6 +1,6 @@
-# ![Sidefang — From += to its proof. Rattle, AnTT and Neovim.](docs/brand/banner.png)
+# ![Sidefang — Code and proof, side by side. Rattle, AnTT and Neovim.](docs/brand/banner.png)
 
-**Sidefang** is a Neovim workbench and language server for [Rattle and AnTT](https://github.com/anthropics/rattle). Put your cursor on an operation, read what the compiler asks you to prove, then jump to the proof and back.
+**Sidefang** is a Neovim workbench and language server for [Rattle and AnTT](https://github.com/anthropics/rattle). Open a Rattle function beside its AnTT proof. As you move between them, the Infoview shows the current goal and the assumptions you can use.
 
 [**Try in your browser**](https://maokami.github.io/sidefang/) · [Try locally](#try-it-locally) · [Install](docs/guide.md#install) · [User guide](docs/guide.md) · [한국어](docs/neovim.ko.md) · [Upgrading from Proofline](docs/migration.md)
 

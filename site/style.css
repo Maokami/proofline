@@ -30,8 +30,8 @@ nav { gap: 25px; font-size: 15px; font-weight: 550 }
 .hero { padding: 23px 0 25px }
 .hero img { display: block; max-width: 24%; height: auto; margin-right: 4% }
 .label { font-size: .83rem; text-transform: uppercase; font-weight: bold; letter-spacing: 1.6px }
-h1 { font-size: clamp(2.1rem, 5.5vw, 4.5rem); font-weight: 800; line-height: 1.15; letter-spacing: -.055em; margin: 12px 0 17px }
-h1 code { background: var(--orange); color: var(--ink); padding: 0 .19em; border-radius: .16em; font-size: .84em; letter-spacing: -.05em; vertical-align: .05em }
+h1 { font-size: clamp(2.1rem, 4.95vw, 4rem); font-weight: 800; line-height: 1.15; letter-spacing: -.045em; word-spacing: .045em; margin: 12px 0 17px }
+h1 span { color: var(--orange); white-space: nowrap }
 .hero p:last-child { font-size: 18px; line-height: 1.5; color: #ccdad9; max-width: 655px }
 .demo-bar { margin-bottom: 13px }
 h2 { font-size: 18px; font-weight: 550 }
@@ -95,9 +95,10 @@ footer { padding: 24px 0 36px }
   .install span { display: none }
   header { padding: 16px 0 }
   .hero { display: block; position: relative; padding: 31px 0 23px }
-  .hero img { position: absolute; width: 19%; top: 17px; right: 0 }
+  .hero img { position: absolute; width: 25%; top: 35px; right: 0 }
   .label { font-size: 11px; letter-spacing: 1.1px }
-  h1 { font-size: 8.1vw; margin: 14px 0 18px }
+  h1 { font-size: 9.2vw; margin: 13px 0 17px }
+  h1 span { display: block }
   .demo-bar { flex-wrap: wrap; gap: 3px 12px }
   h2 { font-size: 16px }
   #runtime { font-size: 12px }
