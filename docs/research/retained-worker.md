@@ -4,7 +4,7 @@
 
 Start with immutable inputs to the Rattle resolver. Give every trial a fresh project and run the existing multi-root checker. This preserves the path to the ordinary checker while testing whether repeated archive scans and folder indexing are worth avoiding. Keeping elaborated modules alive would require further work inside AnTT.
 
-The [experimental patch](../../research/retained/inputs.patch) targets the Rust facade at [3237c1496](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56). Sidefang does not apply it. No worker, language binding or editor setting is installed. The patched Rust facade compiled on Apple silicon and both new integration tests passed. The wider suites exposed one platform-specific cache failure. Whole-trial diagnostic parity, worker memory and speed remain untested.
+The [experimental patch](../../research/retained/inputs.patch) targets the Rust facade at [3237c1496](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56). Sidefang does not apply it. No worker, language binding or editor setting is installed. Both new integration tests passed on Apple silicon and Linux amd64. The patched Linux facade passed both full suites. A built-in cache test failed on macOS with and without the patch. Whole-trial diagnostic parity, worker memory and speed remain untested.
 
 ## Why the IDE session cannot stand in for Rattle
 
@@ -78,5 +78,25 @@ cargo test --locked --offline -j1 -p antt-facade --test checked_folders -- the_c
 * The existing `the_cache_has_the_hashes_and_the_built_in_modules` failed at `checked_folders.rs:112` on **both** the patch and the unmodified pin. The control used the same Cargo target, after verifying that all seven restored files matched the Git blobs. Both lacked `records/built-in`. AnTT gates the prelude cache on `build_is_identified()` (`session/prelude.rs:163`). The pin checks for an ELF build ID via `/proc/self/exe` (`antt-elab/src/artifact.rs:455–461,543–545`), unavailable on this Mac. The full replay intentionally reports a nonzero exit for either failure.
 
 Cargo warned on both builds that `rust-objcopy` could not find `libLLVM.dylib` to strip debug information. Both binaries executed. The initial 26m06s build and its memory use included recompiling AnTT. These tests measure neither retained worker performance nor Linux cache behavior.
+
+## Linux cache comparison
+
+From Apple silicon, set `CHECKER_BUILD` to an existing directory with `cargo/registry` and `rustup/toolchains/nightly-2026-08-15-aarch64-apple-darwin` including the `x86_64-unknown-linux-musl` standard library. Docker needs a local amd64 `debian:bookworm-slim` image.
+
+```sh
+RATTLE_ROOT="$HOME/projects/rattle" CHECKER_BUILD=/path/to/checker-build \
+  python3 -B research/retained/native.py --linux
+```
+
+The script clones the registry and Rust toolchain on APFS and builds only the two test binaries and their dependencies in a fresh target directory. It uses Cargo `test --no-run --locked --offline -j1`, with optimization, debug info and incremental compilation off. The first link needed a local symlink to the nightly's own `libLLVM.dylib`. The script sets it inside the clone before invoking `rust-lld` with `--build-id=sha1`. Both binaries had a GNU ELF build ID.
+
+Each suite ran once in a separate read-only container with one CPU, 3 GiB of memory, no network, the test directory mounted read-only and a private 512 MiB temporary filesystem. Both suites ran all their tests, including the built-in cache assertion that failed on macOS.
+
+| Patched suite | macOS arm64 | Linux amd64 |
+| --- | ---: | ---: |
+| `linking` | 12/12 | 12/12 |
+| `checked_folders` | 3/4 | 4/4 |
+
+These are facade checks with different test profiles. They establish no speedup for a retained worker. The Linux run used neither a release compiler nor an editor session.
 
 Before enabling any worker, compare **all** diagnostics and identities with fresh Linux trials, including earlier declarations, dependencies, replacements and cancellation. Repeat the [benchmark](incremental-checking.md#reproduce) with at least 30 edits per fixture, phase timings, error counts and worker memory. Keep the fallback until both fixtures pass correctness controls and p95 is under one second.

@@ -1,6 +1,7 @@
-"""Run the two facade test suites on Apple silicon using an existing offline AnTT installation."""
+"""Test the pinned facade from Apple silicon, locally or in an isolated Linux container."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -10,6 +11,7 @@ from check import FACADE, HERE, PIN
 
 CRATES = ("antt-elab", "antt-meter", "antt-native", "antt-process-sys", "antt-terms", "antt-text")
 TESTS = ("linking", "checked_folders")
+TOOLCHAIN = "rustup/toolchains/nightly-2026-08-15-aarch64-apple-darwin"
 
 
 def register(antt):
@@ -38,12 +40,13 @@ def register(antt):
     lock.write_text(text.replace(marker, package + marker))
 
 
-def run(work, full):
-    install = Path(os.environ.get("ANTT_HOME", "~/.local/share/rattle-lsp")).expanduser().resolve()
-    tool = install / "rustup/toolchains/nightly-2026-08-15-aarch64-apple-darwin/bin"
+def prepare(work, linux):
+    base = os.environ["CHECKER_BUILD"] if linux else os.environ.get("ANTT_HOME", "~/.local/share/rattle-lsp")
+    install = Path(base).expanduser().resolve()
+    tool = (work if linux else install) / TOOLCHAIN / "bin"
     for name in ("cargo", "tmp", "source"):
         (work / name).mkdir()
-    for name in ("target", "cargo/registry"):
+    for name in ("rustup" if linux else "target", "cargo/registry"):
         subprocess.run(["cp", "-c", "-R", "-p", install / name, work / name], check=True)
 
     source = work / "source"
@@ -60,6 +63,60 @@ def run(work, full):
     env = dict(os.environ, PATH=f"{tool}:{os.environ['PATH']}", RUSTC=str(tool / "rustc"),
                RUSTDOC=str(tool / "rustdoc"), CARGO_HOME=str(work / "cargo"),
                CARGO_TARGET_DIR=str(work / "target"), TMPDIR=str(work / "tmp"), CARGO_NET_OFFLINE="true")
+
+    return source, env, originals
+
+
+def build_linux(work):
+    source, env, _ = prepare(work, True)
+    # rust-lld looks beside the host tools for LLVM on this macOS nightly.
+    lib = work / TOOLCHAIN / "lib"
+    llvm = lib / "rustlib/aarch64-apple-darwin/lib/libLLVM.dylib"
+    if not llvm.exists():
+        llvm.symlink_to(lib / "libLLVM.dylib")
+    target = "x86_64-unknown-linux-musl"
+    env.update(CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER="rust-lld",
+               RUSTFLAGS="-Clink-arg=--build-id=sha1", CARGO_INCREMENTAL="0",
+               CARGO_PROFILE_TEST_OPT_LEVEL="0", CARGO_PROFILE_TEST_DEBUG="0",
+               CARGO_PROFILE_TEST_STRIP="none")
+    args = [work / TOOLCHAIN / "bin/cargo", "test", "--locked", "--offline", "-j1", "-p", "antt-facade",
+            "--target", target, "--no-run", "--message-format=json-render-diagnostics"]
+    for suite in TESTS:
+        args.extend(["--test", suite])
+    result = subprocess.run(args, cwd=source / "antt", env=env, stdout=subprocess.PIPE, check=True)
+    tests = work / "tests"
+    tests.mkdir()
+    for line in result.stdout.splitlines():
+        event = json.loads(line)
+        if event.get("reason") == "compiler-artifact" and event.get("executable"):
+            name = event["target"]["name"]
+            if name in TESTS:
+                os.link(event["executable"], tests / name)
+    if any(not (tests / name).is_file() for name in TESTS):
+        raise RuntimeError("missing Linux test binary")
+
+
+def run_linux(work):
+    failures = []
+    for suite in TESTS:
+        result = subprocess.run([
+            "docker", "run", "--rm", "--init", "--pull=never", "--platform=linux/amd64",
+            "--memory=3g", "--cpus=1", "--network=none", "--read-only", "--cap-drop=ALL",
+            "--security-opt=no-new-privileges", "--user", f"{os.getuid()}:{os.getgid()}",
+            "--tmpfs", "/tmp:rw,size=512m", "--env", "RUST_MIN_STACK=16777216",
+            "--mount", f"type=bind,source={work / 'tests'},target=/tests,readonly",
+            "debian:bookworm-slim", "/tests/" + suite, "--test-threads=1",
+        ])
+        if result.returncode:
+            failures.append(f"{suite} ({result.returncode})")
+    if failures:
+        raise SystemExit(", ".join(failures))
+
+
+def run(work, full):
+    source, env, originals = prepare(work, False)
+    patch = HERE / "inputs.patch"
+    tool = Path(env["RUSTC"]).parent
 
     def test(suite, *filters):
         command = [tool / "cargo", "test", "--locked", "--offline", "-j1", "-p", "antt-facade",
@@ -85,7 +142,13 @@ def run(work, full):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--full", action="store_true", help="include both full suites and the unpatched cache control")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--linux", action="store_true", help="cross-build and run both patched suites in Docker")
+    modes.add_argument("--full", action="store_true", help="include both full suites and the unpatched cache control")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(dir=HERE) as directory:
-        run(Path(directory), args.full)
+        if args.linux:
+            build_linux(Path(directory))
+            run_linux(Path(directory))
+        else:
+            run(Path(directory), args.full)
