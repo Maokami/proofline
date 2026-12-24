@@ -112,6 +112,12 @@ Both fixtures passed all four controls. For each project, the dependency edit, c
 
 The reinstallation test uses one release. [Installation identity](../../trialSession.ts) stamps the hash manifest and selected paths, relying on the installed release staying intact. Independent changes inside a logic source directory with unchanged manifests are outside this test. Cross-release diagnostic parity and the one-second goal remain open.
 
+## Inside one fresh theorem process
+
+A [per-thread experiment](worker-phases.md) separates module parsing, cache access and admission from work in the Rattle CLI. Both fixtures produced identical diagnostic bytes across the release and development controls. These single observations guide where to investigate next. Only the end-to-end samples above measure the p95 release target.
+
+A [separate experiment](retained-worker.md) shares immutable logic and interface inputs between fresh projects. The resolver, proof selection and mutable checker state still belong to one request.
+
 ## Why a long-lived process needs upstream work
 
 Paths below are relative to the pinned Rattle checkout.

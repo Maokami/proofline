@@ -184,6 +184,9 @@ local function draw(panel, rows, diagnostics, native, result)
       if g.source then
         local pos = g.source.anchor or g.source.range.start
         local origin = g.step and ('step ' .. g.step .. '  ·  column ' .. (pos.character + 1)) or 'line only'
+        if g.observation and vim.env.SIDEFANG_ORIGIN_BUILD and vim.env.SIDEFANG_CHECKER_BUILD then
+          origin = origin .. '  ·  O origin'
+        end
         add(('  ↗ %s:%d  ·  %s'):format(vim.fs.basename(vim.uri_to_fname(g.source.uri)), pos.line + 1, origin),
           { uri = g.source.uri, range = { start = pos, ['end'] = pos } }, 'Underlined')
       end
@@ -429,7 +432,8 @@ local function open(remaining)
     if api.nvim_win_is_valid(panel.source) then api.nvim_set_current_win(panel.source) end
   end)
   require('sidefang.explore').attach(panel, map)
-  map('E', function() focus.trace(panel) end)
+  map('E', function() focus.inspect(panel, 'trace') end)
+  map('O', function() focus.inspect(panel, 'origin') end)
   map('v', function() focus.verify(panel) end)
   map(']h', function() holes.jump(panel, 1) end)
   map('[h', function() holes.jump(panel, -1) end)

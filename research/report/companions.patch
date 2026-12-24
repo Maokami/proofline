@@ -1,0 +1,194 @@
+diff --git a/rattle/compiler/cli/rattle/src/proofs.rt b/rattle/compiler/cli/rattle/src/proofs.rt
+index 0ee1697..15f665e 100644
+--- a/rattle/compiler/cli/rattle/src/proofs.rt
++++ b/rattle/compiler/cli/rattle/src/proofs.rt
+@@ -359,14 +359,14 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
+     inputs.add_own_interfaces(arguments, pool)?;
+
+     let mut origins = String::new();
+-    let observer = std::env::var("SIDEFANG_ORIGINS_V1").ok();
++    let observer = std::env::var("SIDEFANG_ORIGINS_V2").ok();
+     if let Some(owner) = &observer {
+         if !arguments.is_trial || !arguments.skips_callees || arguments.only.len() != 1
+             || arguments.only.first().copied() != Some(owner.as_str())
+         {
+             return Err(String::from("error: expected one matching trial selection"));
+         }
+-        origins.push_str(&format!("sidefang.origins.v1\t3237c1496bb7566637d2bacf51c67d8c984d4e56\t{}\t{}\ttrial-no-callees\t{}\n",
++        origins.push_str(&format!("sidefang.origins.v2\t3237c1496bb7566637d2bacf51c67d8c984d4e56\t{}\t{}\ttrial-no-callees\t{}\n",
+             prover::origin_atom(arguments.crate_name), prover::origin_atom(owner), arguments.uses_avx512));
+         sources.origin_files(&mut origins);
+     }
+diff --git a/rattle/compiler/proving/proof-terms/src/builder.rt b/rattle/compiler/proving/proof-terms/src/builder.rt
+index 5fdc8dc..9fa8ef3 100644
+--- a/rattle/compiler/proving/proof-terms/src/builder.rt
++++ b/rattle/compiler/proving/proof-terms/src/builder.rt
+@@ -446,8 +446,30 @@ impl<'a> Builder<'a> {
+             parameters.push("ghosts");
+         }
+
++        let mut companions = Vec::new();
++        if matches!(std::env::var("SIDEFANG_ORIGINS_V2"),
++            Ok(owner) if owner.as_str() == self.planned.name())
++        {
++            let who = format!("{}\t{}", self.planned.id().to_bits(), crate::atom(self.planned.name()));
++            self.observe_hands(&who, &mut companions);
++            self.observe_closures(&who, &mut companions);
++            for shared in &self.asked.shared {
++                let mut row = format!("shared\t{who}\t{}\t{}\t{}\t{}\n",
++                    crate::atom(&shared.goal), shared.subject.to_bits(),
++                    crate::atom(&shared.answer), shared.parts.len());
++                for group in &shared.parts {
++                    row.push_str(&format!("group\t{}", group.len()));
++                    for (_, text) in group {
++                        row.push_str(&format!("\t{}", crate::atom(text)));
++                    }
++                    row.push_str("\n");
++                }
++                companions.push(row);
++            }
++        }
+         let each_goal = self.each_goal()?;
+         let proof = Proof {
++            companions,
+             definitions,
+             shared: std::mem::take(&mut self.shared),
+             has_goals: !each_goal.is_empty(),
+diff --git a/rattle/compiler/proving/proof-terms/src/inferred/callers.rt b/rattle/compiler/proving/proof-terms/src/inferred/callers.rt
+index 3936543..8df447b 100644
+--- a/rattle/compiler/proving/proof-terms/src/inferred/callers.rt
++++ b/rattle/compiler/proving/proof-terms/src/inferred/callers.rt
+@@ -68,6 +68,23 @@ impl<'a> Builder<'a> {
+         text
+     }
+
++    pub(crate) fn observe_closures(&self, who: &str, out: &mut Vec<String>) {
++        if self.asked.goals.is_empty() { return; }
++        for item in self.source.closures() {
++            if let Some(contract) = self.inferred_contract(item.id())
++                && self.uses_closure_of(item.id())
++            {
++                let mut row = format!("inferred\t{who}\t{}\t{}\t{}",
++                    item.id().to_bits(), crate::atom(&contract.text), contract.goals.len());
++                for field in &contract.goals {
++                    row.push_str(&format!("\t{}", crate::atom(field)));
++                }
++                row.push_str("\n");
++                out.push(row);
++            }
++        }
++    }
++
+     fn uses_closure_of(&self, method: base::ItemId) -> bool {
+         if let Some(item) = self.plan.closed().find(method)
+             && let KindRef::Function(function) = item.kind()
+diff --git a/rattle/compiler/proving/proof-terms/src/lib.rt b/rattle/compiler/proving/proof-terms/src/lib.rt
+index 9dabf30..4e9683f 100644
+--- a/rattle/compiler/proving/proof-terms/src/lib.rt
++++ b/rattle/compiler/proving/proof-terms/src/lib.rt
+@@ -213,6 +213,7 @@ pub struct SharedGoal {
+ /// the second.
+ #[derive(Drop)]
+ pub struct Proof {
++    pub companions: Vec<String>,
+     pub definitions: Vec<Definition>,
+     /// Those that other functions' proofs may have too. They take no level and no opaque type of a function.
+     pub shared: Vec<Definition>,
+diff --git a/rattle/compiler/proving/proof-terms/src/resources/hands/declarations.rt b/rattle/compiler/proving/proof-terms/src/resources/hands/declarations.rt
+index b87aa97..4bb627f 100644
+--- a/rattle/compiler/proving/proof-terms/src/resources/hands/declarations.rt
++++ b/rattle/compiler/proving/proof-terms/src/resources/hands/declarations.rt
+@@ -284,17 +284,28 @@ impl<'a> Builder<'a> {
+         )
+     }
+
+-    pub(crate) fn hands_text(&self) -> String {
+-        let mut text = String::new();
++    fn entry_subject(&self) -> &str {
+         let with_body = match self.future {
+             Some(it) => self.plan.function(it.items.poll.id()),
+             None => None,
+         };
++        with_body.unwrap_or(self.planned).name()
++    }
++
++    pub(crate) fn observe_hands(&self, who: &str, out: &mut Vec<String>) {
++        for hand in &self.hand_names() {
++            out.push(format!("manual\t{who}\t{}\t{}\n",
++                crate::atom(&self.written_name(hand)), crate::atom(self.entry_subject())));
++        }
++    }
++
++    pub(crate) fn hands_text(&self) -> String {
++        let mut text = String::new();
+         for hand in &self.hand_names() {
+             let name = self.written_name(hand);
+             text.push_str(&format!(
+                 "by hand {name} : (e : Entry {}-subject) → {name}-goal e\n",
+-                with_body.unwrap_or(self.planned).name()
++                self.entry_subject()
+             ));
+         }
+         text
+diff --git a/rattle/compiler/proving/proof-terms/src/terms/text.rt b/rattle/compiler/proving/proof-terms/src/terms/text.rt
+index 829e828..88655a0 100644
+--- a/rattle/compiler/proving/proof-terms/src/terms/text.rt
++++ b/rattle/compiler/proving/proof-terms/src/terms/text.rt
+@@ -132,7 +132,7 @@ impl<'a> Builder<'a> {
+
+     pub(crate) fn each_goal(&self) -> Result<Vec<Goal>, Unsupported> {
+         let (x, mut goals, mut printed) = (self.exprs, Vec::new(), Printed::new());
+-        let capture = matches!(std::env::var("SIDEFANG_ORIGINS_V1"),
++        let capture = matches!(std::env::var("SIDEFANG_ORIGINS_V2"),
+             Ok(owner) if owner.as_str() == self.planned.name());
+         for goal in &self.asked.goals {
+             let mut observation = if capture { Some(self.observe(goal)) } else { None };
+diff --git a/rattle/compiler/proving/prover/src/generated/answers.rt b/rattle/compiler/proving/prover/src/generated/answers.rt
+index 23049bc..e2c9926 100644
+--- a/rattle/compiler/proving/prover/src/generated/answers.rt
++++ b/rattle/compiler/proving/prover/src/generated/answers.rt
+@@ -45,6 +45,7 @@ struct Attempt {
+
+ #[derive(Drop)]
+ pub struct Answers {
++    pub companions: Vec<String>,
+     pub observations: Vec<(ItemId, String, String, proof_terms::Observation, String)>,
+     /// What `proofs/` declares, each with its module.
+     written: BTreeMap<String, ItemPath>,
+@@ -81,6 +82,7 @@ impl Answers {
+         let calls = statements::module_for_any_target();
+         Answers {
+             observations: Vec::new(),
++            companions: Vec::new(),
+             written,
+             calls,
+             attempts: Vec::new(),
+@@ -108,6 +110,7 @@ impl Answers {
+         proof: &mut Proof,
+         needs: &mut Module,
+     ) {
++        self.companions.append(&mut proof.companions);
+         let (id, name) = (function.id(), function.name());
+         let is_whole = self.written.contains_key(&String::from(name));
+         let answers_any = self.answers_any(name, &proof.each_goal);
+diff --git a/rattle/compiler/proving/prover/src/theorem.rt b/rattle/compiler/proving/prover/src/theorem.rt
+index 19ca86d..9a4f3eb 100644
+--- a/rattle/compiler/proving/prover/src/theorem.rt
++++ b/rattle/compiler/proving/prover/src/theorem.rt
+@@ -388,7 +388,15 @@ impl Prover {
+                 break;
+             }
+         }
+-        origins.push_str(&format!("end\t{}\n", answers.observations.len()));
++        for row in &answers.companions {
++            origins.push_str(row);
++            if origins.len() > 8388608 {
++                *origins = String::from("limit\n");
++                break;
++            }
++        }
++        origins.push_str(&format!("end\t{}\t{}\n",
++            answers.observations.len(), answers.companions.len()));
+
+         let claims = Claims::new(source, solved, &selected, &headers, &generated, &mut given);
+         let mut theorems = cite_proofs(

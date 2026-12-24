@@ -10,6 +10,8 @@ import { project, sameSnapshot } from './workspace';
 import { candidateEvidence, replacementRange, trialIssues, type TrialIssue } from './trialIssues';
 import { toolchainIdentity, TrialSession } from './trialSession';
 import { printTrace } from './fieldTrace';
+import { observeOrigin } from './compilerOrigin';
+import type { Observation } from './observations';
 
 export type Goal = {
   name: string;
@@ -313,7 +315,9 @@ export class ProofGoals {
 
   // Share cancellation and scheduling with the trial that issued the selected
   // goal. Never cache artifacts or use the dependency bundle for this check.
-  async trace(root: string, files: Source[], proof: string, owner: string, field: string) {
+  private async inspect<T>(root: string, files: Source[], inspect: (
+    toolchain: string, dir: string, args: string[], data: Map<string, string>, signal: AbortSignal,
+  ) => Promise<T>) {
     const toolchain = process.env.PROOFLINE_TOOLCHAIN;
     const snapshot = this.snapshot;
     if (!toolchain || !snapshot) return;
@@ -325,20 +329,30 @@ export class ProofGoals {
     };
     const task = this.queue.then(async () => {
       const args = current();
-      const source = snapshot.data.get('app/' + proof);
-      if (!args || !source) return;
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sidefang-trace-'));
+      if (!args) return;
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sidefang-inspect-'));
       try {
         writeSnapshot(dir, snapshot.data);
-        const terms = await printTrace(toolchain, dir, args, proof, owner, field, source,
-          snapshot.controller.signal);
-        if (current()) return terms;
+        const result = await inspect(toolchain, dir, args, snapshot.data, snapshot.controller.signal);
+        if (current()) return result;
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
       }
     });
     this.queue = task.then(() => {}, () => {});
     return task;
+  }
+
+  trace(root: string, files: Source[], proof: string, owner: string, field: string) {
+    return this.inspect(root, files, async (toolchain, dir, args, data, signal) => {
+      const source = data.get('app/' + proof);
+      if (source) return printTrace(toolchain, dir, args, proof, owner, field, source, signal);
+    });
+  }
+
+  origin(root: string, files: Source[], goal: Observation, bodyStart: number, bodyEnd: number) {
+    return this.inspect(root, files, (toolchain, dir, args, data, signal) =>
+      observeOrigin(toolchain, dir, { root, args, data, goal, bodyStart, bodyEnd }, signal));
   }
 
   async verify(root: string, files: Source[], file: string, candidate?: Candidate) {

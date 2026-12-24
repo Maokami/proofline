@@ -131,6 +131,11 @@ export class Compiler {
   }
 }
 
+// Driver and trial snapshots normalize CRLF but retain the original UTF-8 in comments and strings.
+export function byteOffset(file: Source, at: number) {
+  return Buffer.byteLength(file.doc.getText().slice(0, at).replaceAll('\r\n', '\n'));
+}
+
 export function byteRange(source: string, start: number, end: number) {
   const bytes = Buffer.from(source);
   function position(offset: number) {

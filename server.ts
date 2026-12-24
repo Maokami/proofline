@@ -13,7 +13,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { URI } from 'vscode-uri';
 import { createConnection, TextDocuments, TextDocumentSyncKind } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
-import { Compiler, byteRange, compilerDiagnostics, driverProject, sameProject, snapshot } from './compiler';
+import { Compiler, byteOffset, byteRange, compilerDiagnostics, driverProject, sameProject, snapshot } from './compiler';
 import { project } from './workspace';
 import * as navigation from './navigation';
 import { revisit } from './revisit';
@@ -302,9 +302,7 @@ connection.onRequest(
           rows.filter((r) => r.startsWith('fn\t')).length +
           ' functions'
         );
-      const byte = Buffer.byteLength(
-        file.doc.getText().slice(0, file.doc.offsetAt(p.position)).replaceAll('\r\n', '\n'),
-      );
+      const byte = byteOffset(file, file.doc.offsetAt(p.position));
       if (p.action === 'calls') {
         const targets = new Set<string>();
         for (const row of rows) {
@@ -508,7 +506,7 @@ connection.onRequest(
   async (p: TextDocumentPositionParams & {
     revision: number;
     observation?: Observation;
-    action: 'references' | 'search' | 'definition' | 'tree' | 'summary' | 'children' | 'trace';
+    action: 'references' | 'search' | 'definition' | 'tree' | 'summary' | 'children' | 'trace' | 'origin';
     path?: number[];
     name: string;
     claim: string;
@@ -528,6 +526,20 @@ connection.onRequest(
         return { items: [], status: 'Goal changed or ambiguous, refresh goals' };
     }
     switch (p.action) {
+      case 'origin': {
+        const key = current.keys[current.functions.indexOf(owner)];
+        if (!process.env.SIDEFANG_ORIGIN_BUILD || !process.env.SIDEFANG_CHECKER_BUILD)
+          return { note: 'No origin producer configured · D to leave' };
+        if (!p.observation || !key || current.keys.indexOf(key) !== current.keys.lastIndexOf(key) ||
+            checkedProject?.detached || path.relative(root, URI.parse(owner.file.doc.uri).fsPath) !== p.observation.file)
+          return { note: 'Needs one owner in an attached crate' };
+        const report = await trials.origin(root, current.files, p.observation,
+          byteOffset(owner.file, owner.fn.body), byteOffset(owner.file, owner.fn.until + 1)).catch(() => undefined);
+        if (opened.get(file.doc.uri) !== file || graph(file, true) !== current ||
+            revision !== p.revision || !bench.observations.matches(revision, key, p.name, p.observation))
+          return { status: 'Sources changed, refresh goals' };
+        return report ? { report } : { note: 'No matching ordinary compiler record · source links retained' };
+      }
       case 'trace': {
         const crate = checkedProject?.detached ? undefined : checkedProject?.crate;
         const key = current.keys[current.functions.indexOf(owner)];
