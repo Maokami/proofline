@@ -2,9 +2,9 @@ name: Sidefang engine
 on:
   push:
     branches: [main]
-    paths: ['package*.json', '*.ts', 'tsconfig.json', 'goal-reader/**', 'driver/**', 'engine/**', 'tools/**', 'research/**', 'test/**', 'nvim.lua', 'lua/**', 'ftdetect/**', 'plugin/**', '.github/workflows/engine.yml']
+    paths: ['package*.json', '*.ts', 'tsconfig.json', 'goal-reader/**', 'driver/**', 'engine/**', 'tools/**', 'research/**', 'test/**', 'site/vec.json', 'nvim.lua', 'lua/**', 'ftdetect/**', 'plugin/**', '.github/workflows/engine.yml']
   pull_request:
-    paths: ['package*.json', '*.ts', 'tsconfig.json', 'goal-reader/**', 'driver/**', 'engine/**', 'tools/**', 'research/**', 'test/**', 'nvim.lua', 'lua/**', 'ftdetect/**', 'plugin/**', '.github/workflows/engine.yml']
+    paths: ['package*.json', '*.ts', 'tsconfig.json', 'goal-reader/**', 'driver/**', 'engine/**', 'tools/**', 'research/**', 'test/**', 'site/vec.json', 'nvim.lua', 'lua/**', 'ftdetect/**', 'plugin/**', '.github/workflows/engine.yml']
   workflow_dispatch:
 permissions:
   contents: read

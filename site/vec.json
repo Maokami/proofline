@@ -1,0 +1,107 @@
+{
+  "line": "total += self.children.at(index).sum();",
+  "given": [
+    "given loop-index : impl-Node-sum-loop-index → Type κ",
+    "given loop-index-measure : impl-Node-sum-loop-index-measure → ℕ"
+  ],
+  "goals": [
+    {
+      "name": "at-requires",
+      "claim": "⟦index < length self.now⟧ where self = { now = fields_of-self.children; }, index = loop-index.index",
+      "facts": [
+        "this-call : ThisCall",
+        "args : { self : RefValue Node-Value; }",
+        "requires : ⟦specs.sum self.now < 256⟧ where self = args.self",
+        "target : Target",
+        "target-width : address_space target ≡ 2 ^ usize_bits",
+        "fields_of-self : { value : ℕ; children : Vec-Value Node-Value; is : args.self.now ≡ Node-make-Node fields_of-self.value fields_of-self.children; }",
+        "ranges-fields_of-self : { self-value : fields_of-self.value < (2 ^ 8); }",
+        "loop-index : { total : ℕ; index : ℕ; invariant : impl-Node-sum.loop-index { this-call = this-call; args = args; self = args.self; total = loop-index.total; index = loop-index.index; total-initial = fields_of-self.value; index-initial = 0; target = target; fields_of-self = { value = fields_of-self.value; children = fields_of-self.children; }; }; }",
+        "ranges-loop-index : { total : loop-index.total < (2 ^ 8); index : loop-index.index < (address_space target); }",
+        "len : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = fields_of-self.children; }, result = len.result; }; range : len.result < (address_space target); }",
+        "loop-index-test : { is : loop-index.index < len.result; }"
+      ],
+      "operation": "at"
+    },
+    {
+      "name": "sum-requires",
+      "claim": "⟦specs.sum self.now < 256⟧ where self = at.result",
+      "facts": [
+        "this-call : ThisCall",
+        "args : { self : RefValue Node-Value; }",
+        "requires : ⟦specs.sum self.now < 256⟧ where self = args.self",
+        "target : Target",
+        "target-width : address_space target ≡ 2 ^ usize_bits",
+        "fields_of-self : { value : ℕ; children : Vec-Value Node-Value; is : args.self.now ≡ Node-make-Node fields_of-self.value fields_of-self.children; }",
+        "ranges-fields_of-self : { self-value : fields_of-self.value < (2 ^ 8); }",
+        "loop-index : { total : ℕ; index : ℕ; invariant : impl-Node-sum.loop-index { this-call = this-call; args = args; self = args.self; total = loop-index.total; index = loop-index.index; total-initial = fields_of-self.value; index-initial = 0; target = target; fields_of-self = { value = fields_of-self.value; children = fields_of-self.children; }; }; }",
+        "ranges-loop-index : { total : loop-index.total < (2 ^ 8); index : loop-index.index < (address_space target); }",
+        "len : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = fields_of-self.children; }, result = len.result; }; range : len.result < (address_space target); }",
+        "loop-index-test : { is : loop-index.index < len.result; }",
+        "at : { result : RefValue Node-Value; ensures : { value : ⟦specs.IsAt self.now index result.now⟧ where self = { now = fields_of-self.children; }, index = loop-index.index, result = at.result; }; }"
+      ],
+      "operation": "sum()"
+    },
+    {
+      "name": "sum-smaller",
+      "claim": "(impl-Node-sum-total_if this-call args.self) → ((impl-Node-sum-size at.result) < (impl-Node-sum-size args.self))",
+      "facts": [
+        "this-call : ThisCall",
+        "args : { self : RefValue Node-Value; }",
+        "requires : ⟦specs.sum self.now < 256⟧ where self = args.self",
+        "target : Target",
+        "target-width : address_space target ≡ 2 ^ usize_bits",
+        "fields_of-self : { value : ℕ; children : Vec-Value Node-Value; is : args.self.now ≡ Node-make-Node fields_of-self.value fields_of-self.children; }",
+        "ranges-fields_of-self : { self-value : fields_of-self.value < (2 ^ 8); }",
+        "loop-index : { total : ℕ; index : ℕ; invariant : impl-Node-sum.loop-index { this-call = this-call; args = args; self = args.self; total = loop-index.total; index = loop-index.index; total-initial = fields_of-self.value; index-initial = 0; target = target; fields_of-self = { value = fields_of-self.value; children = fields_of-self.children; }; }; }",
+        "ranges-loop-index : { total : loop-index.total < (2 ^ 8); index : loop-index.index < (address_space target); }",
+        "len : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = fields_of-self.children; }, result = len.result; }; range : len.result < (address_space target); }",
+        "loop-index-test : { is : loop-index.index < len.result; }",
+        "at : { result : RefValue Node-Value; ensures : { value : ⟦specs.IsAt self.now index result.now⟧ where self = { now = fields_of-self.children; }, index = loop-index.index, result = at.result; }; }"
+      ],
+      "operation": "sum()"
+    },
+    {
+      "name": "overflow_add-total",
+      "claim": "(loop-index.total + sum.result) < (2 ^ 8)",
+      "facts": [
+        "this-call : ThisCall",
+        "args : { self : RefValue Node-Value; }",
+        "requires : ⟦specs.sum self.now < 256⟧ where self = args.self",
+        "target : Target",
+        "target-width : address_space target ≡ 2 ^ usize_bits",
+        "fields_of-self : { value : ℕ; children : Vec-Value Node-Value; is : args.self.now ≡ Node-make-Node fields_of-self.value fields_of-self.children; }",
+        "ranges-fields_of-self : { self-value : fields_of-self.value < (2 ^ 8); }",
+        "loop-index : { total : ℕ; index : ℕ; invariant : impl-Node-sum.loop-index { this-call = this-call; args = args; self = args.self; total = loop-index.total; index = loop-index.index; total-initial = fields_of-self.value; index-initial = 0; target = target; fields_of-self = { value = fields_of-self.value; children = fields_of-self.children; }; }; }",
+        "ranges-loop-index : { total : loop-index.total < (2 ^ 8); index : loop-index.index < (address_space target); }",
+        "len : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = fields_of-self.children; }, result = len.result; }; range : len.result < (address_space target); }",
+        "loop-index-test : { is : loop-index.index < len.result; }",
+        "at : { result : RefValue Node-Value; ensures : { value : ⟦specs.IsAt self.now index result.now⟧ where self = { now = fields_of-self.children; }, index = loop-index.index, result = at.result; }; }",
+        "sum : { result : ℕ; ensures : { value : ⟦result ≡ specs.sum self.now⟧ where self = at.result, result = sum.result; }; range : sum.result < (2 ^ 8); }"
+      ],
+      "operation": "+="
+    }
+  ],
+  "answers": [
+    {
+      "field": "at-requires",
+      "line": 64,
+      "term": "λ known. subst (λ n. known.loop-index.index < n) known.len.ensures.value known.loop-index-test.is;"
+    },
+    {
+      "field": "sum-requires",
+      "line": 65,
+      "term": "λ known. omega only (with_this_child known, known.requires);"
+    },
+    {
+      "field": "sum-smaller",
+      "line": 66,
+      "term": "λ known _. let fields = known.fields_of-self in child_is_smaller fields.value fields.children known.loop-index.index known.at.result.now fields.is known.at.ensures.value;"
+    },
+    {
+      "field": "overflow_add-total",
+      "line": 70,
+      "term": "λ known. omega only (with_this_child known.at-sum-requires, known.requires, known.sum.ensures.value);"
+    }
+  ]
+}

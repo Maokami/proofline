@@ -1,10 +1,12 @@
 # Sidefang으로 Rattle과 AnTT 읽기
 
-[영문 소개](../README.md) · [설치](guide.md#install) · [기존 Proofline 설정](migration.md)
+[설치 없이 체험하기](https://maokami.github.io/sidefang/) · [영문 소개](../README.md) · [설치](guide.md#install) · [기존 Proofline 설정](migration.md)
 
 루프 안에서 자식 노드의 값을 더할 때 `u8`의 범위를 넘지 않는다는 걸 어떻게 알 수 있을까? Sidefang은 Rattle의 `+=` 연산에서 컴파일러가 요구한 조건을 보여주고, 그 조건을 증명하는 AnTT 코드로 안내한다.
 
 **Docker 없이 먼저 써 보기**  Node.js 20 이상과 Neovim 0.11 이상이 있으면 [저장소의 데모](../README.md#try-it-locally)를 실행해 보자. Sidefang 자체의 Rattle 계약에서 `gd`를 누르면 AnTT에 정의한 `merge`로 이동한다. `Ctrl-O`로 돌아오고 `:qa`로 닫는다. 아래 화면의 실제 목표와 가정을 보려면 [컴파일러 도구](guide.md#compiler-goals)와 [드라이버](design.md#compiler-session)를 설치한다.
+
+**브라우저에서 목표 네 개 살펴보기**  [예제](https://maokami.github.io/sidefang/#overflow_add-total)에서 `at`, `sum()` 두 번, `+=` 순으로 눌러 보자. 오른쪽에 표시된 가정 수가 11개, 12개, 12개, 13개로 바뀐다. 마지막 단계에서 `sum`의 반환값과 사후조건을 쓸 수 있게 된다. 브라우저에서는 저장한 컴파일러 결과를 바탕으로 Sidefang의 Rattle 엔진이 증명 필드를 찾고 가정의 차이를 계산한다. 증명을 새로 검사하려면 아래 실습을 따라 한다.
 
 ![Neovim의 왼쪽 위 Rattle 구현, 왼쪽 아래 AnTT 답안, 오른쪽 Infoview](workbench.png)
 

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Sidefang · Code and proof, side by side</title>
+  <meta name="description" content="Explore Rattle code and AnTT proofs side by side. Inspect the assumptions behind each goal with the resolver used in Neovim.">
+  <meta property="og:title" content="Sidefang · Code and proof, side by side">
+  <meta property="og:description" content="Pick an operation, inspect the goal and follow its AnTT proof.">
+  <meta property="og:image" content="https://maokami.github.io/sidefang/social.png">
+  <link rel="icon" type="image/png" href="sidefang.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="site/demo.js"></script>
+</head>
+<body>
+  <header>
+    <a class="wordmark" href="https://github.com/Maokami/sidefang">Sidefang<span>.</span></a>
+    <nav aria-label="Project">
+      <a href="https://github.com/Maokami/sidefang/blob/main/docs/neovim.ko.md" lang="ko">한국어</a>
+      <a href="https://github.com/Maokami/sidefang">GitHub ↗</a>
+      <a class="install" href="https://github.com/Maokami/sidefang/blob/main/docs/guide.md#install">Install<span> for Neovim</span></a>
+    </nav>
+  </header>
+  <main>
+    <div class="hero">
+      <div>
+        <p class="label">Rattle &nbsp;/&nbsp; AnTT &nbsp;/&nbsp; Neovim</p>
+        <h1>Code and proof, <span>side by side.</span></h1>
+        <p>Sidefang pairs Rattle code with AnTT proofs in Neovim. Choose an operation below to inspect its proof goals and assumptions.</p>
+      </div>
+      <img src="sidefang.png" alt="" width="212" height="212">
+    </div>
+    <div class="demo-bar">
+      <h2>Node::sum</h2>
+      <span id="runtime">Recorded compiler trial · no proof verdict</span>
+    </div>
+    <section class="workbench" aria-label="Explore the compiler trial">
+      <div class="source">
+        <div class="pane-title"><span><b class="rt">RT</b> main.rt</span>
+          <a href="https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/programs/vec/app/src/main.rt#L47">Line 47 ↗</a>
+        </div>
+        <div class="editor">
+          <code class="dim">while index &lt; self.children.len() {</code>
+          <code id="operation">total <button disabled>+=</button> self.children.<button disabled>at</button>(index).<button disabled>sum()</button>;</code>
+          <code class="dim indent">index += 1;</code>
+          <code class="dim">}</code>
+        </div>
+      </div>
+      <div class="proof">
+        <div class="pane-title"><span><b class="antt">An</b> Nodes.antt</span>
+          <a id="proof-link" href="https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/programs/vec/app/proofs/Nodes.antt#L70">Line 70 ↗</a>
+        </div>
+        <pre><code><span id="field">overflow_add-total</span> =
+  <span id="answer">λ known. omega only (with_this_child known.at-sum-requires, known.requires, known.sum.ensures.value);</span></code></pre>
+      </div>
+      <div class="infoview">
+        <div class="pane-title">
+          <span>Infoview</span>
+          <div class="pager">
+            <button id="prev" aria-label="Previous goal" disabled>←</button>
+            <span id="counter">Goal 4 / 4</span>
+            <button id="next" aria-label="Next goal" disabled>→</button>
+          </div>
+        </div>
+        <div class="content">
+          <div aria-live="polite" aria-atomic="true">
+            <h3 id="goal">overflow_add-total</h3>
+            <div class="claim"><span aria-hidden="true">⊢</span><code id="claim">(loop-index.total + sum.result) &lt; (2 ^ 8)</code></div>
+            <p id="meaning">The sum must fit in a u8. Adding the child’s result to the running total must give a value below 256.</p>
+          </div>
+          <p class="diff" id="change" hidden></p>
+          <details id="context" hidden>
+            <summary id="fact-count"></summary>
+            <div id="facts"></div>
+          </details>
+        </div>
+      </div>
+    </section>
+    <div class="notes">
+      <p id="status" role="status">The addition is shown here. <a href="vec.json">Read all four recorded goals</a>.</p>
+      <a href="https://github.com/Maokami/sidefang/blob/main/docs/guide.md#work-on-a-proof">Try this in Neovim ↗</a>
+    </div>
+    <details class="about">
+      <summary>What runs in this browser?</summary>
+      <p>Sidefang’s Rattle resolver runs locally as WebAssembly. It selects the matching answer field and compares the assumption lists. The compiler goals, locations and proof text come from a recorded run of the pinned <a href="https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/programs/vec/app">vec example</a>. This page does not run a compiler or verify the proof.</p>
+      <p><a href="vec.json">Recorded inputs</a> · <a href="https://github.com/Maokami/sidefang/blob/main/site/README.md">Reproduce this example</a> · <a href="https://github.com/Maokami/sidefang/blob/main/docs/design.md#compiler-evidence">Evidence limits</a></p>
+    </details>
+  </main>
+  <footer><span>Sidefang · Development preview</span><a href="https://github.com/Maokami/sidefang/blob/main/NOTICE">Credits and licenses</a></footer>
+</body>
+</html>

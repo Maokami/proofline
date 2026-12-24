@@ -41,6 +41,21 @@ local function check()
   local proof = vim.fn.bufwinid(root .. '/proofs/Nodes.antt')
   assert(proof ~= -1 and api.nvim_win_get_cursor(proof)[1] == 70, vim.inspect(vim.fn.winlayout()))
   assert(#api.nvim_tabpage_list_wins(0) == 3)
+  local example = vim.json.decode(table.concat(vim.fn.readfile('site/vec.json'), '\n'))
+  local src = api.nvim_buf_get_lines(api.nvim_win_get_buf(source), 46, 47, false)[1]
+  local proofs = api.nvim_buf_get_lines(api.nvim_win_get_buf(proof), 0, -1, false)
+  local goals = info.panel().result.goals
+  assert(vim.trim(src) == example.line and #goals == #example.goals)
+  for i, goal in ipairs(goals) do
+    local expected, answer = example.goals[i], example.answers[i]
+    assert(goal.name == expected.name and goal.claim == expected.claim)
+    assert(vim.deep_equal(goal.facts, expected.facts) and vim.deep_equal(goal.given, example.given))
+    local anchor = goal.source.anchor
+    assert(anchor.line == 46 and src:sub(anchor.character + 1, anchor.character + #expected.operation) == expected.operation)
+    assert(goal.proof.range.start.line + 1 == answer.line and answer.field == goal.name)
+    local code = vim.trim(table.concat(proofs, ' ', answer.line)):gsub('%s+', ' ')
+    assert(code:find(answer.field .. ' = ' .. answer.term, 1, true) == 1, goal.name)
+  end
   move(source, 48, '+=')
   await('step overflow_add-index')
   assert(api.nvim_win_get_cursor(proof)[1] == 71)

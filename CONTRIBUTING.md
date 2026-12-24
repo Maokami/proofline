@@ -23,6 +23,8 @@ This builds the TypeScript host, runs the unit tests and checks parity against t
 nvim --headless -i NONE -u nvim.lua -c 'luafile test/nvim.lua'
 ```
 
+For changes to the [browser walkthrough](site/README.md), run `npm run build:site` and check all four goals and their proof links at desktop and mobile widths.
+
 See [additional tests](docs/guide.md#tests) for lazy.nvim, AnTT and upstream Rattle fixtures.
 
 ## Submit a change
