@@ -9,6 +9,7 @@ type Owner = Graph['functions'][number];
 type Hop = { label: string; use: Location; declaration: Location };
 export type Revisit = {
   seed: string;
+  origin: Location;
   items: { proof: Location; owner: string; field: string; path: Hop[] }[];
   gaps: string[];
 };
@@ -45,7 +46,9 @@ export function revisit(graph: Graph, file: Source, at: number, crate?: string):
   const seed = seedAt(owner, file, at, crate);
   if (!seed) return;
   const key = graph.keys[graph.functions.indexOf(owner)];
-  const result: Revisit = { seed: seed.label, items: [], gaps: [] };
+  const length = file.rt ? 'requires'.length : seed.label.split('.')[0].length;
+  const origin = { uri: file.doc.uri, range: file.range(seed.pos, length) };
+  const result: Revisit = { seed: seed.label, origin, items: [], gaps: [] };
   if (seed.ambiguous || !key || graph.keys.indexOf(key) !== graph.keys.lastIndexOf(key))
     return { ...result, gaps: ['Ambiguous or external owner'] };
 
@@ -104,6 +107,7 @@ export function revisit(graph: Graph, file: Source, at: number, crate?: string):
   }
 
   const parents = dependents(0, uses.map(row => new Set(row.keys())));
+  let remaining = 2048;
   for (const id of parents.keys()) {
     if (!id) continue;
     const answer = nodes[id - 1];
@@ -115,6 +119,11 @@ export function revisit(graph: Graph, file: Source, at: number, crate?: string):
       path.push({ label: node.name, declaration: node.loc, use: uses[parent].get(j)! });
       j = parent;
     }
+    if (path.length > remaining) {
+      gaps.add('Path limit reached');
+      break;
+    }
+    remaining -= path.length;
     result.items.push({ proof: answer.loc, owner: key, field: answer.name, path: path.reverse() });
   }
   return { ...result, gaps: [...gaps] };

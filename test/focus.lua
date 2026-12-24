@@ -28,6 +28,7 @@ local function run()
   function client:request(method, params, callback, request_buf)
     if method == 'proofline/info' then callback(nil, {})
     elseif method == 'proofline/goals' then
+      assert(request_buf == nil, 'flush pending source and proof edits')
       callback(nil, { goals = { mockGoal('x'), mockGoal('y') }, timeline = timeline, preferred = 'y',
         status = 'no proof verdict', revision = revision, driver = driver, proofState = 'generated' })
     elseif method == 'proofline/explore' then
@@ -43,6 +44,7 @@ local function run()
         pending = callback
       end
     elseif method == 'proofline/verify' then
+      assert(request_buf == nil, 'flush all inputs before verification')
       assert(params.textDocument.uri == loc.uri and params.revision == 7)
       checked = checked + 1
       pending = callback

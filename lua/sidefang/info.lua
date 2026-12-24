@@ -348,7 +348,7 @@ local function ask(panel, win)
     render(rows, result)
   end
   local request = vim.tbl_extend('force', params, { remaining = panel.remaining, panel = panel.win })
-  if not client:request('proofline/goals', request, finish, source) then
+  if not client:request('proofline/goals', request, finish) then
     finish({ message = 'Could not request Rattle goals' })
   end
 end
@@ -482,6 +482,9 @@ function M.attach(buf)
         require('sidefang.try').run(buf, { suggest = true })
       end, { force = true })
     end
+    api.nvim_buf_create_user_command(buf, 'RattleRevisit', function()
+      require('sidefang.revisit').choose(buf)
+    end, { force = true })
     api.nvim_buf_create_user_command(buf, 'RattleWorkbench', function()
       require('sidefang.workbench').open()
     end, { force = true })

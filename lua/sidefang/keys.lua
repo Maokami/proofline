@@ -27,6 +27,7 @@ local groups = {
     { 'l', 'Invariant', 'Jump to loop invariant' },
     { 'a', 'Impact', 'Direct impact' },
     { 'A', 'Impact!', 'Transitive impact' },
+    { 'R', 'Revisit', 'Trace proofs from a precondition or invariant' },
   },
   { 'Compiler',
     { 'c', 'Check', 'Check types' },
