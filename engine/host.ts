@@ -118,6 +118,21 @@ export function dependents(root: number, edges: Set<number>[]) {
   return parents;
 }
 
+const events = { invalidate: 0, generated: 1, remaining: 2, theorem: 3, preview: 4 } as const;
+const states = ['invalidated', 'generated', 'remaining', 'empty', 'detached', 'crate', 'failed', 'preview'] as const;
+type Scope = { revision: number; owner: number };
+
+// Owner zero is the crate. Positive ordinals identify functions in this graph.
+export function evidence(
+  live: Scope, issued: Scope, event: keyof typeof events, attached: boolean, count: number,
+) {
+  const inputs = [live.revision, live.owner, issued.revision, issued.owner, events[event], Number(attached), count];
+  if (!inputs.every((n) => Number.isSafeInteger(n) && n >= 0)) throw Error('Invalid evidence scope');
+  const [raw] = batch([['@evidence', ...inputs.map(String)]]);
+  if (!/^[0-7]$/.test(raw)) throw Error('Invalid evidence decision');
+  return states[Number(raw)];
+}
+
 export function guide(operation: string, fields: string[]) {
   if (!fields.length) return { focus: -1, hints: [] };
   const [position, ...hints] = batch([['@guide', operation, ...fields]])[0].split('\t');

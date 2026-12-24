@@ -23,6 +23,47 @@ pub fn unique(state: u8) -> bool
     state != 0 && state != 255
 }
 
+// The caller supplies the revision and the owner's ordinal in that graph.
+// Editing or receiving evidence for a different scope clears the result.
+#[total]
+pub fn evidence(live: usize, focus: usize, issued: usize, owner: usize,
+                event: usize, attached: usize, count: usize) -> u8
+    ensures { result ≡ specs.evidence live focus issued owner event attached count }
+    ensures fresh { result ≡ 5 → live ≡ issued }
+    ensures scope { result ≡ 5 → (focus ≡ 0) × (owner ≡ 0) }
+    ensures artifact { result ≡ 5 → (event ≡ 3) × (attached ≡ 1) × (count ≡ 1) }
+{
+    if live != issued || focus != owner {
+        return 0;
+    }
+    if event == 1 || event == 2 {
+        if owner == 0 { return 0; }
+        if count == 0 { return 3; }
+        if event == 1 { 1 } else { 2 }
+    } else if event == 3 {
+        if owner != 0 { return 0; }
+        if count != 1 { return 6; }
+        if attached == 1 { 5 } else { 4 }
+    } else if event == 4 {
+        7
+    } else {
+        0
+    }
+}
+
+fn delivery(text: &str) -> Option<u8> {
+    let mut fields = text.split('\t');
+    let live = fields.next()?.parse::<usize>().ok()?;
+    let focus = fields.next()?.parse::<usize>().ok()?;
+    let issued = fields.next()?.parse::<usize>().ok()?;
+    let owner = fields.next()?.parse::<usize>().ok()?;
+    let event = fields.next()?.parse::<usize>().ok()?;
+    let attached = fields.next()?.parse::<usize>().ok()?;
+    let count = fields.next()?.parse::<usize>().ok()?;
+    if fields.next().is_some() { return None; }
+    Some(evidence(live, focus, issued, owner, event, attached, count))
+}
+
 // One distinct term, with its multiplicity in each snapshot.
 #[total]
 pub fn diff_counts(base: usize, current: usize) -> (usize, usize, usize)
@@ -165,6 +206,14 @@ fn answer(line: &str) {
         println!("0");
         return;
     };
+    if query == "@evidence" {
+        if let Some(state) = delivery(candidates) {
+            println!("{state}");
+        } else {
+            println!("invalid");
+        }
+        return;
+    }
     if query == "@diff" {
         if let Some((left, right)) = candidates.split_once('\t') {
             if let (Ok(base), Ok(current)) = (left.parse::<usize>(), right.parse::<usize>()) {

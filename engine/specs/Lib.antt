@@ -37,6 +37,52 @@ extend edge root seen sound parent child known link =
 pub collision-stays : (a b c : ℕ) → a ≢ 0 → b ≢ 0 → merge a (merge b c) ≡ 255
 collision-stays a b c ha hb = grind
 
+-- A delivery belongs to one graph revision and one owner. Owner 0 denotes
+-- the crate. Function owners are positive ordinals within that revision.
+abbrev pub trial-state : ℕ → ℕ → ℕ → ℕ
+trial-state owner mode count =
+  cond (eqb owner 0) 0 (cond (eqb count 0) 3 mode)
+
+abbrev pub check-state : ℕ → ℕ → ℕ → ℕ
+check-state owner attached artifacts =
+  cond (eqb owner 0)
+    (cond (eqb artifacts 1) (cond (eqb attached 1) 5 4) 6)
+    0
+
+abbrev pub delivered : ℕ → ℕ → ℕ → ℕ → ℕ
+delivered owner event attached count =
+  cond (eqb event 1) (trial-state owner 1 count)
+    (cond (eqb event 2) (trial-state owner 2 count)
+      (cond (eqb event 3) (check-state owner attached count)
+        (cond (eqb event 4) 7 0)))
+
+abbrev pub evidence : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+evidence live focus issued owner event attached count =
+  cond (eqb live issued)
+    (cond (eqb focus owner) (delivered owner event attached count) 0) 0
+
+pub after-edit : (r s f o ev a n : ℕ) → r ≢ s → evidence r f s o ev a n ≡ 0
+after-edit r s f o ev a n changed = grind
+
+pub other-owner : (r s f o ev a n : ℕ) → f ≢ o → evidence r f s o ev a n ≡ 0
+other-owner r s f o ev a n different = grind
+
+pub crate-only : (r s f o ev a n : ℕ) → evidence r f s o ev a n ≡ 5
+  → (r ≡ s) × (f ≡ o) × (o ≡ 0) × (ev ≡ 3) × (a ≡ 1) × (n ≡ 1)
+crate-only r s f o ev a n green = grind
+
+pub attached-check : (r : ℕ) → evidence r 0 r 0 3 1 1 ≡ 5
+attached-check r = grind
+
+pub empty-no-verdict : (r f ev a : ℕ) → evidence r f r f ev a 0 ≢ 5
+empty-no-verdict r f ev a green = grind
+
+pub detached-no-verdict : (r f ev n : ℕ) → evidence r f r f ev 0 n ≢ 5
+detached-no-verdict r f ev n green = grind
+
+pub preview-no-verdict : (r f a n : ℕ) → evidence r f r f 4 a n ≢ 5
+preview-no-verdict r f a n green = grind
+
 -- The two conservation checks and exclusivity in compareTerms determine one split.
 pub diff-unique : (base current common added removed : ℕ)
   → common + removed ≡ base → common + added ≡ current

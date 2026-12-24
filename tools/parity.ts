@@ -66,6 +66,23 @@ for (let i = 0; i < 128; i++) {
     [common, current - common, base - common].join('\t'),
   );
 }
+// Live revision and owner, issued revision and owner, event, attachment, count.
+for (const [event, owner, count, result] of [
+  [0, 0, 0, 0], [1, 1, 4, 1], [2, 1, 2, 2], [2, 1, 0, 3],
+  [3, 0, 0, 6], [3, 0, 1, 5], [3, 0, 2, 6], [3, 1, 1, 0], [4, 0, 1, 7],
+  [1, 0, 1, 0], [2, 0, 0, 0], [9, 0, 1, 0],
+]) {
+  for (const [live, focus, attached, expected] of [
+    [9, owner, 1, result], [10, owner, 1, 0], [9, owner + 1, 1, 0],
+    [9, owner, 0, result === 5 ? 4 : result],
+  ]) {
+    cases.set(['@evidence', live, focus, 9, owner, event, attached, count].join('\t'), String(expected));
+  }
+}
+cases.set('@evidence\t9\t0\t9\t0\t3\t1', 'invalid');
+cases.set('@evidence\t9\t0\t9\t0\t3\t1\t1\t1', 'invalid');
+cases.set('@evidence\tx\t0\t9\t0\t3\t1\t1', 'invalid');
+
 const input = [...cases.keys()].join('\n') + '\n';
 const expected = [...cases.values()].join('\n') + '\n';
 const actual = load(process.argv[2])(input);
