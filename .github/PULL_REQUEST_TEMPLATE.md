@@ -1,6 +1,6 @@
 ## What changed and why
 
-<!-- Describe the user-visible result. Include the related issue if applicable. -->
+<!-- Describe the user-visible result. Link completed work with Closes #N, partial work with Refs #N, and the ADR for a durable design decision. -->
 
 ## How to verify
 

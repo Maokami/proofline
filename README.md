@@ -3,7 +3,7 @@
 [![CI](https://github.com/Maokami/proofline/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Maokami/proofline/actions/workflows/ci.yml)
 [![Proofline engine](https://github.com/Maokami/proofline/actions/workflows/engine.yml/badge.svg?branch=main)](https://github.com/Maokami/proofline/actions/workflows/engine.yml)
 
-**Development preview** · [한국어 실습](docs/neovim.ko.md) · [Install](#install) · [Try it](#try-it) · [Design and proofs](docs/design.md) · [Limits](#limits)
+**Development preview** · [한국어 실습](docs/neovim.ko.md) · [Install](#install) · [Try it](#try-it) · [Design and proofs](docs/design.md) · [Limits](#limits) · [Roadmap](docs/roadmap.md) · [ADRs](docs/adr/README.md)
 
 ![Proofline in Neovim with the Rattle addition, its AnTT answer and a compiler goal](docs/workbench.png)
 

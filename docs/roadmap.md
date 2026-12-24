@@ -1,0 +1,54 @@
+# Proofline roadmap
+
+Start at a Rattle operation. Read its contract and the obligation the compiler generated. Inspect the AnTT answer or begin a missing one, then check the result without losing the implementation.
+
+[Live roadmap and progress](https://github.com/Maokami/proofline/issues/13) · [Milestones](https://github.com/Maokami/proofline/milestones) · [Decisions](adr/README.md) · [Releases](https://github.com/Maokami/proofline/releases)
+
+Versions below are targets. Each linked issue owns its acceptance criteria, dependencies and current state. The [v0.5.0 walkthrough](https://github.com/Maokami/proofline/blob/v0.5.0/docs/neovim.ko.md) is the starting point.
+
+## P0 · [v0.6.0 · Proof Workbench](https://github.com/Maokami/proofline/milestone/1)
+
+At `vec/app/src/main.rt:47`, select the addition and find its answer without reading a long list of facts. Remove that answer in an unsaved buffer and begin another one.
+
+- [Identify the selected goal and its written evidence](https://github.com/Maokami/proofline/issues/14) even when several goals share one line.
+- [Open an absent answer](https://github.com/Maokami/proofline/issues/15) and preview an unsaved draft where the destination is unique.
+- [Expand a dependency branch](https://github.com/Maokami/proofline/issues/16) from the addition through a helper to the invariant.
+- [Distinguish compiler, trial and theorem results](https://github.com/Maokami/proofline/issues/17) as the source changes.
+
+## P1 · [v0.7.0 · Interactive proof editing](https://github.com/Maokami/proofline/milestone/2)
+
+Work on one unfinished field while another is still open. An unrelated failure must not be attributed to the selected term.
+
+- [Navigate holes](https://github.com/Maokami/proofline/issues/18) and read their expected types.
+- [Measure what the pinned checker exposes](https://github.com/Maokami/proofline/issues/19) before [adding candidate feedback](https://github.com/Maokami/proofline/issues/20).
+- [Suggest declarations in the current scope](https://github.com/Maokami/proofline/issues/21) and preview applications.
+- [Measure edit latency and reuse safe inputs](https://github.com/Maokami/proofline/issues/22). Compare complete diagnostics under cold, warm and changed inputs.
+
+## P2 · [v0.8.0 · Structured compiler integration](https://github.com/Maokami/proofline/milestone/3)
+
+Carry a goal from the compiler to the editor with its origin, context and scope intact.
+
+- [Prototype a versioned report](https://github.com/Maokami/proofline/issues/23) and [measure exact operation links](https://github.com/Maokami/proofline/issues/24) on a pinned corpus.
+- [Check freshness and scope transitions in Rattle and AnTT](https://github.com/Maokami/proofline/issues/25).
+- [Preserve full contexts through replay and comparison](https://github.com/Maokami/proofline/issues/26), including duplicate and withdrawn facts.
+
+## P3 · [v0.9.0 · Semantic proof explorer](https://github.com/Maokami/proofline/milestone/4)
+
+Trace a change to a contract through the proofs that may depend on it.
+
+- [Investigate what the AnTT environment can export](https://github.com/Maokami/proofline/issues/27).
+- [Explain each dependency with its evidence](https://github.com/Maokami/proofline/issues/28) and [show why a proof needs another look](https://github.com/Maokami/proofline/issues/29).
+
+## P4 · [Compiler coverage and self-verification](https://github.com/Maokami/proofline/milestone/5)
+
+Extend coverage as upstream interfaces mature. No release date is assigned.
+
+- [Resolve traits, macro expansions and external crates](https://github.com/Maokami/proofline/issues/30) with matching build inputs.
+- [Search elaborated types and inspect tactic effects](https://github.com/Maokami/proofline/issues/31) where checker evidence is available.
+- [Develop Proofline with its own workbench](https://github.com/Maokami/proofline/issues/32) and grow its checked Rattle core.
+
+## Making changes to the plan
+
+Use the pinned issue to find work and the milestone to see what is left. Link a PR to the smallest issue it completes, record the example and checks at the reviewed commit, and close it on merge. Link partial work with `Refs`. If a constraint changes, record the evidence on the issue, adjust its milestone and prerequisites, and update this page when the intended workflow changes. Use an [ADR](adr/README.md) for durable architecture decisions.
+
+For a preview, verify the merged revision and its artifacts, publish the release and close the milestone after accounting for outstanding work. Keep the roadmap index open.

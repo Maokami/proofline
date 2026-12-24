@@ -2,6 +2,12 @@
 
 For a bug, include a small example and mark the cursor position. For a feature, describe the editing task and the result you want. Report potential vulnerabilities [privately](SECURITY.md).
 
+## Find work and record decisions
+
+The [roadmap](docs/roadmap.md) maps editing tasks to [milestones](https://github.com/Maokami/proofline/milestones). Check the linked issue for acceptance criteria and dependencies before starting. Use `Closes #N` in a PR that satisfies the issue, or `Refs #N` for partial work. Include the exact scenario and evidence so the next contributor can reproduce it.
+
+For changes to compiler protocols, evidence scope, caching or other durable boundaries, follow the [ADR process](docs/adr/README.md). Keep routine changes in the PR.
+
 ## Run the checks
 
 Use Node.js 20 or newer. From the repository root, run
