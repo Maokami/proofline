@@ -18,12 +18,14 @@ colors()
 local group = api.nvim_create_augroup('ProoflineProgress', { clear = true })
 api.nvim_create_autocmd('ColorScheme', { group = group, callback = colors })
 
-local function clear(ns, buf)
+local function clear(ns, buf, finished)
   if ns == trial then
     locations[buf] = nil
     if api.nvim_buf_is_loaded(buf) then api.nvim_buf_clear_namespace(buf, operation, 0, -1) end
   end
+  local old = active[ns][buf]
   active[ns][buf] = nil
+  if not finished and old and old.cancel then old.cancel() end
   if api.nvim_buf_is_loaded(buf) then api.nvim_buf_clear_namespace(buf, ns, 0, -1) end
 end
 
@@ -40,10 +42,10 @@ local function mark(ns, buf, first, last, kind)
   end
 end
 
-local function begin(ns, buf)
+local function begin(ns, buf, cancel)
   clear(ns, buf)
   local tick = api.nvim_buf_get_changedtick(buf)
-  local token = {}
+  local token = { cancel = cancel }
   active[ns][buf] = token
   return function()
     return active[ns][buf] == token and api.nvim_buf_is_loaded(buf)
@@ -133,22 +135,22 @@ function M.jump(buf, direction)
   vim.notify('Proofline · no further goal lines in this function')
 end
 
-function M.verify(buf, client, report)
-  local current = begin(theorem, buf)
+function M.verify(buf, client, report, revision)
+  local current = begin(theorem, buf, report and function() report('Check superseded · verify again') end)
   mark(theorem, buf, 1, api.nvim_buf_line_count(buf), 'Pending')
   local function finish(err, result)
     if not current() then return end
-    clear(theorem, buf)
-    if result and result.verified and not result.detached then
+    clear(theorem, buf, true)
+    if result and result.verified and not result.detached and not result.stale then
       mark(theorem, buf, 1, api.nvim_buf_line_count(buf), 'Theorem')
     end
     local status = err and err.message or result and result.status or 'No theorem result'
-    if report then report(status) end
+    if report then report(status, result and result.stale) end
     if not report and api.nvim_get_current_buf() == buf then
       vim.lsp.util.open_floating_preview(vim.split(status, '\n'), 'rattle', { border = 'rounded' })
     end
   end
-  if not client:request('proofline/verify', { textDocument = { uri = vim.uri_from_bufnr(buf) } }, finish, buf) then
+  if not client:request('proofline/verify', { textDocument = { uri = vim.uri_from_bufnr(buf) }, revision = revision }, finish, buf) then
     finish({ message = 'Could not request Rattle verification' })
   end
 end

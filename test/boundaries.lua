@@ -20,7 +20,27 @@ local function check()
   end
   assert(request('proofline/inspect'):find('Compiler check passed', 1, true))
   assert(request('textDocument/hover'):find('before::helper', 1, true))
+  local function query(method, revision)
+    local reply = client:request_sync('proofline/' .. method, {
+      textDocument = { uri = vim.uri_from_bufnr(buf) }, position = { line = 2, character = 0 },
+      action = 'children', name = 'unknown', revision = revision,
+    }, 30000, buf)
+    assert(reply and reply.result, vim.inspect(reply))
+    return reply.result
+  end
+  local function expectStale(revision)
+    assert(query('explore', revision).status:find('Sources changed'))
+    local changed = query('verify', revision)
+    assert(changed.stale and not changed.verified, vim.inspect(changed))
+  end
+  local revision = assert(query('goals').revision)
   build('after')
+  expectStale(revision)
+  revision = assert(query('goals').revision)
+  vim.fn.mkdir(root .. '/proofs')
+  vim.fn.writefile({ '-- edited externally' }, root .. '/proofs/Proof.antt')
+  expectStale(revision)
+  vim.fn.delete(root .. '/proofs/Proof.antt')
   assert(not request('textDocument/hover'):find('before::helper', 1, true))
   assert(request('proofline/inspect'):find('Compiler check passed', 1, true))
   assert(request('textDocument/hover'):find('after::helper', 1, true))

@@ -9,6 +9,7 @@ import type {
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { URI } from 'vscode-uri';
 import { createConnection, TextDocuments, TextDocumentSyncKind } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
@@ -190,13 +191,26 @@ function word(file: Source, position: Position) {
 
 let revision = 0;
 let cached: navigation.Graph | undefined;
+let checkedProject: ReturnType<typeof project> | undefined;
 function graph(file: Source, strict = false) {
   const all = [...files(file, strict)].sort((a, b) => a.doc.uri.localeCompare(b.doc.uri));
+  // A saved BUILD or dependency can change the meaning of a path through the
+  // proof tree without changing any of the open crate's source files.
+  let target = checkedProject;
+  if (strict && root && !companion) {
+    try {
+      target = project(root, snapshot(root, all));
+    } catch {
+      target = undefined; // The requested checker reports unsupported projects.
+    }
+  }
   if (
     !cached ||
+    !isDeepStrictEqual(checkedProject, target) ||
     cached.files.length !== all.length ||
     !all.every((f, i) => cached!.files[i] === f)
   ) {
+    checkedProject = target;
     cached = navigation.index(all);
     revision++;
   }
@@ -322,16 +336,18 @@ connection.onRequest('proofline/scope', (p: TextDocumentPositionParams) => {
   };
 });
 
-connection.onRequest('proofline/verify', async (p: { textDocument: TextDocumentIdentifier }) => {
+connection.onRequest('proofline/verify', async (p: { textDocument: TextDocumentIdentifier; revision?: number }) => {
   const file = active(p);
   if (!root || companion || !file.rt) return { verified: false, status: 'Open a Rattle crate' };
   const name = path.relative(root, URI.parse(file.doc.uri).fsPath);
   if (!/^src\/(main|lib)\.rt$/.test(name))
     return { verified: false, status: 'Run :RattleVerify from src/main.rt or src/lib.rt' };
   const before = graph(file, true);
+  if (p.revision !== undefined && p.revision !== revision)
+    return { verified: false, stale: true, status: 'Sources changed, refresh goals' };
   const result = await trials.verify(root, before.files, name);
   if (opened.get(file.doc.uri) !== file || graph(file, true) !== before)
-    return { verified: false, status: 'Sources changed, retry' };
+    return { verified: false, stale: true, status: 'Sources changed, retry' };
   return result;
 });
 
@@ -418,8 +434,7 @@ connection.onRequest(
       case 'summary':
       case 'children':
       case 'tree': {
-        const target = project(root, snapshot(root, current.files));
-        const crate = target.detached ? undefined : target.crate;
+        const crate = checkedProject?.detached ? undefined : checkedProject?.crate;
         if (p.action === 'summary') return { summary: proofSummary(current, owner, p.name, crate) };
         if (p.action === 'children') return proofChildren(current, owner, p.name, crate, p.path);
         return { items: proofTree(current, owner, p.name, crate) };

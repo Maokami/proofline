@@ -46,7 +46,7 @@ The prefix follows `<LocalLeader>` (default `\`). Existing mappings take precede
 
 The panel numbers goals in the compiler's order on one line, even when the focused answer comes first. The preview separates explicit fields from possible helpers. Press Enter to visit a link, Space to expand a branch, and `v` to request a fresh theorem for the open crate entry point. A pinned panel marks edits as stale. Refresh before following old links.
 
-Inside the panel, use `[g` and `]g` to select goals. Press `d` to compare the expanded goal with the next one, then cycle through other goals or press `d` again to clear. Enter expands a term, opens a group or follows a link. Press `?` for help. The source gutter uses your theme's diagnostic colors. A warning bar marks a pending function or crate. Info marks generated obligations and Error marks remaining ones. Only `:RattleVerify` can produce an Ok bar, which records a successful crate theorem for the current snapshot. It makes no claim about individual lines. Higher priority signs can obscure the bars.
+Inside the panel, use `[g` and `]g` to select goals. Press `d` to compare the expanded goal with the next one, then cycle through other goals or press `d` again to clear. Enter expands a term, opens a group or follows a link. Press `?` for help. The source gutter uses your theme's diagnostic colors. A warning bar marks a pending function or crate. Info marks generated obligations and Error marks remaining ones. An Ok bar records a successful crate theorem for the current attached snapshot, requested with `:RattleVerify` or the panel's `v`. It makes no claim about individual lines. Higher priority signs can obscure the bars.
 
 ## Follow a proof
 

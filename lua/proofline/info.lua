@@ -5,7 +5,8 @@ local M = {}
 local ns = api.nvim_create_namespace('ProoflineInfo')
 
 function M.panel()
-  return panels[api.nvim_get_current_tabpage()]
+  local panel = panels[api.nvim_get_current_tabpage()]
+  if panel and focus.owned(panel) then return panel end
 end
 
 local function difference(panel, base, selected)
@@ -21,7 +22,7 @@ local function difference(panel, base, selected)
   local sent = origin.client:request('proofline/compare', { base = terms(base), selected = terms(selected) },
     function(err, difference)
       entry.error, entry.diff = err and err.message, difference
-      if api.nvim_win_is_valid(panel.win) and panel.result == result and panel.base == base
+      if focus.owned(panel) and panel.result == result and panel.base == base
         and panel.goals[panel.selected] == selected then panel.redraw() end
     end, origin.buf)
   if not sent then entry.error = 'Could not compare goals' end
@@ -29,6 +30,7 @@ local function difference(panel, base, selected)
 end
 
 local function draw(panel, rows, diagnostics, native, result)
+  if panel and not focus.owned(panel) then return end
   local lines, links, marks, actions, headings = {}, {}, {}, {}, {}
   local function add(text, item, hl, stop)
     lines[#lines + 1] = text
@@ -274,7 +276,7 @@ local function ask(panel, win)
     serial = panel.serial
   end
   local function render(rows, result)
-    if panel and (not api.nvim_win_is_valid(panel.win) or panel.serial ~= serial or panel.pinned) then return end
+    if panel and (not focus.owned(panel) or panel.serial ~= serial or panel.pinned) then return end
     if not api.nvim_win_is_valid(win) or api.nvim_win_get_buf(win) ~= source
       or api.nvim_buf_get_changedtick(source) ~= tick or not vim.deep_equal(api.nvim_win_get_cursor(win), cursor) then return end
     if api.nvim_get_current_win() ~= win and (not panel or api.nvim_get_current_win() ~= panel.win) then return end
@@ -323,7 +325,7 @@ end
 
 local function open(remaining)
   local tab = api.nvim_get_current_tabpage()
-  local old = panels[tab]
+  local old = M.panel()
   if old then
     if remaining == nil then return api.nvim_win_close(old.win, true) end
     if old.remaining ~= remaining then clear_progress(old) end
@@ -351,12 +353,15 @@ local function open(remaining)
   vim.wo[win].number = false
   vim.wo[win].relativenumber = false
   vim.wo[win].winbar = ' Proofline · live   ? help'
-  api.nvim_create_autocmd('WinClosed', { pattern = tostring(win), once = true, callback = function()
-    clear_progress(panel)
+  local function forget()
+    if panels[tab] ~= panel then return end
     panels[tab] = nil
-  end })
+    clear_progress(panel)
+  end
+  api.nvim_create_autocmd('WinClosed', { pattern = tostring(win), once = true, callback = forget })
+  api.nvim_create_autocmd('BufWipeout', { buffer = buf, once = true, callback = forget })
   local map = require('proofline.keys').panel(buf)
-  map('q', function() api.nvim_win_close(win, true) end)
+  map('q', function() if focus.owned(panel) then api.nvim_win_close(win, true) end end)
   map('p', function() pin(panel) end)
   map('<Tab>', function()
     if api.nvim_win_is_valid(panel.source) then api.nvim_set_current_win(panel.source) end
@@ -431,24 +436,23 @@ function M.attach(buf)
     api.nvim_buf_create_user_command(buf, 'RattleGoals', function(opts) open(opts.bang) end, { force = true, bang = true })
   end
   api.nvim_buf_create_user_command(buf, 'RattleFocus', function()
-    local tab = api.nvim_get_current_tabpage()
-    if not panels[tab] then open() end
-    api.nvim_set_current_win(panels[tab].win)
+    if not M.panel() then open() end
+    api.nvim_set_current_win(M.panel().win)
   end, { force = true })
   local cmds = { RattleInfo = function() open() end, RattlePeek = function() ask(nil) end,
-    RattlePin = function() pin(panels[api.nvim_get_current_tabpage()]) end }
+    RattlePin = function() pin(M.panel()) end }
   for cmd, fn in pairs(cmds) do api.nvim_buf_create_user_command(buf, cmd, fn, { force = true }) end
 end
 
 api.nvim_create_autocmd({ 'CursorMoved', 'BufEnter', 'LspAttach', 'DiagnosticChanged', 'TextChanged', 'InsertLeave' }, {
   group = api.nvim_create_augroup('ProoflineInfo', { clear = true }),
   callback = function(event)
-    local panel = panels[api.nvim_get_current_tabpage()]
+    local panel = M.panel()
     if not panel or panel.pinned or event.buf == panel.buf or event.buf ~= api.nvim_get_current_buf() then return end
     panel.serial = panel.serial + 1
     local serial, source = panel.serial, api.nvim_get_current_win()
     vim.defer_fn(function()
-      if panel.serial ~= serial or panel.pinned or panels[api.nvim_get_current_tabpage()] ~= panel then return end
+      if panel.serial ~= serial or panel.pinned or M.panel() ~= panel then return end
       if not api.nvim_win_is_valid(source) or api.nvim_win_get_buf(source) ~= event.buf then return end
       ask(panel, source)
     end, 120)
@@ -457,7 +461,7 @@ api.nvim_create_autocmd({ 'CursorMoved', 'BufEnter', 'LspAttach', 'DiagnosticCha
 api.nvim_create_autocmd({ 'WinResized', 'VimResized' }, {
   group = 'ProoflineInfo', callback = function()
     local panel = M.panel()
-    if panel and panel.redraw and api.nvim_win_is_valid(panel.win) then panel.redraw() end
+    if panel and panel.redraw then panel.redraw() end
   end,
 })
 
@@ -472,7 +476,7 @@ api.nvim_create_autocmd({ 'TextChanged', 'TextChangedI', 'TextChangedP', 'BufFil
       local origin = result and result.origin
       if origin and not panel.stale and (build or buf == origin.buf
           or origin.client.attached_buffers and origin.client.attached_buffers[buf])
-        and api.nvim_win_is_valid(panel.win) then
+        and focus.owned(panel) then
         panel.stale = true
         panel.redraw()
       end

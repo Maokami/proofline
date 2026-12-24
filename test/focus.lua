@@ -36,7 +36,7 @@ local function run()
         pending = callback
       end
     elseif method == 'proofline/verify' then
-      assert(params.textDocument.uri == loc.uri)
+      assert(params.textDocument.uri == loc.uri and params.revision == 7)
       checked = checked + 1
       pending = callback
     else error(method) end
@@ -87,17 +87,44 @@ local function run()
   press('p')
   press('v')
   assert(checked == 2)
+  local other = api.nvim_create_buf(false, true)
+  vim.bo[other].filetype = 'antt'
+  api.nvim_exec_autocmds('TextChanged', { buffer = other })
+  assert(not p.stale and has('Check superseded') and not has('Checking crate theorem'), panel())
+  pending(nil, { status = 'old result', verified = true })
+  assert(not has('old result'))
+  press('v')
+  press('v')
+  assert(has('Checking crate theorem'))
+  pending(nil, { status = 'Sources changed', stale = true, verified = false })
+  assert(p.stale and has('Stale view') and not has('Checking crate theorem'))
+  press('p')
+  api.nvim_set_current_win(p.win)
+  press('p')
+  press('v')
+  assert(checked == 5)
   api.nvim_buf_set_lines(buf, 0, 1, false, { 'changed' })
   api.nvim_exec_autocmds('TextChanged', { buffer = buf })
   pending(nil, { status = 'obsolete result', verified = true })
   assert(p.pinned and has('Stale view') and not has('obsolete result'), panel())
   press('v')
-  assert(checked == 2)
+  assert(checked == 5)
   api.nvim_set_current_win(source)
   vim.cmd.RattlePin()
   connected = false
   stale(nil, { summary = summary })
   assert(not has('ctx.requires'))
+  connected = true
+  vim.cmd.RattleGoals()
+  local old = stale
+  api.nvim_win_set_buf(p.win, other)
+  assert(not info.panel() and not focus.owned(p))
+  old(nil, { summary = summary })
+  api.nvim_exec_autocmds('WinResized', {})
+  vim.cmd.RattleInfo()
+  assert(info.panel() and info.panel() ~= p and api.nvim_win_get_buf(p.win) == other)
+  api.nvim_win_close(p.win, true)
+  assert(info.panel())
   print('Focus ordering, resizing, missing driver, stale branches and scoped verification passed')
 end
 local ok, why = xpcall(run, debug.traceback)

@@ -36,8 +36,13 @@ function M.ordinal(result, goal)
   return index and ('  ·  %d / %d'):format(index, total) or ''
 end
 
+function M.owned(panel)
+  return api.nvim_win_is_valid(panel.win) and api.nvim_buf_is_valid(panel.buf)
+    and api.nvim_win_get_buf(panel.win) == panel.buf
+end
+
 function M.current(panel, result)
-  if not api.nvim_win_is_valid(panel.win) or panel.stale or panel.result ~= result then return false end
+  if not M.owned(panel) or panel.stale or panel.result ~= result then return false end
   local origin = result and result.origin
   if not origin or not api.nvim_win_is_valid(panel.source)
     or api.nvim_win_get_buf(panel.source) ~= origin.buf
@@ -161,7 +166,7 @@ end
 
 function M.verify(panel)
   local result = panel.result
-  if not M.current(panel, result) then return vim.notify('Proofline · refresh goals first') end
+  if not M.current(panel, result) or not result.revision then return vim.notify('Proofline · refresh goals first') end
   local client = result.origin.client
   local root = client.config.root_dir
   local entry
@@ -175,13 +180,16 @@ function M.verify(panel)
     end
   end
   if not entry then return vim.notify('Proofline · open src/main.rt or src/lib.rt first') end
+  local attempt = {}
+  result.attempt = attempt
   result.verification = 'Checking crate theorem…'
   panel.redraw()
-  require('proofline.progress').verify(entry, client, function(status)
-    if not M.current(panel, result) then return end
+  require('proofline.progress').verify(entry, client, function(status, stale)
+    if result.attempt ~= attempt or not M.current(panel, result) then return end
+    if stale then panel.stale = true end
     result.verification = status:match('^[^\r\n]+') or 'No theorem result'
     panel.redraw()
-  end)
+  end, result.revision)
 end
 
 return M
