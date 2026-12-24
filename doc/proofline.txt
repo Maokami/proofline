@@ -90,6 +90,11 @@ the Infoview. Select a field when several match. Move in either buffer to
 follow that pair. Pin with \p to pause. Press \w again to close owned splits.
 An underline marks the typed step and its label reports trial counts.
 
+If a typed operation lacks an answer, \w shows generated goals. A unique
+supported record can offer a draft such as "overflow_add-total = ?goal;".
+Keep unchanged is the default. Selecting the draft inserts an unsaved field
+at the end of the record. Move to the hole and press \G for its expected type.
+
 In an AnTT answer, \g loads facts for completion of known. and nested fields.
 Use |i_CTRL-X_CTRL-O| for completion. Hover a field to inspect its type.
 Run \G to get diagnostics for proof holes such as ?goal.
