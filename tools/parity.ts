@@ -67,6 +67,32 @@ for (const owner of ['x', 'impl-Node-sum', 'expr-impl-BinOp-eval', 'loop-index',
     }
   }
 }
+const bundle = ['tool', 'plan', 'inputs', 'tool', 'plan', 'inputs'];
+cases.set('@bundle', 'fresh');
+cases.set('@bundle\t', 'fresh');
+for (const mode of ['verify', 'candidate', 'trace', 'traces', '', 'Generated', 'remaining ']) {
+  cases.set(['@bundle', mode, ...bundle].join('\t'), 'fresh');
+}
+for (const mode of ['generated', 'remaining']) {
+  const key = ['@bundle', mode, ...bundle].join('\t');
+  cases.set(key, 'reuse');
+  cases.set(key + '\t', 'fresh');
+  cases.set(key + '\textra', 'fresh');
+  cases.set(key.slice(0, key.lastIndexOf('\t')), 'fresh');
+  for (let i = 0; i < bundle.length; i++) {
+    for (const value of ['', 'different']) {
+      const fields = bundle.slice();
+      fields[i] = value;
+      cases.set(['@bundle', mode, ...fields].join('\t'), 'fresh');
+    }
+    if (i < 3) {
+      const fields = bundle.slice();
+      fields[i] = fields[i + 3] = '';
+      cases.set(['@bundle', mode, ...fields].join('\t'), 'fresh');
+    }
+  }
+}
+
 // Every directed graph on three vertices, including self-loops. Two hops
 // suffice for every shortest path, so the oracle can enumerate by depth.
 const vertices = [0, 1, 2];

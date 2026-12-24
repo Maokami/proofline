@@ -1,7 +1,8 @@
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌
 from native.Bool use eqb, ltb
 from native.List use get_elem?, get_or, length, set
 from std.Option use some
+from text.TextBytes use bytes
 from std.Bool use cond
 from std.Path use ◌≡◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
@@ -141,6 +142,16 @@ diff-unique base current common added removed before after exclusive =
 
 abbrev pub Text : Type 0
 Text = List ℕ
+
+-- The host supplies opaque identity tokens. Only their bytes are compared here.
+abbrev pub SameToken : Text → Text → Type 0
+SameToken old new = (0 < length old) × (old ≡ new)
+
+abbrev pub Reusable : Text → Text → Text → Text → Text → Text → Text → Type 0
+Reusable mode tool plan inputs newTool newPlan newInputs =
+    ((mode ≡ bytes "generated") ⊎ (mode ≡ bytes "remaining"))
+    × SameToken tool newTool × SameToken plan newPlan × SameToken inputs newInputs
+
 abbrev pub Terms : Type 0
 Terms = List Text
 abbrev pub Equal : Type 0

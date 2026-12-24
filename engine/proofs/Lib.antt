@@ -10,4 +10,4 @@ pub checked_context : (a b : Text) (xs ys : Terms)
 checked_context = valid-context text_eq text_eq-eq
 
 pub ruleset default_tactic =
-    (auto, checked_context, get_elem?-eq-get_or, queue-root, queue-unchanged, queue-extended)
+    (auto, text_eq-eq, checked_context, get_elem?-eq-get_or, queue-root, queue-unchanged, queue-extended)
