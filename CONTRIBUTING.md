@@ -1,10 +1,10 @@
-# Contributing to Proofline
+# Contributing to Sidefang
 
 For a bug, include a small example and mark the cursor position. For a feature, describe the editing task and the result you want. Report potential vulnerabilities [privately](SECURITY.md).
 
 ## Find work and record decisions
 
-The [roadmap](docs/roadmap.md) maps editing tasks to [milestones](https://github.com/Maokami/proofline/milestones). Check the linked issue for acceptance criteria and dependencies before starting. Use `Closes #N` in a PR that satisfies the issue, or `Refs #N` for partial work. Include the exact scenario and evidence so the next contributor can reproduce it.
+The [roadmap](docs/roadmap.md) maps editing tasks to [milestones](https://github.com/Maokami/sidefang/milestones). Check the linked issue for acceptance criteria and dependencies before starting. Use `Closes #N` in a PR that satisfies the issue, or `Refs #N` for partial work. Include the exact scenario and evidence so the next contributor can reproduce it.
 
 For changes to compiler protocols, evidence scope, caching or other durable boundaries, follow the [ADR process](docs/adr/README.md). Keep routine changes in the PR.
 
@@ -23,7 +23,7 @@ This builds the TypeScript host, runs the unit tests and checks parity against t
 nvim --headless -i NONE -u nvim.lua -c 'luafile test/nvim.lua'
 ```
 
-See [additional tests](README.md#tests) for lazy.nvim, AnTT and upstream Rattle fixtures.
+See [additional tests](docs/guide.md#tests) for lazy.nvim, AnTT and upstream Rattle fixtures.
 
 ## Submit a change
 

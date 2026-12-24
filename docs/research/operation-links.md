@@ -1,4 +1,4 @@
-# How precisely can Proofline locate an obligation?
+# How precisely can Sidefang locate an obligation?
 
 The conservative join keeps **11 exact spans, eight line-only links, zero missing and zero wrong** on **operation-links-v1**. All 11 exact expressions support both cursor selection and a reverse jump. The same pinned reader and driver produced the following baseline before the change.
 
@@ -6,7 +6,7 @@ The conservative join keeps **11 exact spans, eight line-only links, zero missin
 
 On **operation-links-v1**, the line reader found all 19 source lines. Joining its results to typed driver steps located **11 exact expressions**. One join returned a wider range than the written operation. All six exact results from the local probe were on repeated or multiline operations. The upstream examples alone yielded five exact spans in 13 cases.
 
-This is a measurement of the resolver at Proofline `0f6c0c5` using Rattle [`3237c1496`](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56). The theorem reader emits a name and a line. The separate typed driver supplies byte spans for named compute, call and loop steps. Proofline joins those sources and chooses cursor anchors. **No compiler-issued goal ID or goal column is assumed.**
+This is a measurement of the resolver at Sidefang `0f6c0c5` using Rattle [`3237c1496`](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56). The theorem reader emits a name and a line. The separate typed driver supplies byte spans for named compute, call and loop steps. Sidefang joins those sources and chooses cursor anchors. **No compiler-issued goal ID or goal column is assumed.**
 
 ## Corpus and scoring
 
@@ -54,7 +54,7 @@ A repeated goal name anywhere in the same owner trial, an unlocated goal or a li
 
 ## Repeat the measurement
 
-Use a clean upstream checkout at the revision above and the [matching driver](../design.md#compiler-session) and [goal toolchain](../../README.md#compiler-goals). From the Proofline root, set `RATTLE_ROOT`, `PROOFLINE_DRIVER` and `PROOFLINE_TOOLCHAIN`. The Docker wrapper also needs `PROOFLINE_LINUX_BINARY`.
+Use a clean upstream checkout at the revision above and the [matching driver](../design.md#compiler-session) and [goal toolchain](../guide.md#compiler-goals). From the Sidefang root, set `RATTLE_ROOT`, `PROOFLINE_DRIVER` and `PROOFLINE_TOOLCHAIN`. The Docker wrapper also needs `PROOFLINE_LINUX_BINARY`.
 
 ```sh
 npm ci --ignore-scripts --include=dev

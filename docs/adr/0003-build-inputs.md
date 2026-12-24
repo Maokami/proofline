@@ -4,17 +4,17 @@
 
 **Date** 2026-12-24
 
-**Tracking** [Restore compiler downloads and the Wasm build](https://github.com/Maokami/proofline/issues/35)
+**Tracking** [Restore compiler downloads and the Wasm build](https://github.com/Maokami/sidefang/issues/35)
 
 ## Context
 
-The [first engine run for the focused workbench](https://github.com/Maokami/proofline/actions/runs/51506862130) received HTTP 404 at the original rattleup URL. The backend repository also became inaccessible at its original location. Rebuilding the driver, proving the Rattle tools and installing goals all depend on those inputs. A newer compiler can change diagnostics, proof artifacts and the MIR accepted by the Wasm backend.
+The [first engine run for the focused workbench](https://github.com/Maokami/sidefang/actions/runs/51506862130) received HTTP 404 at the original rattleup URL. The backend repository also became inaccessible at its original location. Rebuilding the driver, proving the Rattle tools and installing goals all depend on those inputs. A newer compiler can change diagnostics, proof artifacts and the MIR accepted by the Wasm backend.
 
 ## Decision
 
-Keep [Rattle 3237c1496](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) and [rattle-wasm eddf482](https://github.com/kvnloo/rattle-wasm/tree/eddf482896cb6552ec5566c951a60f856d181f8c). Fetch the backend from a public fork and require both checkouts to match their full pinned IDs. Preserve the Linux x86-64 community distribution as a [separate build dependency](https://github.com/Maokami/proofline/releases/tag/toolchain-3237c1496-r1).
+Keep [Rattle 3237c1496](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) and [rattle-wasm eddf482](https://github.com/kvnloo/rattle-wasm/tree/eddf482896cb6552ec5566c951a60f856d181f8c). Fetch the backend from a public fork and require both checkouts to match their full pinned IDs. Preserve the Linux x86-64 community distribution as a [separate build dependency](https://github.com/Maokami/sidefang/releases/tag/toolchain-3237c1496-r1).
 
-The [previous installer](https://github.com/Maokami/proofline/blob/v0.5.0/tools/fetch-toolchain.sh) pinned the original archive, compiler and file manifest. The archive itself was unavailable. We checked an installed copy against that same manifest, packaged just the manifest, its 8,577 regular files and 51 internal relative library links, and normalized tar metadata. This includes the original license, notices, BUILD-INFO and checked library artifacts. The locally built goal reader is excluded. Recompression changed the archive digest.
+The [previous installer](https://github.com/Maokami/sidefang/blob/v0.5.0/tools/fetch-toolchain.sh) pinned the original archive, compiler and file manifest. The archive itself was unavailable. We checked an installed copy against that same manifest, packaged just the manifest, its 8,577 regular files and 51 internal relative library links, and normalized tar metadata. This includes the original license, notices, BUILD-INFO and checked library artifacts. The locally built goal reader is excluded. Recompression changed the archive digest.
 
 The [installer](../../tools/fetch-toolchain.sh) now checks the compressed archive before extraction. It verifies the original manifest digest, every listed file and the original compiler digest before installing a new tree and on reuse of an existing tree. The pins belong in reviewed source, independent of the checksum file hosted with the asset.
 

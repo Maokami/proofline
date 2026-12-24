@@ -1,6 +1,6 @@
 # Which facts survived elaboration?
 
-At [Rattle `3237c1496`](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56), a successful filtered theorem trial can leave a checked AnTT module in its private output cache. [Issue 27](https://github.com/Maokami/proofline/issues/27) asks what that module can tell the editor about the two additions in [`Node::sum`](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/programs/vec/app/src/main.rt#L46-L48).
+At [Rattle `3237c1496`](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56), a successful filtered theorem trial can leave a checked AnTT module in its private output cache. [Issue 27](https://github.com/Maokami/sidefang/issues/27) asks what that module can tell the editor about the two additions in [`Node::sum`](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/programs/vec/app/src/main.rt#L46-L48).
 
 **A written tactic input can disappear from the printed field term.** In a temporary copy of [`Nodes.antt`](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/programs/vec/app/proofs/Nodes.antt#L44-L87), add `with_this_child known.at-sum-requires` as the first argument of `omega only` on line 71. This supplies another fact to the index addition, one line below the addition to `total`.
 
@@ -8,7 +8,7 @@ The trial succeeds. Compared with the original, the module's `source` digest cha
 
 ## Reproduce
 
-Use a Git checkout at the pin, a [matching installed toolchain](../../README.md#compiler-goals) with the v2 goal reader, Python 3.10+, Node, a local Linux amd64 `debian:bookworm-slim` image and [AnTT from the same checkout](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt/README.md#getting-started). Run from the Proofline root.
+Use a Git checkout at the pin, a [matching installed toolchain](../guide.md#compiler-goals) with the v2 goal reader, Python 3.10+, Node, a local Linux amd64 `debian:bookworm-slim` image and [AnTT from the same checkout](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt/README.md#getting-started). Run from the Sidefang root.
 
 ```sh
 export RATTLE_ROOT=/absolute/path/to/rattle
@@ -52,4 +52,4 @@ The helper body contains one explicit reference each to `Trees.sum_from-next` an
 
 The [specification](../../research/fields/reader/specs/Lib.antt) covers the byte transition and the origins of structural parentheses. The probe builds with `rattle-run --proved`. It tests the complete reader with quotation, escape, Unicode, duplicate field and malformed input cases. There is no proof of parser correctness, elaboration or semantic dependency. The projection assumes the printer's single-line `lam this_target` shape, at most 256 fields and 256 KiB per input term, simple labels and unescaped definition names. Use it only with the pinned fixture and printer. It does not validate arbitrary listings.
 
-[ADR 0007](../adr/0007-field-evidence.md) records how a future [proof trace](https://github.com/Maokami/proofline/issues/28) should expose these limits. The current Infoview still follows written references. No checked field, green bar or verified dependency is added by this experiment.
+[ADR 0007](../adr/0007-field-evidence.md) records how a future [proof trace](https://github.com/Maokami/sidefang/issues/28) should expose these limits. The current Infoview still follows written references. No checked field, green bar or verified dependency is added by this experiment.

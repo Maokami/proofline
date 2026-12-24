@@ -1,4 +1,4 @@
-# Proofline design
+# Sidefang design
 
 ## Decision
 
@@ -29,33 +29,33 @@ On x86-64 Linux with Node, git, curl, zstd and standard build tools, use an empt
 npm ci --ignore-scripts --include=dev && npm run build
 work=$(mktemp -d)
 bash tools/build-engine.sh "$work"
-cmp "$work/proofline.wasm" engine/proofline.wasm
+cmp "$work/sidefang.wasm" engine/sidefang.wasm
 ```
 
 The [build script](../tools/build-engine.sh) pins the [Rattle revision](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56), checks hashes of the [preserved rattleup distribution](adr/0003-build-inputs.md), original manifest and compiler, and builds the [rattle-wasm backend](https://github.com/kvnloo/rattle-wasm/tree/eddf482896cb6552ec5566c951a60f856d181f8c). It trusts the supplied toolchain and library artifacts. The WebAssembly path is a separate compilation. CI compares native and Wasm answers with expected results and compares the rebuilt module byte for byte with the shipped file. These checks provide regression evidence only. No end-to-end correctness theorem is claimed.
 
 ## Compiler session
 
-Use the driver from the [matching preview](https://github.com/Maokami/proofline/releases/tag/v0.8.0-beta.1). The following commands use GitHub CLI from the Proofline checkout. Stop if the checksum fails.
+Use the driver from the [matching preview](https://github.com/Maokami/sidefang/releases/tag/v0.8.0-beta.2). The following commands use GitHub CLI from the Sidefang checkout. Stop if the checksum fails.
 
 ```sh
 (
   set -e
-  dest="$HOME/.local/share/rattle-lsp/drivers/v0.8.0-beta.1"
+  dest="$HOME/.local/share/rattle-lsp/drivers/v0.8.0-beta.2"
   mkdir -p "$dest"
   cd "$dest"
-  gh release download v0.8.0-beta.1 --repo Maokami/proofline \
-    --pattern proofline-driver-v0.8.0-beta.1-linux-amd64.tar.gz --pattern SHA256SUMS
+  gh release download v0.8.0-beta.2 --repo Maokami/sidefang \
+    --pattern sidefang-driver-v0.8.0-beta.2-linux-amd64.tar.gz --pattern SHA256SUMS
   shasum -a 256 -c SHA256SUMS
-  tar -xzf proofline-driver-v0.8.0-beta.1-linux-amd64.tar.gz
+  tar -xzf sidefang-driver-v0.8.0-beta.2-linux-amd64.tar.gz
 )
 ```
 
-On Linux x86-64 set these variables before starting Neovim. On macOS follow [the Docker steps](#mac-with-docker) instead. Neither setup installs the separate [goal toolchain](../README.md#compiler-goals).
+On Linux x86-64 set these variables before starting Neovim. On macOS follow [the Docker steps](#mac-with-docker) instead. Neither setup installs the separate [goal toolchain](guide.md#compiler-goals).
 
 ```sh
-export PROOFLINE_DRIVER="$HOME/.local/share/rattle-lsp/drivers/v0.8.0-beta.1/proofline-driver"
-export PROOFLINE_STDLIB="$(dirname "$PROOFLINE_DRIVER")/stdlib"
+export SIDEFANG_DRIVER="$HOME/.local/share/rattle-lsp/drivers/v0.8.0-beta.2/sidefang-driver"
+export SIDEFANG_STDLIB="$(dirname "$SIDEFANG_DRIVER")/stdlib"
 ```
 
 ### Build from source
@@ -64,8 +64,8 @@ On Linux x86-64, run the engine build above, then run the following with Cargo i
 
 ```sh
 bash tools/build-driver.sh "$work"
-export PROOFLINE_STDLIB="$work/stdlib"
-export PROOFLINE_DRIVER="$work/proofline-driver"
+export SIDEFANG_STDLIB="$work/stdlib"
+export SIDEFANG_DRIVER="$work/sidefang-driver"
 nvim src/lib.rt
 ```
 
@@ -75,22 +75,22 @@ For a small source dependency, use an executable wrapper such as the following. 
 
 ```sh
 #!/bin/sh
-exec /absolute/path/proofline-driver helper=/absolute/path/helper/src/lib.rt
+exec /absolute/path/sidefang-driver helper=/absolute/path/helper/src/lib.rt
 ```
 
 In a standalone wrapper the default crate name is `app` and every dependency passed this way is visible. With a configured workspace the host passes the BUILD crate name and a direct dependency list for each target. The Rattle driver selects both interfaces and layouts along those edges. Changing a direct edge invalidates the session even if all source files are byte-identical. Avoid combining wrapper dependencies with a workspace. A concrete implementation witness selects the explicitly implemented method when available. Generic and dynamic calls retain the trait declaration. Indirect calls, full nested expansion mapping, build features and generated sources remain outside this adapter.
 
-Set `PROOFLINE_WORKSPACE` to a trusted absolute Bazel workspace root to load dependencies from disk. For the vec demo use `export PROOFLINE_WORKSPACE="$HOME/projects/rattle/rattle"`. The host recognizes simple literal double-quoted local labels in one active rattle_library, rattle_binary or program_test rule. It never evaluates Starlark. Dependencies are loaded in build order with a 64-crate, 500-file and 8 MiB budget. Dependency edits take effect on disk at the next explicit check. A dependency file may resolve through a symlink inside the workspace. The active crate rejects symlinks, nested packages and ambiguous roots. See the [supported BUILD subset](trial-dependencies.md#supported-build-inputs). The server sends only selected sources and the open crate snapshot to the driver. The runtime standard interfaces must match compiler ID `178810e5606b0129` from the pinned release.
+Set `SIDEFANG_WORKSPACE` to a trusted absolute Bazel workspace root to load dependencies from disk. For the vec demo use `export SIDEFANG_WORKSPACE="$HOME/projects/rattle/rattle"`. The host recognizes simple literal double-quoted local labels in one active rattle_library, rattle_binary or program_test rule. It never evaluates Starlark. Dependencies are loaded in build order with a 64-crate, 500-file and 8 MiB budget. Dependency edits take effect on disk at the next explicit check. A dependency file may resolve through a symlink inside the workspace. The active crate rejects symlinks, nested packages and ambiguous roots. See the [supported BUILD subset](trial-dependencies.md#supported-build-inputs). The server sends only selected sources and the open crate snapshot to the driver. The runtime standard interfaces must match compiler ID `178810e5606b0129` from the pinned release.
 
 ### Mac with Docker
 
-Extract the driver as above or adjust the path for your own build. With a running Docker daemon that supports Linux amd64, run the following from the Proofline checkout.
+Extract the driver as above or adjust the path for your own build. With a running Docker daemon that supports Linux amd64, run the following from the Sidefang checkout.
 
 ```sh
 docker pull --platform linux/amd64 debian:bookworm-slim
-export PROOFLINE_LINUX_BINARY="$HOME/.local/share/rattle-lsp/drivers/v0.8.0-beta.1/proofline-driver"
-chmod +x "$PROOFLINE_LINUX_BINARY"
-export PROOFLINE_DRIVER="$PWD/tools/driver-docker.sh"
+export SIDEFANG_LINUX_BINARY="$HOME/.local/share/rattle-lsp/drivers/v0.8.0-beta.2/sidefang-driver"
+chmod +x "$SIDEFANG_LINUX_BINARY"
+export SIDEFANG_DRIVER="$PWD/tools/driver-docker.sh"
 ```
 
 Keep the extracted `stdlib/` directory beside the driver. The wrapper mounts the executable and its optional standard interfaces read-only and disables networking. Each client starts its container on the first explicit compiler request. Workspace dependency sources travel over stdin without a workspace mount.

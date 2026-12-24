@@ -1,6 +1,6 @@
 # Checking one proof expression while another hole remains
 
-**Experiment on [v0.5.0](https://github.com/Maokami/proofline/tree/ce6b2f9f7c603ff1de9a8ef172e7e19ec99289d2) · [Decision](../adr/0004-candidate-evidence.md).** Keep the single full theorem
+**Experiment on [v0.5.0](https://github.com/Maokami/sidefang/tree/ce6b2f9f7c603ff1de9a8ef172e7e19ec99289d2) · [Decision](../adr/0004-candidate-evidence.md).** Keep the single full theorem
 run on a temporary candidate snapshot. On failure, show what the compiler
 reported at the edit and which holes remain. Reserve the existing checked
 edit action for a successful theorem on that exact snapshot. An explicit

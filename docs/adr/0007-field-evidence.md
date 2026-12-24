@@ -4,7 +4,7 @@
 
 **Date** 2026-12-24
 
-**Tracking** [AnTT field experiment](https://github.com/Maokami/proofline/issues/27) · [Proof trace](https://github.com/Maokami/proofline/issues/28)
+**Tracking** [AnTT field experiment](https://github.com/Maokami/sidefang/issues/27) · [Proof trace](https://github.com/Maokami/sidefang/issues/28)
 
 ## Context
 

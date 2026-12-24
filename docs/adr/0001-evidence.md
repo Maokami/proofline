@@ -4,7 +4,7 @@
 
 **Date** 2026-12-24
 
-**Tracking** [Scope and freshness](https://github.com/Maokami/proofline/issues/17) · [Individual candidates](https://github.com/Maokami/proofline/issues/19)
+**Tracking** [Scope and freshness](https://github.com/Maokami/sidefang/issues/17) · [Individual candidates](https://github.com/Maokami/sidefang/issues/19)
 
 ## Context
 
