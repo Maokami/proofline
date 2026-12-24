@@ -1,4 +1,4 @@
-// Proofline's resolver. One query and a list of candidate paths per line.
+// Sidefang's resolver. One query and a list of candidate paths per line.
 use std::io;
 
 #[total]

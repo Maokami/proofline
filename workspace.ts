@@ -77,7 +77,7 @@ export function dependencies(
   }
   if (!workspace) return sources;
   if (!path.isAbsolute(workspace)) {
-    if (trial) throw Error('Expected an absolute PROOFLINE_WORKSPACE');
+    if (trial) throw Error('Expected an absolute SIDEFANG_WORKSPACE');
     return sources;
   }
   const base = fs.realpathSync(workspace);

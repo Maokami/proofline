@@ -4,7 +4,7 @@
 
 **Date** 2026-12-24
 
-**Tracking** [Structured report experiment](https://github.com/Maokami/proofline/issues/23) · [Operation links](https://github.com/Maokami/proofline/issues/24)
+**Tracking** [Structured report experiment](https://github.com/Maokami/sidefang/issues/23) · [Operation links](https://github.com/Maokami/sidefang/issues/24)
 
 ## Context
 

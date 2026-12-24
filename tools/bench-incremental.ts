@@ -95,8 +95,8 @@ async function measure(workspace: string, fixture: string[], n: number, copy?: s
     : [['earlier'], ['dependency'], ['short', 'earlier', 'dependency', ...replacements.keys()]];
   for (const run of runs) {
     const server = childProcess.fork(__filename, ['--server', file, n ? 'timing' : 'changes'], {
-      silent: true, env: { ...process.env, PROOFLINE_WORKSPACE: workspace, PROOFLINE_DRIVER: '',
-        PROOFLINE_TOOLCHAIN: copy ?? process.env.PROOFLINE_TOOLCHAIN },
+      silent: true, env: { ...process.env, SIDEFANG_WORKSPACE: workspace, SIDEFANG_DRIVER: '',
+        SIDEFANG_TOOLCHAIN: copy ?? process.env.PROOFLINE_TOOLCHAIN },
     });
     const watchdog = setTimeout(() => server.kill(), (run.length + 1) * 135000);
     server.stderr!.pipe(process.stderr);

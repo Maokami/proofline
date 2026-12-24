@@ -51,14 +51,14 @@ Inside an absolute `PROOFLINE_WORKSPACE`, each participating package must have
 one literal rule in `BUILD.bazel` or `BUILD`. Libraries use `rattle_library`
 with `src/lib.rt`. An active binary uses `rattle_binary` or `program_test`
 with `src/main.rt`. The optional upstream `load` may import that rule from
-`//bazel:rules.bzl` or, for `program_test`, `//tests:defs.bzl`. Proofline
+`//bazel:rules.bzl` or, for `program_test`, `//tests:defs.bzl`. Sidefang
 reads the expected rule names without loading or checking macro definitions.
 
 Use a double-quoted crate identifier for `name`, an optional literal `deps`
 list of local labels such as `"//examples/lib"`, and, if specified, the
 canonical `root` for the rule. `program_test` also accepts literal numeric
 `status` and boolean `optimize_too`. These control upstream test variants.
-Proofline runs only the pinned theorem step. Unknown attributes, alternate
+Sidefang runs only the pinned theorem step. Unknown attributes, alternate
 roots, multiple targets, computed expressions and missing BUILD files stop
 the request. The pinned library contracts are always available.
 

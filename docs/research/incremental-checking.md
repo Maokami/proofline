@@ -1,14 +1,14 @@
 # Can a proof checker stay alive between edits?
 
-[Issue #37](https://github.com/Maokami/proofline/issues/37) has a one-second p95 target for **current diagnostics after an edit**. Two rounds on [Rattle `3237c1496`](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) missed that target. The pinned release has no supported way to keep the Rattle proof environment in memory across edits. The [previous measurement](check-latency.md) already covered cached navigation and retaining a container with an AnTT disk cache.
+[Issue #37](https://github.com/Maokami/sidefang/issues/37) has a one-second p95 target for **current diagnostics after an edit**. Two rounds on [Rattle `3237c1496`](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) missed that target. The pinned release has no supported way to keep the Rattle proof environment in memory across edits. The [previous measurement](check-latency.md) already covered cached navigation and retaining a container with an AnTT disk cache.
 
 ## Edit to diagnostic
 
 A stdio client sent a full-document `didChange` followed immediately by `proofline/goals` with `remaining: true`. Timing stopped on receipt of the matching version's hole diagnostic. The client required a fresh trial, the selected hole's exact range and a hit on the dependency bundle. It checked the active proof's SHA-256 at the adapter boundary, URI, diagnostics, returned issues, exit status, goal reader output and complete compiler stderr against a cold control for each input. It removed only the dependency transport rows and rejected logs reaching the 256 KiB cap. An observed exit of 1 with one hole was expected. No theorem verdict was requested.
 
-### Follow-up without overlapping Proofline Docker jobs
+### Follow-up without overlapping Sidefang Docker jobs
 
-The run used the [#41 production tree](https://github.com/Maokami/proofline/commit/27eefa1f0bab5e5a56e96fbd13289379f5cab622) and the measurement harness from this experiment. Docker was idle at the start. We queued other Proofline Docker tests until the two runs finished. The server was warm between edits, but the theorem command still ran for every edit. All 60 measurements matched their controls. The extra installation checks in the subsequent server patch were outside this measurement.
+The run used the [#41 production tree](https://github.com/Maokami/sidefang/commit/27eefa1f0bab5e5a56e96fbd13289379f5cab622) and the measurement harness from this experiment. Docker was idle at the start. We queued other Sidefang Docker tests until the two runs finished. The server was warm between edits, but the theorem command still ran for every edit. All 60 measurements matched their controls. The extra installation checks in the subsequent server patch were outside this measurement.
 
 | Crate | Warm edits | Median ms | p95 ms | Max ms | Server peak KiB |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -42,7 +42,7 @@ The run used the [#41 production tree](https://github.com/Maokami/proofline/comm
 
 ### Initial run with concurrent Docker jobs
 
-The initial run used [v0.7.0](https://github.com/Maokami/proofline/commit/eb270c5a4539ae25d9f8d9bd21a4aec0039f7251). All 60 warm diagnostics also matched their controls. Because the production tree and concurrent workload changed together, these measurements cannot isolate the effect of the code changes.
+The initial run used [v0.7.0](https://github.com/Maokami/sidefang/commit/eb270c5a4539ae25d9f8d9bd21a4aec0039f7251). All 60 warm diagnostics also matched their controls. Because the production tree and concurrent workload changed together, these measurements cannot isolate the effect of the code changes.
 
 | Crate | Warm edits | Median ms | p95 ms | Max ms | Server peak KiB |
 | --- | ---: | ---: | ---: | ---: | ---: |

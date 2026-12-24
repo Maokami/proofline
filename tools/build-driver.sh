@@ -15,9 +15,9 @@ if [[ ! -f listing.rt ]]; then
 fi
 mkdir -p "$tree/compiler/backend/abi/tables/listings/src"
 cp listing.rt "$tree/compiler/backend/abi/tables/listings/src/lib.rt"
-node "$root/dist/tools/driver-build.js" "$PWD/release" "$tree" "$root/driver/src/main.rt" "$PWD/proofline-driver"
-chmod +x proofline-driver
+node "$root/dist/tools/driver-build.js" "$PWD/release" "$tree" "$root/driver/src/main.rt" "$PWD/sidefang-driver"
+chmod +x sidefang-driver
 echo 'pub fn value() -> bool { true }' > helper.rt
 mkdir -p stdlib
 cp -L release/lib/{core,access,alloc,os,std}.{rti,rtc} stdlib/
-PROOFLINE_STDLIB="$PWD/stdlib" node "$root/dist/tools/session.js" "$PWD/proofline-driver" "helper=$PWD/helper.rt"
+PROOFLINE_STDLIB="$PWD/stdlib" node "$root/dist/tools/session.js" "$PWD/sidefang-driver" "helper=$PWD/helper.rt"

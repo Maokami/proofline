@@ -17,7 +17,7 @@ local function check()
   local origin = api.nvim_get_current_win()
   local line = api.nvim_buf_get_lines(0, 46, 47, false)[1]
   api.nvim_win_set_cursor(origin, { 47, assert(line:find('+=', 1, true)) - 1 })
-  local info = require('proofline.info')
+  local info = require('sidefang.info')
   local function contents()
     local panel = info.panel()
     return panel and table.concat(api.nvim_buf_get_lines(panel.buf, 0, -1, false), '\n') or 'no panel'
@@ -51,7 +51,7 @@ local function check()
   vim.cmd.RattleWorkbench()
   assert(api.nvim_get_current_win() == origin and vim.bo[proof].modified)
   assert(vim.deep_equal(disk, vim.fn.readfile(path)))
-  print('Proofline missing answer preview, unsaved draft and compiler hole passed')
+  print('Sidefang missing answer preview, unsaved draft and compiler hole passed')
 end
 local ok, err = xpcall(check, debug.traceback)
 if not ok then print(err); vim.cmd('cquit!') end

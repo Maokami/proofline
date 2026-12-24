@@ -10,11 +10,11 @@ local function run()
   local function move(line)
     local text = api.nvim_buf_get_lines(buf, line - 1, line, false)[1]
     api.nvim_win_set_cursor(source, { line, assert(text:find('+=', 1, true)) - 1 })
-    api.nvim_exec_autocmds('CursorMoved', { group = 'ProoflineInfo', buffer = buf })
+    api.nvim_exec_autocmds('CursorMoved', { group = 'SidefangInfo', buffer = buf })
   end
   move(47)
   vim.cmd.RattleGoals()
-  local panel = require('proofline.info').panel()
+  local panel = require('sidefang.info').panel()
   local function rendered(line)
     local step = panel.result and panel.result.selectedStep
     if not step or step.label ~= labels[line] then return false end
@@ -70,7 +70,7 @@ local function run()
 
   for _, event in ipairs({ 'DiagnosticChanged', 'TextChanged' }) do
     before = calls
-    api.nvim_exec_autocmds(event, { group = 'ProoflineInfo', buffer = buf })
+    api.nvim_exec_autocmds(event, { group = 'SidefangInfo', buffer = buf })
     move(47)
     vim.wait(85)
     assert(calls == before, event .. ' debounce shortened')

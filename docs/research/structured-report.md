@@ -1,10 +1,10 @@
 # Where a Rattle goal loses its origin
 
-[Issue 23](https://github.com/Maokami/proofline/issues/23) asks whether an editor can inspect a claim, context, source and answer before formatting. At [Rattle `3237c1496`](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56), the released CLI exposes the formatted trial. The generator has richer data internally. The runnable experiment below measures the gap. The [experimental patch](../../research/report/early-hook.patch) exercises a collection point in the compiler front end.
+[Issue 23](https://github.com/Maokami/sidefang/issues/23) asks whether an editor can inspect a claim, context, source and answer before formatting. At [Rattle `3237c1496`](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56), the released CLI exposes the formatted trial. The generator has richer data internally. The runnable experiment below measures the gap. The [experimental patch](../../research/report/early-hook.patch) exercises a collection point in the compiler front end.
 
 ## Reproduce
 
-Use Proofline with its npm dependencies, the pinned upstream Git checkout, the matching goal toolchain, and a local amd64 Debian bookworm-slim image. No compiler rebuild is required.
+Use Sidefang with its npm dependencies, the pinned upstream Git checkout, the matching goal toolchain, and a local amd64 Debian bookworm-slim image. No compiler rebuild is required.
 
 ```sh
 export RATTLE_ROOT=/absolute/path/to/rattle

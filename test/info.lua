@@ -8,7 +8,7 @@ local function check()
   local function line(text)
     for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
       local buf = vim.api.nvim_win_get_buf(win)
-      if vim.bo[buf].filetype == 'proofline' then
+      if vim.bo[buf].filetype == 'sidefang' then
         panel = win
         for i, value in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
           if value:find(text, 1, true) then return i end
@@ -19,7 +19,7 @@ local function check()
   assert(vim.wait(5000, function() return line('▶ overflow_add-total') ~= nil end))
   assert(line('requires { specs.sum') and line('Show that the sum fits'))
   local api = vim.api
-  local ns = assert(api.nvim_get_namespaces().ProoflineInfo)
+  local ns = assert(api.nvim_get_namespaces().SidefangInfo)
   local marks = api.nvim_buf_get_extmarks(api.nvim_win_get_buf(panel), ns, 0, -1, { details = true })
   assert(marks[1][4].hl_group == 'Title')
   local original = api.nvim_get_current_win()
@@ -56,7 +56,7 @@ local function check()
   assert(not vim.api.nvim_win_is_valid(panel))
   vim.cmd.RattlePeek()
   assert(vim.wait(3000, function() return #vim.api.nvim_tabpage_list_wins(0) > 1 end))
-  print('Proofline Infoview, pin, jump and preview passed')
+  print('Sidefang Infoview, pin, jump and preview passed')
 end
 local ok, err = xpcall(check, debug.traceback)
 if not ok then print(err); vim.cmd('cquit!') end

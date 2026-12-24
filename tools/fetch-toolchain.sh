@@ -19,7 +19,7 @@ else
   trap 'rm -rf -- "$tmp"' EXIT
   (
     cd "$tmp"
-    curl --retry 3 -fsSL https://github.com/Maokami/proofline/releases/download/toolchain-3237c1496-r1/rattle-x86_64-linux.tar.zst -o release.tar.zst
+    curl --retry 3 -fsSL https://github.com/Maokami/sidefang/releases/download/toolchain-3237c1496-r1/rattle-x86_64-linux.tar.zst -o release.tar.zst
     echo '332b0b95bfcb7c9764b8ab82b4f20e74a85a52ba9257b7a12e04c54744e3a342  release.tar.zst' | "${check[@]}" -c -
     mkdir release
     zstd -dc release.tar.zst | tar -xf - -C release --strip-components 1

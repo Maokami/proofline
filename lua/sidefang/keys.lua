@@ -1,4 +1,5 @@
 local api = vim.api
+local enabled = require('sidefang.enabled')
 local groups = {
   { 'Start here',
     { '?', 'Keys', 'Show this cheat sheet' },
@@ -56,12 +57,12 @@ local function panelKeys(buf)
   local labels = {}
   for _, entry in ipairs(panel) do labels[entry[1]] = entry[2] end
   local function map(key, callback)
-    vim.keymap.set('n', key, callback, { buffer = buf, desc = 'Proofline · ' .. assert(labels[key]) })
+    vim.keymap.set('n', key, callback, { buffer = buf, desc = 'Sidefang · ' .. assert(labels[key]) })
   end
   map('?', function()
-    local lines = { 'Proofline · Infoview', '' }
+    local lines = { 'Sidefang · Infoview', '' }
     for _, entry in ipairs(panel) do lines[#lines + 1] = ('%-7s %s'):format(entry[1], entry[2]) end
-    vim.lsp.util.open_floating_preview(lines, 'plaintext', { border = 'rounded', focus_id = 'proofline-panel-keys' })
+    vim.lsp.util.open_floating_preview(lines, 'plaintext', { border = 'rounded', focus_id = 'sidefang-panel-keys' })
   end)
   return map
 end
@@ -73,7 +74,7 @@ local function attach(buf)
     return ('%-10s %-20s %s'):format(shown, ':' .. item.command, item.desc)
   end
   api.nvim_buf_create_user_command(buf, 'RattleKeys', function()
-    local lines, group = { 'Proofline · source keys    — = unbound' }
+    local lines, group = { 'Sidefang · source keys    — = unbound' }
     for _, item in ipairs(actions) do
       if group ~= item.group then
         group = item.group
@@ -84,12 +85,12 @@ local function attach(buf)
     vim.list_extend(lines, { '', 'Infoview   ? help    Tab source    q close',
       'Gutter     Warn pending    Info generated',
       '           Error remaining    Ok crate theorem' })
-    vim.lsp.util.open_floating_preview(lines, 'plaintext', { border = 'rounded', focus_id = 'proofline-keys' })
+    vim.lsp.util.open_floating_preview(lines, 'plaintext', { border = 'rounded', focus_id = 'sidefang-keys' })
   end, { force = true })
   api.nvim_buf_create_user_command(buf, 'RattleMenu', function()
     local win = api.nvim_get_current_win()
     vim.ui.select(vim.tbl_filter(function(a) return a.command ~= 'RattleMenu' end, actions),
-      { prompt = 'Proofline · choose an action', format_item = format }, function(item)
+      { prompt = 'Sidefang · choose an action', format_item = format }, function(item)
         if item and api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == buf then
           api.nvim_set_current_win(win)
           vim.cmd(item.command)
@@ -106,8 +107,8 @@ local function attach(buf)
         local command = 'Rattle' .. name
         if commands[(command:gsub('!$', ''))] then
           local lhs, rhs = leader .. key, '<Cmd>' .. command .. '<CR>'
-          if vim.g.proofline_mappings ~= false and vim.fn.mapcheck(lhs, 'n') == '' then
-            vim.keymap.set('n', '<LocalLeader>' .. key, rhs, { buffer = buf, desc = 'Proofline · ' .. desc })
+          if enabled('mappings') and vim.fn.mapcheck(lhs, 'n') == '' then
+            vim.keymap.set('n', '<LocalLeader>' .. key, rhs, { buffer = buf, desc = 'Sidefang · ' .. desc })
           end
           actions[#actions + 1] = { group = group[1], lhs = lhs, rhs = rhs, command = command, desc = desc }
         end

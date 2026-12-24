@@ -220,7 +220,7 @@ export class ProofGoals {
       !fs.existsSync(path.join(toolchain, 'goal-reader'))
     ) {
       this.invalidate();
-      throw Error('Run tools/install-goals.sh and set PROOFLINE_TOOLCHAIN');
+      throw Error('Run tools/install-goals.sh and set SIDEFANG_TOOLCHAIN');
     }
     const { data, args, detached } = inputs(root, files);
     const id = identity(root, toolchain, args, detached);

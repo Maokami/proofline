@@ -6,7 +6,7 @@ local function check()
   local function attached()
     assert(vim.wait(7000, function() return vim.fn.exists(':RattleWorkbench') == 2 end), 'attach: ' .. vim.fn.expand('%'))
   end
-  local info = require('proofline.info')
+  local info = require('sidefang.info')
   local function contents()
     local panel = info.panel()
     if not panel then return 'Panel closed' end
@@ -154,7 +154,7 @@ local function check()
   local upper = vim.fn.bufwinid(root .. '/src/main.rt')
   assert(upper ~= -1 and api.nvim_win_get_cursor(upper)[1] == 47)
   vim.cmd.RattleWorkbench()
-  print('Proofline paired source, proof context, hover, nested completion and reverse jump passed')
+  print('Sidefang paired source, proof context, hover, nested completion and reverse jump passed')
 end
 local ok, err = xpcall(check, debug.traceback)
 if not ok then print(err); vim.cmd('cquit!') end

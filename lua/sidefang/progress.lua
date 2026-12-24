@@ -1,8 +1,9 @@
 local api = vim.api
 local M = {}
-local trial = api.nvim_create_namespace('proofline.trial')
-local operation = api.nvim_create_namespace('proofline.operation')
-local theorem = api.nvim_create_namespace('proofline.theorem')
+local enabled = require('sidefang.enabled')
+local trial = api.nvim_create_namespace('sidefang.trial')
+local operation = api.nvim_create_namespace('sidefang.operation')
+local theorem = api.nvim_create_namespace('sidefang.theorem')
 local locations, verified = {}, {}
 local latest = setmetatable({}, { __mode = 'k' })
 local active = { [trial] = {}, [theorem] = {} }
@@ -13,10 +14,11 @@ local function colors()
     Remaining = 'DiagnosticError', Theorem = 'DiagnosticOk',
   }) do
     api.nvim_set_hl(0, 'Proofline' .. name, { default = true, link = group })
+    api.nvim_set_hl(0, 'Sidefang' .. name, { default = true, link = 'Proofline' .. name })
   end
 end
 colors()
-local group = api.nvim_create_augroup('ProoflineProgress', { clear = true })
+local group = api.nvim_create_augroup('SidefangProgress', { clear = true })
 api.nvim_create_autocmd('ColorScheme', { group = group, callback = colors })
 
 local function clear(ns, buf, finished)
@@ -38,15 +40,15 @@ function M.invalidate(client)
     clear(trial, buf)
     clear(theorem, buf)
   end
-  require('proofline.info').refresh_evidence(client)
+  require('sidefang.info').refresh_evidence(client)
 end
 
 local function mark(ns, buf, first, last, kind)
-  if vim.g.proofline_progress == false then return end
+  if not enabled('progress') then return end
   local count = api.nvim_buf_line_count(buf)
   for line = math.max(1, first), math.min(count, last) do
     api.nvim_buf_set_extmark(buf, ns, line - 1, 0, {
-      sign_text = '▎', sign_hl_group = 'Proofline' .. kind,
+      sign_text = '▎', sign_hl_group = 'Sidefang' .. kind,
       priority = ns == trial and 8 or 7,
     })
   end
@@ -69,11 +71,11 @@ function M.describe(step)
     return step.state == 'remaining' and 'none reported with answers' or 'no matched goal', 'Comment'
   end
   return ('%d %s'):format(step.count, step.state),
-    step.state == 'remaining' and 'ProoflineRemaining' or 'ProoflineGenerated'
+    step.state == 'remaining' and 'SidefangRemaining' or 'SidefangGenerated'
 end
 
 local function highlight(buf, step)
-  if not step or vim.g.proofline_progress == false then return end
+  if not step or not enabled('progress') then return end
   local first, last = step.range.start, step.range['end']
   if last.line >= api.nvim_buf_line_count(buf) or first.line > last.line then return end
   local function byte(pos)
@@ -97,7 +99,7 @@ function M.start(buf, line, remaining, params)
   local position = params or vim.lsp.util.make_position_params(0, 'utf-16')
   -- Cached trials usually finish before any processing sign is needed.
   vim.defer_fn(function()
-    if not current() or vim.g.proofline_progress == false then return end
+    if not current() or not enabled('progress') then return end
     local client = vim.lsp.get_clients({ bufnr = buf, name = 'rattle_lsp' })[1]
     if not client then return end
     client:request('proofline/scope', position, function(_, range)
@@ -121,7 +123,7 @@ end
 function M.jump(buf, direction)
   local record = locations[buf]
   if not record or record.tick ~= api.nvim_buf_get_changedtick(buf) then
-    return vim.notify('Proofline · wait for :RattleGoals or :RattleGoals!')
+    return vim.notify('Sidefang · wait for :RattleGoals or :RattleGoals!')
   end
   local scope = record.scope
   local pos = vim.lsp.util.make_position_params(0, 'utf-16').position
@@ -129,7 +131,7 @@ function M.jump(buf, direction)
     return pos.line < limit.line or (pos.line == limit.line and pos.character < limit.character)
   end
   if not scope or before(scope.start) or not before(scope['end']) then
-    return vim.notify('Proofline · cached goals belong to another function')
+    return vim.notify('Sidefang · cached goals belong to another function')
   end
   local row = pos.line + 1
   local lines = record.lines
@@ -142,7 +144,7 @@ function M.jump(buf, direction)
       return
     end
   end
-  vim.notify('Proofline · no further goal lines in this function')
+  vim.notify('Sidefang · no further goal lines in this function')
 end
 
 function M.receipt(client, revision)
@@ -167,14 +169,14 @@ function M.observe(client, result)
       changed = true
     end
   end
-  if changed then require('proofline.info').refresh_evidence(client, revision) end
+  if changed then require('sidefang.info').refresh_evidence(client, revision) end
   return true
 end
 
 function M.verify(buf, client, report, revision)
   local previous = verified[buf]
   local current = begin(theorem, buf, report and function() report('Check superseded · verify again') end)
-  if previous then require('proofline.info').refresh_evidence(client) end
+  if previous then require('sidefang.info').refresh_evidence(client) end
   mark(theorem, buf, 1, api.nvim_buf_line_count(buf), 'Pending')
   local function finish(err, result)
     if not current() then return end
@@ -187,7 +189,7 @@ function M.verify(buf, client, report, revision)
       and result.detached == false and not result.stale and type(result.revision) == 'number' then
       verified[buf] = { client = client.id, revision = result.revision }
       mark(theorem, buf, 1, api.nvim_buf_line_count(buf), 'Theorem')
-      require('proofline.info').refresh_evidence(client)
+      require('sidefang.info').refresh_evidence(client)
     end
     local status = err and err.message or result and result.status or 'No theorem result'
     if report then report(status, result and result.stale, verified[buf]) end

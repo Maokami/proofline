@@ -4,7 +4,7 @@
 
 **Date** 2026-12-24
 
-**Tracking** [Probe the pinned checker](https://github.com/Maokami/proofline/issues/19) · [Preview one candidate](https://github.com/Maokami/proofline/issues/20) · [Structured report](https://github.com/Maokami/proofline/issues/23)
+**Tracking** [Probe the pinned checker](https://github.com/Maokami/sidefang/issues/19) · [Preview one candidate](https://github.com/Maokami/sidefang/issues/20) · [Structured report](https://github.com/Maokami/sidefang/issues/23)
 
 ## Context
 

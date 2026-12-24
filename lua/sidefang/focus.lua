@@ -56,7 +56,7 @@ function M.expire(panel, result)
   if not M.owned(panel) or panel.result ~= result or panel.stale then return end
   panel.stale = true
   result.attempt, result.verification = nil, nil
-  require('proofline.progress').invalidate(result.origin.client)
+  require('sidefang.progress').invalidate(result.origin.client)
   panel.redraw()
 end
 
@@ -93,8 +93,8 @@ end
 
 function M.toggle(panel)
   local goal = panel.goals and panel.goals[panel.selected]
-  if not goal or not goal.proof then return vim.notify('Proofline · select a goal with an answer') end
-  if not M.current(panel, panel.result) then return vim.notify('Proofline · refresh goals') end
+  if not goal or not goal.proof then return vim.notify('Sidefang · select a goal with an answer') end
+  if not M.current(panel, panel.result) then return vim.notify('Sidefang · refresh goals') end
   expand(panel, goal, goal)
   panel.redraw()
   api.nvim_win_set_cursor(panel.win, { panel.headings[panel.selected], 0 })
@@ -172,7 +172,7 @@ end
 
 function M.verify(panel)
   local result = panel.result
-  if not M.current(panel, result) or not result.revision then return vim.notify('Proofline · refresh goals first') end
+  if not M.current(panel, result) or not result.revision then return vim.notify('Sidefang · refresh goals first') end
   local client = result.origin.client
   local root = client.config.root_dir
   local entry
@@ -180,17 +180,17 @@ function M.verify(panel)
     if api.nvim_buf_is_loaded(buf) and root then
       local rel = vim.fs.relpath(root, api.nvim_buf_get_name(buf))
       if rel == 'src/main.rt' or rel == 'src/lib.rt' then
-        if entry then return vim.notify('Proofline · ambiguous crate entry point') end
+        if entry then return vim.notify('Sidefang · ambiguous crate entry point') end
         entry = buf
       end
     end
   end
-  if not entry then return vim.notify('Proofline · open src/main.rt or src/lib.rt first') end
+  if not entry then return vim.notify('Sidefang · open src/main.rt or src/lib.rt first') end
   local attempt = {}
   result.attempt, result.receipt = attempt, nil
   result.verification = 'Checking crate theorem…'
   panel.redraw()
-  require('proofline.progress').verify(entry, client, function(status, stale, receipt)
+  require('sidefang.progress').verify(entry, client, function(status, stale, receipt)
     if result.attempt ~= attempt then return end
     if stale or not M.current(panel, result) then return M.expire(panel, result) end
     result.receipt = receipt

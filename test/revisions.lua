@@ -1,9 +1,9 @@
 local api = vim.api
 local root = vim.fn.tempname()
 local function check()
-  vim.env.PROOFLINE_WORKSPACE = root
+  vim.env.SIDEFANG_WORKSPACE = root
   local tool = root .. '/tool'
-  vim.env.PROOFLINE_DRIVER, vim.env.PROOFLINE_TOOLCHAIN = nil, tool
+  vim.env.SIDEFANG_DRIVER, vim.env.SIDEFANG_TOOLCHAIN = '', tool
   vim.fn.mkdir(tool .. '/bin', 'p')
   vim.fn.mkdir(tool .. '/toolchain/steps', 'p')
   vim.fn.mkdir(tool .. '/toolchain/root/bazel-out', 'p')
@@ -51,7 +51,7 @@ local function check()
     vim.fn.writefile({ 'changed again' }, tool .. file)
     rejectOld(old)
   end
-  print('Proofline tracks source, compiler and logic changes across file opens')
+  print('Sidefang tracks source, compiler and logic changes across file opens')
 end
 local ok, err = xpcall(check, debug.traceback)
 vim.fn.delete(root, 'rf')

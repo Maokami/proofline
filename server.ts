@@ -29,6 +29,12 @@ import { ProofGoals } from './goals';
 import { toolchainIdentity } from './trialSession';
 import { isHole } from './trialIssues';
 
+// Older driver and trial subprocesses still read the original environment keys.
+for (const option of ['DRIVER', 'STDLIB', 'WORKSPACE', 'TOOLCHAIN', 'LINUX_BINARY']) {
+  const value = process.env['SIDEFANG_' + option];
+  if (value !== undefined) process.env['PROOFLINE_' + option] = value;
+}
+
 const connection = createConnection(process.stdin, process.stdout);
 const trials = new ProofGoals();
 const documents = new TextDocuments(TextDocument);
@@ -258,7 +264,7 @@ connection.onRequest(
     const file = active(p);
     const status = compiler
       ? 'Linux compiler configured · ' + (compiler.running ? 'driver process running' : 'starts on request')
-      : 'portable only · set PROOFLINE_DRIVER to an absolute executable path for compiler checks';
+      : 'portable only · set SIDEFANG_DRIVER to an absolute executable path for compiler checks';
     if (p.action === 'status' || !root || companion || !compiler) return status;
     const before = graph(file, true);
     const input = snapshot(root, before.files);
@@ -680,7 +686,7 @@ connection.onHover(async (p) => {
       .getText({ start: { line, character: 0 }, end: { line: line + 1, character: 0 } })
       .trim();
     return {
-      contents: { kind: 'plaintext', value: 'Proofline · inferred from source names\n' + source },
+      contents: { kind: 'plaintext', value: 'Sidefang · inferred from source names\n' + source },
       range: t.range,
     };
   }

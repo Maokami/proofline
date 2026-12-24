@@ -1,11 +1,11 @@
-Proofline
+Sidefang
 Copyright 2026 Maokami
 
-engine/proofline.wasm includes code from the Rattle library, Copyright 2026
+engine/sidefang.wasm includes code from the Rattle library, Copyright 2026
 Anthropic PBC, and was generated using rattle-wasm. See engine/licenses/
 for the upstream notices and third-party license texts.
 
-The optional proofline-driver includes the upstream Rattle compiler and
+The optional sidefang-driver includes the upstream Rattle compiler and
 library, Copyright 2026 Anthropic PBC, under Apache-2.0.
 
 docs/workbench.png shows excerpts of the Rattle vec example and AnTT proofs,

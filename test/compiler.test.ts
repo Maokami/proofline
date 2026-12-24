@@ -30,7 +30,7 @@ test('send only in-crate source buffers, preserving tabs and blank lines', () =>
 });
 
 test('reject ambiguous roots before starting the driver and recover from spawn errors', async () => {
-  const driver = new Compiler('/missing/proofline-driver');
+  const driver = new Compiler('/missing/sidefang-driver');
   const source = new Map([
     ['src/lib.rt', ''],
     ['src/main.rt', ''],

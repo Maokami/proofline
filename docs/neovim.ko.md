@@ -1,6 +1,10 @@
-# Proofline으로 Rattle과 AnTT 읽기
+# Sidefang으로 Rattle과 AnTT 읽기
 
-Proofline에서 가장 유용한 출발점은 코드 한 줄이다. 예를 들어 루프 안의 덧셈 한 줄에서 시작해 그 연산이 안전한 이유를 찾고, 관련 명세를 바꾸면 어떤 증명을 다시 읽어야 하는지 확인할 수 있다.
+[영문 소개](../README.md) · [설치](guide.md#install) · [기존 Proofline 설정](migration.md)
+
+루프 안에서 자식 노드의 값을 더할 때 `u8`의 범위를 넘지 않는다는 걸 어떻게 알 수 있을까? Sidefang은 Rattle의 `+=` 연산에서 컴파일러가 요구한 조건을 보여주고, 그 조건을 증명하는 AnTT 코드로 안내한다.
+
+**Docker 없이 먼저 써 보기**  Node.js 20 이상과 Neovim 0.11 이상이 있으면 [저장소의 데모](../README.md#try-it-locally)를 실행해 보자. Sidefang 자체의 Rattle 계약에서 `gd`를 누르면 AnTT에 정의한 `merge`로 이동한다. `Ctrl-O`로 돌아오고 `:qa`로 닫는다. 아래 화면의 실제 목표와 가정을 보려면 [컴파일러 도구](guide.md#compiler-goals)와 [드라이버](design.md#compiler-session)를 설치한다.
 
 ![Neovim의 왼쪽 위 Rattle 구현, 왼쪽 아래 AnTT 답안, 오른쪽 Infoview](workbench.png)
 
@@ -60,26 +64,26 @@ nvim +47 ~/projects/rattle/rattle/tests/programs/vec/app/src/main.rt
 
 ### 선택 설치 · 컴파일러가 생성한 목표 보기
 
-위 실습에서 사용한 소스 탐색은 Docker 없이도 된다. 실제 증명 목표를 보려면 Docker를 시작하고 `docker info`가 동작하는지 확인한다. 첫 설치에는 `curl`, `zstd`, `tar`와 인터넷 연결이 필요하다. Node.js 20 이상과 Neovim 0.11 이상을 준비한 뒤 **Proofline 저장소 루트**에서 실행한다. 예제는 위 버전의 Rattle 저장소를 `~/projects/rattle`에 받아 둔 경우다.
+위 실습에서 사용한 소스 탐색은 Docker 없이도 된다. 실제 증명 목표를 보려면 Docker를 시작하고 `docker info`가 동작하는지 확인한다. 첫 설치에는 `curl`, `zstd`, `tar`와 인터넷 연결이 필요하다. Node.js 20 이상과 Neovim 0.11 이상을 준비한 뒤 **Sidefang 저장소 루트**에서 실행한다. 예제는 위 버전의 Rattle 저장소를 `~/projects/rattle`에 받아 둔 경우다.
 
 ```sh
 npm ci --ignore-scripts --include=dev
 npm run build
 docker pull --platform linux/amd64 debian:bookworm-slim
-export PROOFLINE_TOOLCHAIN="$HOME/.local/share/rattle-lsp/toolchains/3237c1496"
-bash tools/install-goals.sh "$PROOFLINE_TOOLCHAIN"
-export PROOFLINE_WORKSPACE="$HOME/projects/rattle/rattle"
-nvim -u "$PWD/nvim.lua" +47 "$PROOFLINE_WORKSPACE/tests/programs/vec/app/src/main.rt"
+export SIDEFANG_TOOLCHAIN="$HOME/.local/share/rattle-lsp/toolchains/3237c1496"
+bash tools/install-goals.sh "$SIDEFANG_TOOLCHAIN"
+export SIDEFANG_WORKSPACE="$HOME/projects/rattle/rattle"
+nvim -u "$PWD/nvim.lua" +47 "$SIDEFANG_WORKSPACE/tests/programs/vec/app/src/main.rt"
 ```
 
-설치 스크립트는 Linux x86-64용 도구 모음의 체크섬을 확인하고 Rattle로 작성한 `goal-reader`를 빌드한다. `PROOFLINE_WORKSPACE`는 외부 crate를 디스크에서 읽을 때 기준이 되는 신뢰할 수 있는 Bazel 작업 공간이다. 이 예제에서는 `app`의 의존성인 `vec`을 찾는 데 쓴다. 평소 Neovim 설정으로 사용할 때도 두 환경 변수를 설정한 셸에서 Neovim을 시작한다. 행 단위 목표는 이 설정만으로도 볼 수 있다. 정확한 연산 범위까지 보려면 [같은 버전의 드라이버](design.md#compiler-session)를 설정한다. 구버전에서 올릴 때는 호스트를 빌드하고 `tools/install-goals.sh`를 다시 실행해 진단 리더도 갱신한다.
+설치 스크립트는 Linux x86-64용 도구 모음의 체크섬을 확인하고 Rattle로 작성한 `goal-reader`를 빌드한다. `SIDEFANG_WORKSPACE`는 외부 crate를 디스크에서 읽을 때 기준이 되는 신뢰할 수 있는 Bazel 작업 공간이다. 이 예제에서는 `app`의 의존성인 `vec`을 찾는 데 쓴다. 평소 Neovim 설정으로 사용할 때도 두 환경 변수를 설정한 셸에서 Neovim을 시작한다. 행 단위 목표는 이 설정만으로도 볼 수 있다. 정확한 연산 범위까지 보려면 [같은 버전의 드라이버](design.md#compiler-session)를 설정한다. 구버전에서 올릴 때는 호스트를 빌드하고 `tools/install-goals.sh`를 다시 실행해 진단 리더도 갱신한다.
 
 ### 구현과 증명을 나란히 두기
 
 1. `src/main.rt` 47행의 `+=`에 커서를 놓고 `\w`를 누른다. 위쪽에 구현, 아래쪽에 `proofs/Nodes.antt` 70행, 오른쪽에 Infoview가 열린다. 첫 계산에는 시간이 걸릴 수 있다.
 2. 48행 `index += 1`로 이동한다. 아래쪽 창은 그 연산에 대응하는 71행을 가리킨다. 다시 47행에서 `.sum()`에 커서를 놓으면 재귀 호출의 조건을 읽을 수 있다. 한 호출에 여러 답안이 연결될 때 `\w`로 새 작업 화면을 열면 답안을 고르는 목록이 나온다.
-3. `Ctrl-w j`로 증명 창에 내려간다. `sum-requires`와 `overflow_add-total` 사이를 오가면 원래 구현의 대응 연산도 따라 움직인다. 자동 이동은 Proofline이 만든 쌍에서 현재 열려 있는 두 파일 사이에만 적용된다.
-4. `\p`로 현재 패널을 고정하면 따라가기를 멈춘다. `\w`를 다시 누르면 Proofline이 연 창들을 정리한다. 기존 창, 고정한 패널과 저장하지 않은 편집 내용은 유지한다.
+3. `Ctrl-w j`로 증명 창에 내려간다. `sum-requires`와 `overflow_add-total` 사이를 오가면 원래 구현의 대응 연산도 따라 움직인다. 자동 이동은 Sidefang이 만든 쌍에서 현재 열려 있는 두 파일 사이에만 적용된다.
+4. `\p`로 현재 패널을 고정하면 따라가기를 멈춘다. `\w`를 다시 누르면 Sidefang이 연 창들을 정리한다. 기존 창, 고정한 패널과 저장하지 않은 편집 내용은 유지한다.
 
 연산 위치나 답안이 모호하면 자동 이동을 생략할 수 있다. 먼저 `\g`로 해당 함수의 목표를 확인하고 `\f`로 답안 후보를 찾아본다.
 
@@ -183,11 +187,11 @@ overflow_add-total = λ known. ?goal;
 
 패널의 `reused`는 같은 계산을 공유하거나 저장된 결과를 재사용했다는 뜻이다. 일반 증명 답안만 수정하면 생성 목표를 재사용할 수 있다. `Invariants`, `Impls`, 명세, 보조정리, Rattle 소스 또는 입력 의존성이 바뀌면 다시 계산한다. `:RattleGoals!`는 변경된 답안을 반영하고 `:RattleVerify`는 항상 새로 검사한다.
 
-이미 불러온 함수에서 커서를 움직이는 시간과 답안을 고쳐 새 진단을 받는 시간은 별개다. 전자는 [커서 이동 실험](research/check-latency.md)에서 수십 밀리초가 걸렸다. 후자는 의존성을 재사용해도 검사에 수 초가 걸릴 수 있다. [편집 후 진단 실험](research/incremental-checking.md)과 [#37](https://github.com/Maokami/proofline/issues/37)에서 재현 방법과 남은 작업을 확인할 수 있다.
+이미 불러온 함수에서 커서를 움직이는 시간과 답안을 고쳐 새 진단을 받는 시간은 별개다. 전자는 [커서 이동 실험](research/check-latency.md)에서 수십 밀리초가 걸렸다. 후자는 의존성을 재사용해도 검사에 수 초가 걸릴 수 있다. [편집 후 진단 실험](research/incremental-checking.md)과 [#37](https://github.com/Maokami/sidefang/issues/37)에서 재현 방법과 남은 작업을 확인할 수 있다.
 
 ### 단축키와 왼쪽 막대 읽기
 
-명령 이름이 기억나지 않으면 소스 창에서 `\`를 누른 뒤 Space를 누른다. 목록에서 원하는 동작을 고르면 바로 실행된다. `\o`로 패널에 들어가고 Tab으로 돌아온다. 패널 안에서는 접두사 없이 `?`를 누른다. 전체 목록은 [단축키 치트시트](../doc/proofline.txt) 또는 `:help proofline`에서 볼 수 있다. 수동 설치 시 저장소 루트에서 `:helptags doc`을 한 번 실행한다.
+명령 이름이 기억나지 않으면 소스 창에서 `\`를 누른 뒤 Space를 누른다. 목록에서 원하는 동작을 고르면 바로 실행된다. `\o`로 패널에 들어가고 Tab으로 돌아온다. 패널 안에서는 접두사 없이 `?`를 누른다. 전체 목록은 [단축키 치트시트](../doc/sidefang.txt) 또는 `:help sidefang`에서 볼 수 있다. 수동 설치 시 저장소 루트에서 `:helptags doc`을 한 번 실행한다.
 
 기본 접두사는 `\`이다. `\?` 또는 `:RattleKeys`로 현재 버퍼에서 쓸 수 있는 키를 확인한다. 기존 매핑은 유지한다.
 

@@ -2,7 +2,7 @@ local api = vim.api
 local get_clients = vim.lsp.get_clients
 
 local function check()
-  local try = require('proofline.try')
+  local try = require('sidefang.try')
   local buf = api.nvim_get_current_buf()
   api.nvim_buf_set_name(buf, vim.fn.tempname() .. '.antt')
   api.nvim_buf_set_lines(buf, 0, -1, false, { '?goal' })
@@ -64,7 +64,7 @@ local function check()
   api.nvim_buf_delete(buf, { force = true })
   replies[5]()
   assert(#previews == 2)
-  print('Proofline candidate rename, detach, retry and stale replies passed')
+  print('Sidefang candidate rename, detach, retry and stale replies passed')
 end
 
 local ok, err = xpcall(check, debug.traceback)

@@ -1,8 +1,8 @@
 local api = vim.api
 local function run()
   vim.opt.runtimepath:append(vim.fn.getcwd())
-  local info = require('proofline.info')
-  local focus = require('proofline.focus')
+  local info = require('sidefang.info')
+  local focus = require('sidefang.focus')
   local source, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
   local root = vim.fn.tempname()
   api.nvim_buf_set_name(buf, root .. '/src/main.rt')
@@ -84,7 +84,7 @@ local function run()
   press('v')
   assert(checked == 1 and has('Checking crate theorem'))
   pending(nil, { status = 'detached', verified = true, detached = true })
-  assert(has('detached') and #api.nvim_buf_get_extmarks(buf, api.nvim_get_namespaces()['proofline.theorem'], 0, -1, {}) == 0)
+  assert(has('detached') and #api.nvim_buf_get_extmarks(buf, api.nvim_get_namespaces()['sidefang.theorem'], 0, -1, {}) == 0)
   press('p')
   press('v')
   assert(checked == 2)
@@ -126,7 +126,7 @@ local function run()
     assert(has('Checking crate theorem'))
   end
   local function marks()
-    return #api.nvim_buf_get_extmarks(buf, api.nvim_get_namespaces()['proofline.theorem'], 0, -1, {})
+    return #api.nvim_buf_get_extmarks(buf, api.nvim_get_namespaces()['sidefang.theorem'], 0, -1, {})
   end
   for _, example in ipairs({
     { status = 'flag only', verified = true },
@@ -141,7 +141,7 @@ local function run()
   pinAndVerify()
   pending(nil, { status = 'success', verified = true, proofState = 'crate', detached = false, revision = 7 })
   assert(has('success') and marks() > 0)
-  local progress = require('proofline.progress')
+  local progress = require('sidefang.progress')
   local saved = p.result.verification
   p.result.revision, p.result.verification = 6, nil
   p.redraw()

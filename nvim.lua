@@ -6,13 +6,18 @@ if not vim.tbl_contains(vim.opt.runtimepath:get(), dir) then
 end
 dofile(dir .. '/ftdetect/rattle-lsp.lua')
 
+-- Both module names must share a single panel and the same pending requests.
+for _, name in ipairs({ 'explore', 'focus', 'holes', 'info', 'keys', 'progress', 'scaffold', 'try', 'workbench' }) do
+  package.preload['proofline.' .. name] = function() return require('sidefang.' .. name) end
+end
+
 local antt = vim.env.ANTT_BIN or vim.fn.exepath('antt')
 if antt == '' then
   antt = vim.fn.stdpath('data') .. '/../rattle-lsp/target/debug/antt'
 end
 
 local function commands(buf, id)
-  require('proofline.info').attach(buf)
+  require('sidefang.info').attach(buf)
   local function register(name, filter)
     vim.api.nvim_buf_create_user_command(buf, name, function(opts)
       local client = vim.lsp.get_client_by_id(id)
@@ -30,10 +35,10 @@ local function commands(buf, id)
         local function jump(item)
           if item then vim.lsp.util.show_document(item, enc, { focus = true }) end
         end
-        if #items == 0 then return vim.notify('Proofline · no matching location') end
+        if #items == 0 then return vim.notify('Sidefang · no matching location') end
         if #items == 1 then return jump(items[1]) end
         vim.ui.select(items, {
-          prompt = 'Proofline · ' .. name,
+          prompt = 'Sidefang · ' .. name,
           format_item = function(item)
             local path = vim.uri_to_fname(item.uri)
             path = vim.fs.relpath(client.config.root_dir, path) or path
@@ -50,12 +55,12 @@ local function commands(buf, id)
   if vim.bo[buf].filetype == 'rattle' then
     for name, direction in pairs({ RattleNextGoal = 1, RattlePrevGoal = -1 }) do
       vim.api.nvim_buf_create_user_command(buf, name, function()
-        require('proofline.progress').jump(buf, direction)
+        require('sidefang.progress').jump(buf, direction)
       end, { force = true })
     end
     vim.api.nvim_buf_create_user_command(buf, 'RattleVerify', function()
       local client = vim.lsp.get_client_by_id(id)
-      if client then require('proofline.progress').verify(buf, client) end
+      if client then require('sidefang.progress').verify(buf, client) end
     end, { force = true })
   end
   for command, action in pairs({ RattleStatus = 'status', RattleCheck = 'check', RattleExpandMacro = 'expand', RattleCalls = 'calls' }) do
@@ -99,8 +104,8 @@ vim.api.nvim_create_autocmd('FileType', {
         on_attach = function(client, buffer)
           if ok and config.on_attach then config.on_attach(client, buffer) end
           if name == 'rattle_lsp' then commands(buffer, client.id) end
-          if name == 'antt' then require('proofline.info').attach(buffer) end
-          if name ~= 'antt_symbols' then require('proofline.keys').attach(buffer) end
+          if name == 'antt' then require('sidefang.info').attach(buffer) end
+          if name ~= 'antt_symbols' then require('sidefang.keys').attach(buffer) end
         end,
       }, { bufnr = buf })
     end

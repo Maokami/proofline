@@ -11,7 +11,7 @@ body:
   - type: textarea
     id: outcome
     attributes:
-      label: What should Proofline do?
+      label: What should Sidefang do?
       description: A short example with the cursor position and desired output helps.
     validations:
       required: true

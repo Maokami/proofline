@@ -4,7 +4,7 @@
 
 **Date** 2026-12-24
 
-**Tracking** [Edit latency](https://github.com/Maokami/proofline/issues/37) · [Measurements](../research/incremental-checking.md)
+**Tracking** [Edit latency](https://github.com/Maokami/sidefang/issues/37) · [Measurements](../research/incremental-checking.md)
 
 ## Context
 
@@ -22,7 +22,7 @@ Reconsider a persistent worker when it can retain the actual Rattle environment,
 
 ## Consequences
 
-After editing an answer, users may wait several seconds for the compiler. Cursor navigation, inspection of written references and the trial process can progress independently. The [one-second goal](https://github.com/Maokami/proofline/issues/37) stays open.
+After editing an answer, users may wait several seconds for the compiler. Cursor navigation, inspection of written references and the trial process can progress independently. The [one-second goal](https://github.com/Maokami/sidefang/issues/37) stays open.
 
 The installation identity uses file metadata for the compiler, reader, adapter, manifest, theorem arguments and selected inputs. This assumes an intact, read-only installation. It does not hash every installed file on each cursor move. Use the [installer checks](0003-build-inputs.md) when installing or replacing the toolchain.
 
