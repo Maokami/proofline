@@ -133,7 +133,7 @@ function M.jump(buf, direction)
   vim.notify('Proofline · no further goal lines in this function')
 end
 
-function M.verify(buf, client)
+function M.verify(buf, client, report)
   local current = begin(theorem, buf)
   mark(theorem, buf, 1, api.nvim_buf_line_count(buf), 'Pending')
   local function finish(err, result)
@@ -142,8 +142,9 @@ function M.verify(buf, client)
     if result and result.verified and not result.detached then
       mark(theorem, buf, 1, api.nvim_buf_line_count(buf), 'Theorem')
     end
-    local status = err and err.message or result.status
-    if api.nvim_get_current_buf() == buf then
+    local status = err and err.message or result and result.status or 'No theorem result'
+    if report then report(status) end
+    if not report and api.nvim_get_current_buf() == buf then
       vim.lsp.util.open_floating_preview(vim.split(status, '\n'), 'rattle', { border = 'rounded' })
     end
   end
@@ -152,7 +153,7 @@ function M.verify(buf, client)
   end
 end
 
-api.nvim_create_autocmd({ 'TextChanged', 'TextChangedI', 'TextChangedP', 'BufWritePost', 'BufUnload', 'LspDetach' }, {
+api.nvim_create_autocmd({ 'TextChanged', 'TextChangedI', 'TextChangedP', 'BufWritePost', 'BufFilePost', 'BufUnload', 'LspDetach' }, {
   group = group,
   callback = function(event)
     local buf = event.buf

@@ -256,7 +256,7 @@ export function proofSummary(
 ): ProofSummary | undefined {
   const field = proofField(owner, name);
   if (!field) return;
-  const expression = field.file.text.slice(field.expression, field.end).trim().replace(/\s+/g, ' ');
+  const expression = field.file.doc.getText().slice(field.expression, field.end).trim().replace(/\s+/g, ' ');
   const limit = 108;
   const chars = [...expression.slice(0, limit * 2)];
   const preview = chars.length > limit ? chars.slice(0, limit - 1).join('') + '…' : expression;

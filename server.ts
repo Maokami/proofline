@@ -19,7 +19,7 @@ import { scan, complete, docs } from './language';
 
 import { compareTerms } from './engine/host';
 import { Workbench } from './workbench';
-import { proofTree } from './proofTree';
+import { proofChildren, proofSummary, proofTree } from './proofTree';
 import { proofRefs } from './proofRefs';
 import { proofSearch, termDefinitions } from './proofSearch';
 import { ProofGoals } from './goals';
@@ -217,7 +217,7 @@ connection.onRequest(
   async (p: TextDocumentPositionParams & { action: string }) => {
     const file = active(p);
     const status = compiler
-      ? 'Linux compiler configured · explicit checks'
+      ? 'Linux compiler configured · ' + (compiler.running ? 'driver process running' : 'starts on request')
       : 'portable only · set PROOFLINE_DRIVER to an absolute executable path for compiler checks';
     if (p.action === 'status' || !root || companion || !compiler) return status;
     const before = graph(file, true);
@@ -402,7 +402,8 @@ connection.onRequest(
   'proofline/explore',
   (p: TextDocumentPositionParams & {
     revision: number;
-    action: 'references' | 'search' | 'definition' | 'tree';
+    action: 'references' | 'search' | 'definition' | 'tree' | 'summary' | 'children';
+    path?: number[];
     name: string;
     claim: string;
     query?: string;
@@ -414,9 +415,14 @@ connection.onRequest(
     const owner = navigation.focus(current, file, file.doc.offsetAt(p.position));
     if (!owner) return { items: [] };
     switch (p.action) {
+      case 'summary':
+      case 'children':
       case 'tree': {
         const target = project(root, snapshot(root, current.files));
-        return { items: proofTree(current, owner, p.name, target.detached ? undefined : target.crate) };
+        const crate = target.detached ? undefined : target.crate;
+        if (p.action === 'summary') return { summary: proofSummary(current, owner, p.name, crate) };
+        if (p.action === 'children') return proofChildren(current, owner, p.name, crate, p.path);
+        return { items: proofTree(current, owner, p.name, crate) };
       }
       case 'references':
         return { items: proofRefs(current, owner, p.name) };

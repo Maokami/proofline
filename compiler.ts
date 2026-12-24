@@ -66,6 +66,9 @@ export class Compiler {
     private readonly executable: string,
     private readonly args: string[] = [],
   ) {}
+  get running() {
+    return !!this.process && !this.process.killed && this.process.exitCode === null;
+  }
   stop() {
     this.process?.stdin.end();
     this.process?.kill();
