@@ -75,6 +75,22 @@ test('qualified generated types must belong to this crate, and aliases preserve 
   assert.match(external.gaps.join(' '), /External/);
 });
 
+test('module arguments cannot disguise a foreign, wildcard or ambiguous answer type', () => {
+  for (const [header, local] of [
+    ['from Rattle.other.crate.needs {𝓁} use f-needs', false],
+    ['unfoldable pub from Rattle.other.crate.needs {op = ◌·◌} use f-needs', false],
+    ['from Rattle.other.crate.needs {𝓁} use alias as f-needs', false],
+    ['from Rattle.other.crate.needs {𝓁} use ..', false],
+    ['from Rattle.app.crate.needs {record { a = b; }} use f-needs', false],
+    ['from Rattle.app.crate.needs {𝓁} use f-needs', true],
+  ] as const) {
+    const answer = proof('returns = λ k. k.requires.bound;', header);
+    const result = revisit(index([source, answer]), source, seed, 'app')!;
+    assert.equal(result.items.length, local ? 1 : 0, header);
+    if (!local) assert.match(result.gaps.join(' '), /External or ambiguous/);
+  }
+});
+
 test('a wide record reports incomplete coverage', () => {
   const answer = proof(Array.from({ length: 520 }, (_, i) => 'f' + i + ' = λ k. k.requires.bound;').join(' '));
   const result = revisit(index([source, answer]), source, seed)!;

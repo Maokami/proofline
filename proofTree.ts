@@ -4,6 +4,7 @@ import { URI } from 'vscode-uri';
 import type { Source } from './language';
 import { moduleName, type PrintedTerms } from './fieldTrace';
 import type { Graph } from './navigation';
+import { imports as readImports } from './anttImports';
 import { proofField } from './proofRefs';
 import { localBinding, shadowed } from './proofContext';
 
@@ -62,29 +63,28 @@ function imports(file: Source, activeCrate?: string, before?: number) {
       '.antt'
     );
   }
-  for (const match of text.matchAll(
-    /^[ \t]*(?:pub\s+)?from\s+(\S+)\s+use\s+([^,\n]+(?:,[ \t]*(?:\r?\n[ \t]+)?[^,\n]+)*)/gm,
-  )) {
-    const path = localPath(match[1]);
-    for (const entry of match[2].split(',')) {
-      const [name, alias] = entry.trim().split(/\s+as\s+/);
-      if (name)
-        names.set(alias || name, names.has(alias || name) ? { name } : { name, path, module: match[1] });
+  let incomplete = false;
+  for (const entry of readImports(text)) {
+    const { module, original, name } = entry;
+    const path = localPath(module);
+    if ('whole' in entry) {
+      origins.set(name, modules.has(name) ? undefined : module);
+      modules.set(name, modules.has(name) ? undefined : path);
+    } else if (original === '*' || original === '..') {
+      incomplete = true;
+    } else {
+      names.set(name, names.has(name) ? { name: original } : { name: original, path, module });
     }
   }
-  for (const match of text.matchAll(/^[ \t]*(?:pub\s+)?use\s+(\S+)(?:[ \t]+as[ \t]+(\S+))?/gm)) {
-    const alias = match[2] ?? match[1].split('.').at(-1)!;
-    origins.set(alias, modules.has(alias) ? undefined : match[1]);
-    modules.set(alias, modules.has(alias) ? undefined : localPath(match[1]));
-  }
   if (before === undefined && !modules.has('specs')) modules.set('specs', '/specs/Lib.antt');
-  return { names, modules, origins };
+  return { names, modules, origins, incomplete };
 }
 
 // An imported generated type can have the same spelling as a local one.
 export function localContext(file: Source, at: number, name: string, crate?: string) {
   if (!/^[\w-]+$/.test(name)) return false;
-  const { names, origins } = imports(file, crate, at);
+  const { names, origins, incomplete } = imports(file, crate, at);
+  if (incomplete) return false;
   const expected = 'Rattle.' + crate + '.crate.' + (name.endsWith('-given') ? 'given' : 'needs');
   const signature = file.text.slice(at).split('\n', 1)[0];
   const qualified = signature.match(new RegExp('([\\w.-]+)\\.' + name + '(?![\\w-])'));
